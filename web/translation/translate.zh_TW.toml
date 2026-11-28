@@ -2452,6 +2452,16 @@ theBuiltInWindowsSSTPClientRejectsSelf = "內建 Windows SSTP 用戶端會拒絕
 theNativeWindowsIOSAndroidIKEv2ClientsReject = "本機 Windows/iOS/Android IKEv2 用戶端拒絕自簽章證書，除非您將產生的 CA 匯入到裝置的受信任根。對於真實用戶，首選將 CA 簽署的憑證綁定到主機名稱。無論如何產生自簽名 CA + 伺服器憑證？"
 
 [pages.activity]
+balancerRecent = "最近使用"
+balancers = "負載平衡器狀態"
+balancerPreferred = "優先路由"
+balancerEligible = "可選"
+balancerLastSelection = "最近一次路由的連線"
+balancerNoSelection = "尚未路由任何連線"
+balancerSelectionUnavailable = "無法取得最近一次選擇"
+balancerUnavailable = "無法取得負載平衡器即時狀態"
+balancerOverride = "手動指定"
+balancerBlocked = "流量已封鎖"
 "showOwnLoginHistory" = "允許此帳號查看自己的登入和登出紀錄"
 gateway = "閘道"
 gatewayUnavailable = "無法取得即時閘道狀態"

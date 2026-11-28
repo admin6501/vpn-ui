@@ -2452,6 +2452,16 @@ theBuiltInWindowsSSTPClientRejectsSelf = "Yerleşik Windows SSTP istemcisi, CA'y
 theNativeWindowsIOSAndroidIKEv2ClientsReject = "Yerel Windows/iOS/Android IKEv2 istemcileri, oluşturulan CA'yı cihazın güvenilen köklerine aktarmadığınız sürece kendinden imzalı sertifikaları reddeder. Gerçek kullanıcılar için ana makine adına bağlı CA imzalı bir sertifikayı tercih edin. Yine de kendinden imzalı bir CA + sunucu sertifikası oluşturulsun mu?"
 
 [pages.activity]
+balancerRecent = "Yakın zamanda kullanıldı"
+balancers = "Dengeleyici durumu"
+balancerPreferred = "Tercih edilen rota"
+balancerEligible = "Seçilebilir"
+balancerLastSelection = "Son yönlendirilen bağlantı"
+balancerNoSelection = "Henüz bağlantı yönlendirilmedi"
+balancerSelectionUnavailable = "Son seçim kullanılamıyor"
+balancerUnavailable = "Dengeleyicinin canlı durumu kullanılamıyor"
+balancerOverride = "Elle seçim"
+balancerBlocked = "Trafik engellendi"
 "showOwnLoginHistory" = "Bu hesabın kendi giriş ve çıkış geçmişini görmesine izin ver"
 gateway = "Ağ geçidi"
 gatewayUnavailable = "Canlı ağ geçidi durumu alınamadı"

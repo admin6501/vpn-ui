@@ -113,34 +113,65 @@
         <a-button icon="delete" @click="apps.splice(index, 1)">{{ i18n "delete" }}</a-button>
       </div>
     </template>
-    <template v-else-if="mode === 'gateway'">
-      <a-button icon="reload" :loading="busy" @click="load()">{{ i18n "pages.activity.gatewayRefresh" }}</a-button>
+    <template v-else-if="mode === 'balancers'">
+      <div class="panel-activity-controls">
+        <a-button icon="reload" :loading="busy" @click="load()">{{ i18n "pages.activity.gatewayRefresh" }}</a-button>
+      </div>
       <a-spin :spinning="busy">
-        <a-empty v-if="!visibleGatewayOutbounds.length && !gateway.balancers.length && !busy"></a-empty>
-        <ul v-else-if="!gateway.balancers.length" class="panel-gateway-routes">
-          <li v-for="tag in visibleGatewayOutbounds" :key="tag" dir="auto" v-text="tag"></li>
-        </ul>
-        <a-card v-for="balancer in gateway.balancers" :key="balancer.tag" :title="balancer.tag">
-          <p v-if="!balancer.available">{{ i18n "pages.activity.gatewayUnavailable" }}</p>
-          <p v-else-if="!balancer.active">{{ i18n "pages.activity.gatewayNoRoute" }}</p>
-          <ul class="panel-gateway-routes">
-            <li v-for="tag in gatewayRoutes(balancer)" :key="tag" class="panel-gateway-route">
-              <bdi v-text="tag"></bdi>
-              <a-tag v-if="tag === balancer.normal[0]">{{ i18n "pages.xray.balancer.gatewayMaster" }}</a-tag>
-              <a-tag v-else-if="balancer.normal.includes(tag)">{{ i18n "pages.xray.balancer.gatewaySlaves" }}</a-tag>
-              <a-tag v-if="tag === balancer.active" color="green"><a-icon type="check"></a-icon> {{ i18n "pages.activity.gatewayActive" }}</a-tag>
-            </li>
-          </ul>
-          <template v-if="gatewayEmergencyRoutes(balancer).length">
-            <h3 class="panel-gateway-group-title">{{ i18n "pages.xray.balancer.gatewayEmergency" }}</h3>
+        <a-empty v-if="!balancerStatus.rows.length && !busy" description='{{ i18n "emptyBalancersDesc" }}'></a-empty>
+        <div v-else class="panel-balancer-grid">
+          <a-card v-for="balancer in balancerStatus.rows" :key="balancer.tag" class="panel-balancer-card"
+            :class="{ 'panel-balancer-card--recent': balancer.tag === balancerStatus.mostRecent }" size="small">
+            <template slot="title">
+              <div class="panel-balancer-title">
+                <bdi v-text="balancer.tag"></bdi>
+                <a-tag v-text="strategyLabels[balancer.strategy] || balancer.strategy"></a-tag>
+                <a-tag v-if="balancer.tag === balancerStatus.mostRecent" color="green">
+                  <a-icon type="check-circle"></a-icon> {{ i18n "pages.activity.balancerRecent" }}
+                </a-tag>
+              </div>
+            </template>
+            <p v-if="!balancer.available" class="panel-balancer-note">{{ i18n "pages.activity.balancerUnavailable" }}</p>
+            <p v-else-if="isGateway(balancer) && !balancer.preferred" class="panel-balancer-note">{{ i18n "pages.activity.gatewayNoRoute" }}</p>
             <ul class="panel-gateway-routes">
-              <li v-for="tag in gatewayEmergencyRoutes(balancer)" :key="tag" class="panel-gateway-route">
+              <li v-for="tag in balancerRoutes(balancer)" :key="tag" class="panel-gateway-route">
                 <bdi v-text="tag"></bdi>
-                <a-tag v-if="tag === balancer.active" color="green"><a-icon type="check"></a-icon> {{ i18n "pages.activity.gatewayActive" }}</a-tag>
+                <a-tag v-if="isGateway(balancer) && tag === balancer.members[0]">{{ i18n "pages.xray.balancer.gatewayMaster" }}</a-tag>
+                <a-tag v-else-if="isGateway(balancer) && balancer.members.includes(tag)">{{ i18n "pages.xray.balancer.gatewaySlaves" }}</a-tag>
+                <a-tag v-if="tag === balancer.fallback">{{ i18n "pages.interface.fallback" }}</a-tag>
+                <a-tag v-if="tag === balancer.override" color="blue">{{ i18n "pages.activity.balancerOverride" }}</a-tag>
+                <a-tag v-if="tag === balancer.preferred" color="green">
+                  <a-icon type="check"></a-icon>
+                  <span v-if="isGateway(balancer)">{{ i18n "pages.activity.gatewayActive" }}</span>
+                  <span v-else>{{ i18n "pages.activity.balancerPreferred" }}</span>
+                </a-tag>
+                <a-tag v-else-if="!balancer.override && (balancer.eligible || []).includes(tag)" color="cyan">{{ i18n "pages.activity.balancerEligible" }}</a-tag>
               </li>
             </ul>
-          </template>
-        </a-card>
+            <template v-if="gatewayEmergencyRoutes(balancer).length">
+              <h3 class="panel-gateway-group-title">{{ i18n "pages.xray.balancer.gatewayEmergency" }}</h3>
+              <ul class="panel-gateway-routes">
+                <li v-for="tag in gatewayEmergencyRoutes(balancer)" :key="tag" class="panel-gateway-route">
+                  <bdi v-text="tag"></bdi>
+                  <a-tag v-if="tag === balancer.override" color="blue">{{ i18n "pages.activity.balancerOverride" }}</a-tag>
+                  <a-tag v-if="tag === balancer.preferred" color="green"><a-icon type="check"></a-icon> {{ i18n "pages.activity.gatewayActive" }}</a-tag>
+                </li>
+              </ul>
+            </template>
+            <dl v-if="balancer.last" class="panel-balancer-selection">
+              <dt>{{ i18n "pages.activity.balancerLastSelection" }}</dt>
+              <dd>
+                <span v-if="balancer.lastBlocked">{{ i18n "pages.activity.balancerBlocked" }}</span>
+                <bdi v-else v-text="balancer.last.outbound"></bdi>
+                <span class="panel-balancer-note" v-text="formatTime(balancer.last.at)"></span>
+              </dd>
+            </dl>
+            <p v-else class="panel-balancer-note">
+              <span v-if="balancerStatus.selectionsAvailable">{{ i18n "pages.activity.balancerNoSelection" }}</span>
+              <span v-else>{{ i18n "pages.activity.balancerSelectionUnavailable" }}</span>
+            </p>
+          </a-card>
+        </div>
       </a-spin>
     </template>
     <a-spin v-else-if="mode !== 'payments' || paymentsEnabled" :spinning="busy">
@@ -266,7 +297,15 @@
       basePath, themeSwitcher, pageClass: 'activity-page', pageTitle: '{{ i18n .title }}',
       mode: {{ .activityMode }}, owner: {{ .perms.panelOwner }}, busy: false,
       loginAccounts: [], loginAccountID: undefined, loginSettingsBusy: false, lowQuotaNotices: true, lowQuotaRead: false,
-      gateway: { outbounds: [], balancers: [] },
+      balancerStatus: { rows: [], selectionsAvailable: false, mostRecent: '' }, balancerPolling: false,
+      strategyLabels: {
+        gateway: '{{ i18n "pages.xray.balancer.gateway" }}',
+        failover: '{{ i18n "pages.xray.balancer.failover" }}',
+        leastping: '{{ i18n "pages.interface.leastPing" }}',
+        leastload: '{{ i18n "pages.interface.leastLoad" }}',
+        roundrobin: '{{ i18n "pages.interface.roundRobin" }}',
+        random: '{{ i18n "pages.interface.random" }}',
+      },
       scope: {{ if eq .activityMode "trash" }}'client'{{ else }}'all'{{ end }},
       canRestoreClient: {{ .perms.createClient }}, enabled: true, renewalNotices: true, paymentsEnabled: false,
       trashDaysPerGB: {{ .trashDaysPerGB }},
@@ -283,7 +322,6 @@
 
     },
     computed: {
-      visibleGatewayOutbounds() { return this.gateway.outbounds.filter(this.showGatewayOutbound); },
       loginAccount() { return this.loginAccounts.find(account => account.id === this.loginAccountID); },
       validRetention() {
         return Number.isInteger(this.retentionDays) && this.retentionDays > 0 && this.retentionDays <= 3650;
@@ -303,15 +341,35 @@
     methods: {
       formatTime: clientAudit.formatTime,
       quotaValue(value) { return clientAudit.quotaValue(value); },
+      isGateway(balancer) { return balancer.strategy === 'gateway'; },
       showGatewayOutbound(tag) {
         return !['direct', 'block', 'blocked'].includes(tag.trim().toLowerCase());
       },
-      gatewayRoutes(balancer) {
-        const tags = new Set([...balancer.normal, ...this.visibleGatewayOutbounds]);
-        return [...tags].filter(tag => this.showGatewayOutbound(tag) && !(balancer.emergency || []).includes(tag));
+      balancerRoutes(balancer) {
+        const tags = [...new Set([...(balancer.members || []), balancer.fallback, balancer.override, balancer.preferred])].filter(Boolean);
+        if (!this.isGateway(balancer)) return tags;
+        return tags.filter(tag => this.showGatewayOutbound(tag) && !(balancer.emergency || []).includes(tag));
       },
       gatewayEmergencyRoutes(balancer) {
         return (balancer.emergency || []).filter(this.showGatewayOutbound);
+      },
+      async loadBalancerStatus() {
+        if (this.balancerPolling) return;
+        this.balancerPolling = true;
+        try {
+          const result = await this.get('balancers');
+          if (result) {
+            this.balancerStatus = {
+              rows: result.balancers || [], selectionsAvailable: result.selectionsAvailable, mostRecent: result.mostRecent || '',
+            };
+          } else {
+            this.balancerStatus = {
+              rows: this.balancerStatus.rows.map(row => ({...row, available: false, override: '', preferred: '', eligible: [], last: null})),
+              selectionsAvailable: false,
+              mostRecent: '',
+            };
+          }
+        } finally { this.balancerPolling = false; }
       },
       summary(row) { return clientAudit.summary(row); },
       changeLines(row) { return clientAudit.changeLines(row); },
@@ -338,9 +396,8 @@
             this.apps = await this.get('apps') || [];
             return;
           }
-          if (this.mode === 'gateway') {
-            const gateway = await this.get('gateway');
-            if (gateway) this.gateway = { outbounds: gateway.outbounds || [], balancers: gateway.balancers || [] };
+          if (this.mode === 'balancers') {
+            await this.loadBalancerStatus();
             return;
           }
           if (this.mode === 'changes' && !this.month) {
@@ -548,12 +605,14 @@
     async mounted() {
       if (this.mode === 'changes') await this.loadSettings();
       await this.load();
-      if (this.mode === 'gateway') {
-        this.gatewayPoll = setInterval(() => { if (!document.hidden && !this.busy) this.load(); }, 5000);
+      if (this.mode === 'balancers') {
+        this.balancerPoll = setInterval(() => {
+          if (!document.hidden && !this.busy) this.loadBalancerStatus();
+        }, 5000);
       }
     },
     beforeDestroy() {
-      clearInterval(this.gatewayPoll);
+      clearInterval(this.balancerPoll);
     },
   });
 </script>

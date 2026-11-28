@@ -30,6 +30,8 @@ import (
 	"github.com/xtls/xray-core/proxy/vmess"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/protobuf/types/known/emptypb"
+	"google.golang.org/protobuf/types/known/structpb"
 )
 
 // XrayAPI is a gRPC client for managing Xray core configuration, inbounds, outbounds, and statistics.
@@ -40,22 +42,58 @@ type XrayAPI struct {
 	isConnected          bool
 }
 
-func (x *XrayAPI) BalancerTarget(ctx context.Context, tag string) (string, error) {
+type BalancerPreference struct {
+	Override string
+	Targets  []string
+}
+
+type BalancerSelection struct {
+	Outbound string `json:"outbound"`
+	At       int64  `json:"at"`
+}
+
+func (x *XrayAPI) BalancerPreference(ctx context.Context, tag string) (BalancerPreference, error) {
 	if x.grpcClient == nil {
-		return "", fmt.Errorf("Xray API is not connected")
+		return BalancerPreference{}, fmt.Errorf("Xray API is not connected")
 	}
 	info, err := routingService.NewRoutingServiceClient(x.grpcClient).GetBalancerInfo(ctx, &routingService.GetBalancerInfoRequest{Tag: tag})
 	if err != nil {
-		return "", err
+		return BalancerPreference{}, err
 	}
 	balancer := info.GetBalancer()
-	if target := balancer.GetOverride().GetTarget(); target != "" {
-		return target, nil
+	return BalancerPreference{
+		Override: balancer.GetOverride().GetTarget(),
+		Targets:  balancer.GetPrincipleTarget().GetTag(),
+	}, nil
+}
+
+func (x *XrayAPI) BalancerTarget(ctx context.Context, tag string) (string, error) {
+	preference, err := x.BalancerPreference(ctx, tag)
+	if err != nil || preference.Override != "" {
+		return preference.Override, err
 	}
-	if tags := balancer.GetPrincipleTarget().GetTag(); len(tags) > 0 {
-		return tags[0], nil
+	if len(preference.Targets) != 0 {
+		return preference.Targets[0], nil
 	}
 	return "", nil
+}
+
+func (x *XrayAPI) BalancerSelections(ctx context.Context) (map[string]BalancerSelection, error) {
+	if x.grpcClient == nil {
+		return nil, fmt.Errorf("Xray API is not connected")
+	}
+	var reply structpb.Struct
+	if err := x.grpcClient.Invoke(ctx, "/vpnui.router.BalancerSelections/GetSnapshot", &emptypb.Empty{}, &reply); err != nil {
+		return nil, err
+	}
+	selections := make(map[string]BalancerSelection, len(reply.Fields))
+	for tag, value := range reply.Fields {
+		fields := value.GetStructValue().GetFields()
+		if outbound, at := fields["outbound"].GetStringValue(), int64(fields["at"].GetNumberValue()); outbound != "" && at > 0 {
+			selections[tag] = BalancerSelection{Outbound: outbound, At: at}
+		}
+	}
+	return selections, nil
 }
 
 func getRequiredUserString(user map[string]any, key string) (string, error) {

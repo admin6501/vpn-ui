@@ -22,11 +22,9 @@ type XraySettingService struct {
 	SettingService
 }
 
-var ErrGatewayOwnerRequired = errors.New("only the panel owner can modify gateway settings")
-
 // SavePanelXraySetting applies a saved gateway to a running core, including a
 // gateway persisted by an older panel that had never restarted its Xray.
-func (s *XraySettingService) SavePanelXraySetting(proposed string, owner bool) error {
+func (s *XraySettingService) SavePanelXraySetting(proposed string) error {
 	lock.Lock()
 	defer lock.Unlock()
 	previous, err := s.GetXrayConfigTemplate()
@@ -37,15 +35,12 @@ func (s *XraySettingService) SavePanelXraySetting(proposed string, owner bool) e
 	if err != nil {
 		return err
 	}
-	if changed && !owner {
-		return ErrGatewayOwnerRequired
-	}
 	hasGateway, err := GatewayConfigurationChanged("{}", proposed)
 	if err != nil {
 		return err
 	}
 	core := &XrayService{}
-	apply := owner && (changed || hasGateway) && core.IsXrayRunning() && !isManuallyStopped.Load() && !NodeCorePaused("xray")
+	apply := (changed || hasGateway) && core.IsXrayRunning() && !isManuallyStopped.Load() && !NodeCorePaused("xray")
 
 	if err := s.SaveXraySetting(proposed); err != nil {
 		return err

@@ -2452,6 +2452,16 @@ theBuiltInWindowsSSTPClientRejectsSelf = "Klien SSTP Windows bawaan menolak sert
 theNativeWindowsIOSAndroidIKEv2ClientsReject = "Klien asli Windows/iOS/Android IKEv2 menolak sertifikat yang ditandatangani sendiri kecuali Anda mengimpor CA yang dihasilkan ke akar tepercaya perangkat. Lebih memilih sertifikat bertanda tangan CA yang terikat pada nama host untuk pengguna sebenarnya. Tetap hasilkan sertifikat server CA + yang ditandatangani sendiri?"
 
 [pages.activity]
+balancerRecent = "Baru digunakan"
+balancers = "Status penyeimbang"
+balancerPreferred = "Rute pilihan"
+balancerEligible = "Layak dipilih"
+balancerLastSelection = "Koneksi terakhir yang dirutekan"
+balancerNoSelection = "Belum ada koneksi yang dirutekan"
+balancerSelectionUnavailable = "Pilihan terakhir tidak tersedia"
+balancerUnavailable = "Status langsung penyeimbang tidak tersedia"
+balancerOverride = "Pilihan manual"
+balancerBlocked = "Lalu lintas diblokir"
 "showOwnLoginHistory" = "Izinkan akun ini melihat riwayat masuk dan keluarnya"
 gateway = "Gateway"
 gatewayUnavailable = "Status gateway langsung tidak tersedia"

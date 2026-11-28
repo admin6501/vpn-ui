@@ -89,7 +89,7 @@ const assert=require('node:assert/strict');
      await ping.scrollIntoViewIfNeeded();
      assert.ok(await ping.isVisible(),'ping control is reachable inside the mobile scroller');
     }
-    if (width === 1440 && ['en-US', 'fa-IR'].includes(lang)) {
+    if ((width === 1440 || width === 390) && ['en-US', 'fa-IR'].includes(lang)) {
      await page.locator('.bo-secnav-sec').filter({ has: page.locator('.anticon-cluster') }).click();
      await page.locator('[data-section="tpl-balancer"] button').first().click();
      const modal = page.locator('#balancer-modal .ant-modal');
@@ -97,19 +97,35 @@ const assert=require('node:assert/strict');
      const label = lang === 'fa-IR' ? 'جابه‌جایی گیت‌وی' : 'Gateway failover';
      await page.getByText(label, { exact: true }).click();
      await page.waitForFunction(() => balancerModal.isGateway);
-     const fields = await modal.locator('.gateway-balancer-field').evaluateAll(items => items.map(item => {
-      const label = item.querySelector('.ant-form-item-label');
-      const control = item.querySelector('.ant-form-item-control-wrapper');
-      const bounds = label.getBoundingClientRect();
-      const controlBounds = control.getBoundingClientRect();
-      const range = document.createRange();
-      range.selectNodeContents(label.querySelector('label'));
-      const textRects = [...range.getClientRects()].filter(rect => rect.width);
-      return {label: label.textContent.trim(), fits: textRects.every(rect =>
-       rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1 &&
-       (rect.right <= controlBounds.left + 1 || rect.left >= controlBounds.right - 1 || rect.bottom <= controlBounds.top + 1))};
-     }));
-     assert.ok(fields.length && fields.every(field => field.fits), JSON.stringify(fields));
+     await page.evaluate(() => { balancerModal.gateway.emergencyTags = ['long-outbound-name']; });
+     const geometry = await modal.evaluate((dialog, mobile) => {
+      const items = [...dialog.querySelectorAll('.gateway-balancer-form .ant-form-item')];
+      return {
+       width: dialog.getBoundingClientRect().width,
+       fields: items.map(item => {
+        const column = item.querySelector('.ant-form-item-label');
+        const label = column.querySelector('label');
+        const control = item.querySelector('.ant-form-item-control-wrapper');
+        const bounds = column.getBoundingClientRect();
+        const controlBounds = control.getBoundingClientRect();
+        const texts = [];
+        const walker = document.createTreeWalker(label, NodeFilter.SHOW_TEXT);
+        for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+         if (!text.textContent.trim()) continue;
+         const range = document.createRange();
+         range.selectNodeContents(text);
+         texts.push(...[...range.getClientRects()].filter(rect => rect.width));
+        }
+        const aligned = mobile ? bounds.bottom <= controlBounds.top + 1 :
+         Math.abs((bounds.top + bounds.bottom) - (controlBounds.top + controlBounds.bottom)) / 2 < 1.5;
+        return { name: label.textContent.trim(), aligned, fits: texts.every(rect =>
+         rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1) &&
+         (mobile || texts.length === 1) };
+       }),
+      };
+     }, width === 390);
+     assert.ok(width === 390 ? geometry.width <= width : geometry.width >= 740, JSON.stringify(geometry));
+     assert.ok(geometry.fields.length >= 10 && geometry.fields.every(field => field.aligned && field.fits), JSON.stringify(geometry));
      await modal.locator('.ant-modal-close').click();
      await modal.waitFor({ state: 'hidden' });
     }
@@ -134,7 +150,11 @@ const assert=require('node:assert/strict');
      assert.equal(gateway.strategy.settings.intervalSeconds, 120);
      assert.equal(gateway.strategy.settings.emergencyAttempts, 2);
      assert.deepEqual(gateway.strategy.settings.emergencyTags, ['emergency']);
-     await page.evaluate(() => app.editBalancer(0));
+     assert.equal(await page.evaluate(() => !!PERMS.panelOwner), false);
+     assert.equal(await page.evaluate(() => app.canReapplyGateway), true);
+     const action = page.locator('[data-section="tpl-balancer"] .ant-table-tbody .anticon-more');
+     await action.click();
+     await page.locator('.ant-dropdown:visible').getByText('Edit', { exact: true }).click();
      await dialog.getByText('Master outbound', { exact: true }).waitFor();
      assert.equal(await page.evaluate(() => balancerModal.gateway.unit), 60);
      assert.equal(await page.evaluate(() => balancerModal.gateway.interval), 2);
@@ -152,6 +172,11 @@ const assert=require('node:assert/strict');
       return { actual: getComputedStyle(el).color, expected: getComputedStyle(expected).color };
      });
      assert.equal(colors.actual, colors.expected, 'failover explanation uses the dark menu text color');
+     await dialog.locator('.ant-modal-close').click();
+     await dialog.waitFor({ state: 'hidden' });
+     await action.click();
+     await page.locator('.ant-dropdown:visible').getByText('Delete', { exact: true }).click();
+     await page.waitForFunction(() => app.balancersData.length === 0);
     }
     assert.deepEqual(errors,[]);
     console.log(`${lang} ${width}px: large/zero/unmeasured traffic, success/failure, IPv4/IPv6 and scroll boundaries passed`);

@@ -1,0 +1,161 @@
+--- a/app/router/balancing.go
++++ b/app/router/balancing.go
+@@ -3,6 +3,7 @@
+ import (
+ 	"context"
+ 	sync "sync"
++	"time"
+ 
+ 	"github.com/xtls/xray-core/app/observatory"
+ 	"github.com/xtls/xray-core/common"
+@@ -89,6 +90,35 @@
+ 	fallbackTag string
+ 
+ 	override override
++	lastMu   sync.Mutex
++	last     BalancerSelection
++}
++
++// BalancerSelection describes the last dispatch made through a balancer.
++type BalancerSelection struct {
++	Outbound string
++	At       int64
++}
++
++func (b *Balancer) recordSelection(outbound string) {
++	b.lastMu.Lock()
++	b.last = BalancerSelection{Outbound: outbound, At: time.Now().UnixMilli()}
++	b.lastMu.Unlock()
++}
++
++func (r *Router) BalancerSelections() map[string]BalancerSelection {
++	r.mu.Lock()
++	defer r.mu.Unlock()
++	selections := make(map[string]BalancerSelection, len(r.balancers))
++	for tag, balancer := range r.balancers {
++		balancer.lastMu.Lock()
++		last := balancer.last
++		balancer.lastMu.Unlock()
++		if last.Outbound != "" {
++			selections[tag] = last
++		}
++	}
++	return selections
+ }
+ 
+ // PickOutbound picks the tag of a outbound
+--- a/app/router/router.go
++++ b/app/router/router.go
+@@ -32,6 +32,7 @@
+ 	routing.Context
+ 	outboundGroupTags []string
+ 	outboundTag       string
++	balancer          *Balancer
+ 	ruleTag           string
+ }
+ 
+@@ -105,7 +106,7 @@
+ 	if rule.Webhook != nil {
+ 		rule.Webhook.Fire(originalCtx, tag)
+ 	}
+-	return &Route{Context: ctx, outboundTag: tag, ruleTag: rule.RuleTag}, nil
++	return &Route{Context: ctx, outboundTag: tag, ruleTag: rule.RuleTag, balancer: rule.Balancer}, nil
+ }
+ 
+ // AddRule implements routing.Router.
+@@ -329,6 +330,13 @@
+ 	return r.outboundGroupTags
+ }
+ 
++// RecordBalancerSelection is called when the dispatcher has picked a handler.
++func (r *Route) RecordBalancerSelection() {
++	if r.balancer != nil {
++		r.balancer.recordSelection(r.outboundTag)
++	}
++}
++
+ // GetOutboundTag implements routing.Route.
+ func (r *Route) GetOutboundTag() string {
+ 	return r.outboundTag
+--- a/app/dispatcher/default.go
++++ b/app/dispatcher/default.go
+@@ -509,6 +509,9 @@
+ 		if route, err := d.router.PickRoute(routingLink); err == nil {
+ 			outTag := route.GetOutboundTag()
+ 			if h := d.ohm.GetHandler(outTag); h != nil {
++				if tracked, ok := route.(interface{ RecordBalancerSelection() }); ok {
++					tracked.RecordBalancerSelection()
++				}
+ 				isPickRoute = 2
+ 				if route.GetRuleTag() == "" {
+ 					errors.LogInfo(ctx, "taking detour [", outTag, "] for [", destination, "]")
+--- a/app/router/command/command.go
++++ b/app/router/command/command.go
+@@ -145,6 +145,7 @@
+ 	common.Must(s.v.RequireFeatures(func(router routing.Router, stats stats.Manager) {
+ 		rs := NewRoutingServer(router, nil)
+ 		RegisterRoutingServiceServer(server, rs)
++		registerBalancerSelections(server, router)
+ 
+ 		// For compatibility purposes
+ 		vCoreDesc := RoutingService_ServiceDesc
+--- /dev/null
++++ b/app/router/command/balancer_selection.go
+@@ -0,0 +1,57 @@
++package command
++
++import (
++	"context"
++
++	"github.com/xtls/xray-core/app/router"
++	"github.com/xtls/xray-core/features/routing"
++	"google.golang.org/grpc"
++	"google.golang.org/protobuf/types/known/emptypb"
++	"google.golang.org/protobuf/types/known/structpb"
++)
++
++type balancerSelectionServer interface {
++	GetSnapshot(context.Context, *emptypb.Empty) (*structpb.Struct, error)
++}
++
++type balancerSelectionService struct{ router *router.Router }
++
++func (s balancerSelectionService) GetSnapshot(_ context.Context, _ *emptypb.Empty) (*structpb.Struct, error) {
++	snapshot := s.router.BalancerSelections()
++	result := make(map[string]any, len(snapshot))
++	for tag, choice := range snapshot {
++		result[tag] = map[string]any{"outbound": choice.Outbound, "at": float64(choice.At)}
++	}
++	return structpb.NewStruct(result)
++}
++
++// This read-only companion runs on the same API as RoutingService. Old cores
++// return Unimplemented, which lets the panel still show configuration and preferences.
++func registerBalancerSelections(server *grpc.Server, r routing.Router) {
++	live, ok := r.(*router.Router)
++	if !ok {
++		return
++	}
++	const serviceName = "vpnui.router.BalancerSelections"
++	server.RegisterService(&grpc.ServiceDesc{
++		ServiceName: serviceName,
++		HandlerType: (*balancerSelectionServer)(nil),
++		Methods: []grpc.MethodDesc{{
++			MethodName: "GetSnapshot",
++			Handler: func(srv any, ctx context.Context, decode func(any) error, intercept grpc.UnaryServerInterceptor) (any, error) {
++				req := &emptypb.Empty{}
++				if err := decode(req); err != nil {
++					return nil, err
++				}
++				s := srv.(balancerSelectionServer)
++				if intercept == nil {
++					return s.GetSnapshot(ctx, req)
++				}
++				return intercept(ctx, req, &grpc.UnaryServerInfo{Server: srv, FullMethod: "/" + serviceName + "/GetSnapshot"},
++					func(ctx context.Context, req any) (any, error) {
++						return s.GetSnapshot(ctx, req.(*emptypb.Empty))
++					})
++			},
++		}},
++	}, balancerSelectionService{router: live})
++}

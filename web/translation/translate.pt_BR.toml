@@ -2452,6 +2452,16 @@ theBuiltInWindowsSSTPClientRejectsSelf = "O cliente SSTP interno do Windows reje
 theNativeWindowsIOSAndroidIKEv2ClientsReject = "Os clientes IKEv2 nativos do Windows/iOS/Android rejeitam certificados autoassinados, a menos que você importe a CA gerada para as raízes confiáveis ​​do dispositivo. Prefira um certificado assinado por uma CA vinculado a um nome de host para usuários reais. Gerar um certificado de servidor CA + autoassinado mesmo assim?"
 
 [pages.activity]
+balancerRecent = "Usado recentemente"
+balancers = "Status dos balanceadores"
+balancerPreferred = "Rota preferida"
+balancerEligible = "Elegível"
+balancerLastSelection = "Última conexão roteada"
+balancerNoSelection = "Nenhuma conexão roteada ainda"
+balancerSelectionUnavailable = "Última seleção indisponível"
+balancerUnavailable = "Status ao vivo do balanceador indisponível"
+balancerOverride = "Seleção manual"
+balancerBlocked = "Tráfego bloqueado"
 "showOwnLoginHistory" = "Permitir que esta conta veja seu histórico de login e logout"
 gateway = "Gateway"
 gatewayUnavailable = "Estado atual do gateway indisponível"

@@ -1747,7 +1747,7 @@ if (window.nodeXrayId) axios.interceptors.request.use(config => {
     },
     computed: {
       canReapplyGateway() {
-        if (!PERMS.panelOwner || this.nodeContext) return false;
+        if (this.nodeContext) return false;
         try {
           const balancers = JSON.parse(this.xraySetting)?.routing?.balancers;
           return Array.isArray(balancers) && balancers.some(item => String(item?.strategy?.type || '').toLowerCase() === 'gateway');

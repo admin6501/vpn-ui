@@ -199,6 +199,10 @@ func registerActivityRoutes(api *gin.RouterGroup) {
 	registerPaymentReminderRoutes(g.Group("/payments", requirePerm(model.PermAccessInbounds)))
 	registerTrashRoutes(g.Group("/trash"))
 	owner := g.Group("", requirePanelOwner())
+	owner.GET("/balancers", func(c *gin.Context) {
+		status, err := (&service.XrayService{}).BalancerStatuses(c.Request.Context())
+		jsonObj(c, status, err)
+	})
 	owner.GET("/gateway", func(c *gin.Context) {
 		status, err := (&service.XrayService{}).GatewayStatus(c.Request.Context())
 		jsonObj(c, status, err)

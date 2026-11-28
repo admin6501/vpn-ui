@@ -8,7 +8,6 @@ import (
 	"reflect"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/mhsanaei/3x-ui/v2/xray"
 )
@@ -198,76 +197,17 @@ type GatewayOverview struct {
 	Balancers []GatewayStatus `json:"balancers"`
 }
 
-// GatewayStatus reports the running core's target, including a manual override.
+// GatewayStatus preserves the gateway-only API for existing callers.
 func (s *XrayService) GatewayStatus(ctx context.Context) (GatewayOverview, error) {
-	var out GatewayOverview
-	lock.Lock()
-	process := p
-	var cfg *xray.Config
-	var port int
-	if process != nil && process.IsRunning() {
-		cfg, port = process.GetConfig(), process.GetAPIPort()
-	}
-	lock.Unlock()
-	compiled := cfg != nil
-	if !compiled {
-		template, err := s.settingService.GetXrayConfigTemplate()
-		if err != nil {
-			return out, err
-		}
-		cfg = &xray.Config{}
-		if err := json.Unmarshal([]byte(template), cfg); err != nil {
-			return out, err
+	overview, err := s.BalancerStatuses(ctx)
+	result := GatewayOverview{Outbounds: overview.Outbounds}
+	for _, balancer := range overview.Balancers {
+		if balancer.Strategy == gatewayStrategyName {
+			result.Balancers = append(result.Balancers, GatewayStatus{
+				Tag: balancer.Tag, Active: balancer.Preferred, Normal: balancer.Members,
+				Emergency: balancer.Emergency, Available: balancer.Available,
+			})
 		}
 	}
-	var outbounds []struct{ Tag string }
-	if err := json.Unmarshal(cfg.OutboundConfigs, &outbounds); err != nil {
-		return out, err
-	}
-	var routing struct {
-		Balancers []gatewayBalancer
-	}
-	if err := json.Unmarshal(cfg.RouterConfig, &routing); err != nil {
-		return out, err
-	}
-	internal := map[string]bool{}
-	if compiled {
-		for _, b := range routing.Balancers {
-			if b.Strategy.Type == gatewayStrategyName || b.Strategy.Type == "failover" {
-				internal[b.FallbackTag] = true
-			}
-		}
-	}
-	for _, outbound := range outbounds {
-		if outbound.Tag != "" && !internal[outbound.Tag] {
-			out.Outbounds = append(out.Outbounds, outbound.Tag)
-		}
-	}
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
-	var api xray.XrayAPI
-	connected := port > 0 && api.Init(port) == nil
-	if connected {
-		defer api.Close()
-	}
-	for _, b := range routing.Balancers {
-		if !strings.EqualFold(b.Strategy.Type, gatewayStrategyName) {
-			continue
-		}
-		settings, err := b.settings()
-		if err != nil {
-			return out, err
-		}
-		normal := b.Selector
-		if !compiled {
-			normal = append([]string{b.PrimaryTag}, normal...)
-		}
-		status := GatewayStatus{Tag: b.Tag, Normal: normal, Emergency: settings.EmergencyTags}
-		if connected {
-			status.Active, err = api.BalancerTarget(ctx, b.Tag)
-			status.Available = err == nil
-		}
-		out.Balancers = append(out.Balancers, status)
-	}
-	return out, nil
+	return result, err
 }

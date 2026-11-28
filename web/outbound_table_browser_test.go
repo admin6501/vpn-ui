@@ -45,7 +45,7 @@ func TestOutboundTableBrowserRuntime(t *testing.T) {
 				t.Fatal(err)
 			}
 			var page bytes.Buffer
-			if err := tpl.ExecuteTemplate(&page, "xray.html", map[string]any{"lang": lang, "base_path": "/test/", "title": "menu.xray", "perms": map[string]bool{"panelOwner": true, "superAdmin": true, "accessOverview": true, "xraySettings": true}}); err != nil {
+			if err := tpl.ExecuteTemplate(&page, "xray.html", map[string]any{"lang": lang, "base_path": "/test/", "title": "menu.xray", "perms": map[string]bool{"accessXraySettings": true}}); err != nil {
 				t.Fatal(err)
 			}
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

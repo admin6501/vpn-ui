@@ -22,6 +22,7 @@ const { chromium } = require('playwright');
         let pendingPayment;
         let lowQuotaUnread = false;
         let gatewayTarget = 'emergency';
+        let recentlyUsedBalancer = 'rotation';
         let loginVisibility;
         let renewalPlan;
         const at = Date.now();
@@ -68,9 +69,15 @@ const { chromium } = require('playwright');
                     autoRenew: false, autoRenewLimit: 0, memberships: [], groupIds: [], credentials: {} };
             } else if (path === 'inbounds/autoRenewClient/low-client') {
                 renewalPlan = route.request().postDataJSON();
-            } else if (path === 'activity/gateway') {
-                obj = { outbounds: ['master', 'emergency', 'backup', 'direct', 'blocked', 'other'],
-                    balancers: [{ tag: 'tunnel', normal: ['master', 'backup'], emergency: ['emergency'], active: gatewayTarget, available: true }] };
+            } else if (path === 'activity/balancers') {
+                obj = { selectionsAvailable: true, mostRecent: recentlyUsedBalancer, balancers: [
+                    { tag: 'tunnel', strategy: 'gateway', members: ['master', 'backup', 'direct', 'blocked'],
+                        emergency: ['emergency'], preferred: gatewayTarget, available: true },
+                    { tag: 'rotation', strategy: 'roundrobin', members: ['europe', 'asia'], fallback: 'spare',
+                        available: true, last: { outbound: 'asia', at } },
+                    { tag: 'latency', strategy: 'leastping', members: ['fast', 'slow'], preferred: 'fast', available: true },
+                    { tag: 'load', strategy: 'leastload', members: ['one', 'two', 'three'], eligible: ['one', 'two'], available: true },
+                ] };
             } else if (path === 'activity/payments') {
                 obj = { enabled: paymentReminders, rows: paymentReminders && pendingPayment ? [pendingPayment] : [], more: false };
             } else if (path === 'activity/payments/settings') {
@@ -446,7 +453,24 @@ const { chromium } = require('playwright');
         await editClient.getByRole('button', { name: 'Close', exact: true }).last().click();
         await editClient.waitFor({ state: 'hidden' });
         await page.getByRole('button', { name: 'Activity' }).click();
-        await page.getByRole('link', { name: 'Gateway', exact: true }).click();
+        assert.equal(await page.getByRole('link', { name: 'Gateway', exact: true }).count(), 0);
+        await page.getByRole('link', { name: 'Balancer status', exact: true }).click();
+        const tunnel = page.locator('.panel-balancer-card').filter({ hasText: 'tunnel' });
+        const rotation = page.locator('.panel-balancer-card').filter({ hasText: 'rotation' });
+        const latency = page.locator('.panel-balancer-card').filter({ hasText: 'latency' });
+        await rotation.getByText('Last routed connection').waitFor();
+        assert.equal(await rotation.locator('.panel-balancer-selection bdi').textContent(), 'asia');
+        await rotation.getByText('Recently used', { exact: true }).waitFor();
+        const cardColors = await page.locator('.panel-balancer-card').evaluateAll(cards => cards.map(card => ({
+            recent: card.classList.contains('panel-balancer-card--recent'), color: getComputedStyle(card).backgroundColor,
+        })));
+        const highlighted = cardColors.filter(card => card.recent);
+        assert.equal(highlighted.length, 1);
+        assert.ok(cardColors.filter(card => !card.recent).every(card => card.color !== highlighted[0].color));
+        assert.equal(await rotation.getByText('Preferred route', { exact: true }).count(), 0);
+        assert.match(await latency.locator('.panel-gateway-route').filter({ hasText: 'Preferred route' }).innerText(), /fast/);
+        assert.equal(await page.locator('.panel-balancer-card').filter({ hasText: 'Eligible' })
+            .getByText('Eligible', { exact: true }).count(), 2);
         const active = page.locator('.panel-gateway-route').filter({ hasText: 'Active' });
         assert.match(await active.innerText(), /emergency/i);
         const emergencyTitle = page.getByRole('heading', { name: 'Emergency outbounds' });
@@ -457,10 +481,15 @@ const { chromium } = require('playwright');
             return getComputedStyle(element).color === getComputedStyle(reference).color;
         }), 'the emergency heading matches the theme text');
 
-        assert.deepEqual(await page.locator('.panel-gateway-route bdi').allTextContents(), ['master', 'backup', 'other', 'emergency']);
+        assert.deepEqual(await tunnel.locator('.panel-gateway-route bdi').allTextContents(), ['master', 'backup', 'emergency']);
         gatewayTarget = 'backup';
+        recentlyUsedBalancer = 'tunnel';
         await page.getByRole('button', { name: 'Refresh' }).click();
         await active.filter({ hasText: 'backup' }).waitFor();
+        await tunnel.getByText('Recently used', { exact: true }).waitFor();
+        recentlyUsedBalancer = '';
+        await page.getByRole('button', { name: 'Refresh' }).click();
+        await page.locator('.panel-balancer-card--recent').waitFor({ state: 'detached' });
         assert.deepEqual(errors, []);
     } finally {
         await browser.close();

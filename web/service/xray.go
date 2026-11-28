@@ -547,6 +547,7 @@ func (s *XrayService) GetXrayConfigWithTemplate(templateConfig string) (*xray.Co
 	if err := compileGatewayBalancers(xrayConfig); err != nil {
 		return nil, err
 	}
+	enableLocalBalancerStatus(xrayConfig)
 	return xrayConfig, nil
 }
 

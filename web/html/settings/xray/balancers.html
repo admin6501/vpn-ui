@@ -8,7 +8,7 @@
             :scroll="isMobile ? {} : { x: 200 }" :pagination="false" :indent-size="0" :locale='{ filterConfirm: `{{ i18n "confirm" }}`, filterReset: `{{ i18n "reset" }}` }'>
             <template slot="action" slot-scope="text, balancer, index">
                 <span>[[ index+1 ]]</span>
-                <a-dropdown v-if="balancer.strategy !== 'gateway' || {{ .perms.panelOwner }}" :trigger="['click']">
+                <a-dropdown :trigger="['click']">
                     <a-icon @click="e => e.preventDefault()" type="more"
                         :style="{ fontSize: '16px', textDecoration: 'bold' }"></a-icon>
                     <a-menu slot="overlay" :theme="themeSwitcher.currentTheme">

@@ -1,6 +1,7 @@
 {{define "modals/balancerModal"}}
 <a-modal
     id="balancer-modal"
+    :width="balancerModal.isGateway ? 760 : 520"
     v-model="balancerModal.visible"
     :title="balancerModal.title"
     @ok="balancerModal.ok"
@@ -11,7 +12,7 @@
     :ok-text="balancerModal.okText"
     cancel-text='{{ i18n "close" }}'
     :class="themeSwitcher.currentTheme">
-    <a-form :colon="false" :label-col="{ md: {span:8} }" :wrapper-col="{ md: {span:14} }">
+    <a-form :class="{ 'gateway-balancer-form': balancerModal.isGateway }" :colon="false" :label-col="{ md: {span:8} }" :wrapper-col="{ md: {span:14} }">
         <a-form-item label='{{ i18n "pages.xray.balancer.tag" }}' has-feedback
             :validate-status="balancerModal.duplicateTag? 'warning' : 'success'">
             <a-input v-model.trim="balancerModal.balancer.tag" @change="balancerModal.check()"
@@ -24,9 +25,7 @@
                 <a-select-option value="leastLoad">{{ i18n "pages.interface.leastLoad" }}</a-select-option>
                 <a-select-option value="leastPing">{{ i18n "pages.interface.leastPing" }}</a-select-option>
                 <a-select-option value="failover">{{ i18n "pages.xray.balancer.failover" }}</a-select-option>
-                {{ if .perms.panelOwner }}
                 <a-select-option value="gateway">{{ i18n "pages.xray.balancer.gateway" }}</a-select-option>
-                {{ end }}
             </a-select>
         </a-form-item>
         <a-form-item v-if="balancerModal.exactStrategy">
@@ -52,39 +51,39 @@
             </a-select>
         </a-form-item>
         <template v-if="balancerModal.isGateway">
-            <a-form-item class="gateway-balancer-field" label='{{ i18n "pages.xray.balancer.gatewayLatency" }}'>
+            <a-form-item label='{{ i18n "pages.xray.balancer.gatewayLatency" }}'>
                 <a-input-number v-model="balancerModal.gateway.latencyMs" :min="1" :max="60000" @change="balancerModal.check()"></a-input-number>
             </a-form-item>
-            <a-form-item class="gateway-balancer-field" label='{{ i18n "pages.xray.balancer.gatewayInterval" }}'>
+            <a-form-item label='{{ i18n "pages.xray.balancer.gatewayInterval" }}'>
                 <div class="gateway-balancer-interval">
                     <a-input-number v-model="balancerModal.gateway.interval" :min="1" :max="balancerModal.gateway.unit === 60 ? 60 : 3600" @change="balancerModal.check()"></a-input-number>
-                    <a-select v-model="balancerModal.gateway.unit" @change="balancerModal.check()">
+                    <a-select v-model="balancerModal.gateway.unit" @change="balancerModal.check()" :dropdown-class-name="themeSwitcher.currentTheme">
                         <a-select-option :value="1">{{ i18n "pages.xray.balancer.gatewaySeconds" }}</a-select-option>
                         <a-select-option :value="60">{{ i18n "pages.xray.balancer.gatewayMinutes" }}</a-select-option>
                     </a-select>
                 </div>
             </a-form-item>
-            <a-form-item class="gateway-balancer-field" label='{{ i18n "pages.xray.balancer.gatewayAttempts" }}'>
+            <a-form-item label='{{ i18n "pages.xray.balancer.gatewayAttempts" }}'>
                 <a-input-number v-model="balancerModal.gateway.attempts" :min="1" :max="10" @change="balancerModal.check()"></a-input-number>
             </a-form-item>
-            <a-form-item class="gateway-balancer-field" label='{{ i18n "pages.xray.balancer.gatewayEmergency" }}'>
-                <a-select v-model="balancerModal.gateway.emergencyTags" mode="multiple" @change="balancerModal.check()">
+            <a-form-item label='{{ i18n "pages.xray.balancer.gatewayEmergency" }}'>
+                <a-select v-model="balancerModal.gateway.emergencyTags" mode="multiple" @change="balancerModal.check()" :dropdown-class-name="themeSwitcher.currentTheme">
                     <a-select-option v-for="tag in balancerModal.emergencyChoices" :key="tag" :value="tag">[[ tag ]]</a-select-option>
                 </a-select>
             </a-form-item>
-            <a-form-item class="gateway-balancer-field" v-if="balancerModal.gateway.emergencyTags.length" label='{{ i18n "pages.xray.balancer.gatewayEmergencyInterval" }}'>
+            <a-form-item v-if="balancerModal.gateway.emergencyTags.length" label='{{ i18n "pages.xray.balancer.gatewayEmergencyInterval" }}'>
                 <div class="gateway-balancer-interval">
                     <a-input-number v-model="balancerModal.gateway.emergencyInterval" :min="1" :max="balancerModal.gateway.emergencyUnit === 60 ? 60 : 3600" @change="balancerModal.check()"></a-input-number>
-                    <a-select v-model="balancerModal.gateway.emergencyUnit" @change="balancerModal.check()">
+                    <a-select v-model="balancerModal.gateway.emergencyUnit" @change="balancerModal.check()" :dropdown-class-name="themeSwitcher.currentTheme">
                         <a-select-option :value="1">{{ i18n "pages.xray.balancer.gatewaySeconds" }}</a-select-option>
                         <a-select-option :value="60">{{ i18n "pages.xray.balancer.gatewayMinutes" }}</a-select-option>
                     </a-select>
                 </div>
             </a-form-item>
-            <a-form-item class="gateway-balancer-field" v-if="balancerModal.gateway.emergencyTags.length" label='{{ i18n "pages.xray.balancer.gatewayEmergencyAttempts" }}'>
+            <a-form-item v-if="balancerModal.gateway.emergencyTags.length" label='{{ i18n "pages.xray.balancer.gatewayEmergencyAttempts" }}'>
                 <a-input-number v-model="balancerModal.gateway.emergencyAttempts" :min="1" :max="10" @change="balancerModal.check()"></a-input-number>
             </a-form-item>
-            <a-form-item class="gateway-balancer-field" label='{{ i18n "pages.xray.balancer.gatewayProbeURL" }}'>
+            <a-form-item label='{{ i18n "pages.xray.balancer.gatewayProbeURL" }}'>
                 <a-input v-model.trim="balancerModal.gateway.probeUrl" dir="ltr" @change="balancerModal.check()"></a-input>
             </a-form-item>
         </template>

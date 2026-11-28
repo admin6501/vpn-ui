@@ -2467,6 +2467,16 @@ theBuiltInWindowsSSTPClientRejectsSelf = "سرویس گیرنده Windows SSTP �
 theNativeWindowsIOSAndroidIKEv2ClientsReject = "کلاینت‌های اصلی Windows/iOS/Android IKEv2 گواهی‌های خودامضا را رد می‌کنند مگر اینکه CA تولید شده را به ریشه‌های مورد اعتماد دستگاه وارد کنید. برای کاربران واقعی یک گواهی امضا شده با CA که به نام میزبان متصل شده است را ترجیح دهید. به هر حال یک گواهی CA + سرور با امضای خود ایجاد کنید؟"
 
 [pages.activity]
+balancerRecent = "آخرین بالانسر استفاده‌شده"
+balancers = "وضعیت بالانسرها"
+balancerPreferred = "مسیر ترجیحی"
+balancerEligible = "قابل انتخاب"
+balancerLastSelection = "آخرین اتصال مسیریابی‌شده"
+balancerNoSelection = "هنوز اتصالی از این بالانسر عبور نکرده است"
+balancerSelectionUnavailable = "آخرین انتخاب در دسترس نیست"
+balancerUnavailable = "وضعیت زندهٔ بالانسر در دسترس نیست"
+balancerOverride = "انتخاب دستی"
+balancerBlocked = "ترافیک مسدود شد"
 "showOwnLoginHistory" = "اجازهٔ مشاهدهٔ سوابق ورود و خروج برای این حساب"
 gateway = "گیت‌وی"
 gatewayUnavailable = "وضعیت زندهٔ گیت‌وی در دسترس نیست"

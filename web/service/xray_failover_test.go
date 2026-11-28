@@ -136,11 +136,12 @@ func exerciseBalancerRoutes(t *testing.T, gateway bool) {
 		_ = apiListener.Close()
 		cfg.API = []byte(fmt.Sprintf(`{"tag":"api","listen":%q,"services":["StatsService"]}`, apiAddress.String()))
 		cfg.RouterConfig = []byte(`{
-			"rules":[{"type":"field","inboundTag":["client"],"balancerTag":"edge"}],
+			"rules":[{"type":"field","domain":["full:round.test"],"balancerTag":"rotation"},{"type":"field","inboundTag":["client"],"balancerTag":"edge"}],
 			"balancers":[{"tag":"edge","primaryTag":"primary","selector":["backup-a","backup-b"],
 			"strategy":{"type":"gateway","settings":{"latencyMs":150,"intervalSeconds":1,"attempts":2,
 			"emergencyIntervalSeconds":1,"emergencyAttempts":2,"emergencyTags":["primary-extra","emergency-b"],
-			"probeUrl":"http://probe.invalid/probe"}}}]}`)
+			"probeUrl":"http://probe.invalid/probe"}}},
+            {"tag":"rotation","selector":["backup-a","backup-b"],"strategy":{"type":"roundRobin"}}]}`)
 		if err := compileGatewayBalancers(cfg); err != nil {
 			t.Fatal(err)
 		}
@@ -256,6 +257,36 @@ func exerciseGatewayTraffic(t *testing.T, binary string, cfg *xray.Config, addre
 		t.Fatalf("expected %q, traffic used %q, API reported %q (%v)", want, actual, reported, err)
 	}
 	expect("primary")
+	readSelections := func() map[string]xray.BalancerSelection {
+		t.Helper()
+		call, stop := context.WithTimeout(ctx, time.Second)
+		defer stop()
+		selected, err := api.BalancerSelections(call)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return selected
+	}
+	initial := readSelections()
+	if initial["edge"].Outbound != "primary" || initial["edge"].At <= 0 || initial["rotation"].At != 0 {
+		t.Fatalf("unexpected snapshot before round robin traffic: %+v", initial)
+	}
+	for _, want := range []string{"backup-a", "backup-b", "backup-a"} {
+		response, err := client.Get("http://round.test/traffic")
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, err := io.ReadAll(response.Body)
+		response.Body.Close()
+		if err != nil || string(body) != want {
+			t.Fatalf("round robin: want %s, got %s (%v)", want, body, err)
+		}
+		selection := readSelections()["rotation"]
+		if selection.Outbound != want || selection.At <= 0 {
+			t.Fatalf("snapshot does not reflect dispatched traffic: %+v", selection)
+		}
+	}
+
 	setPath("primary", 260, false)
 	expect("backup-a")
 	setPath("backup-a", 300, false)
@@ -328,7 +359,7 @@ func TestGatewaySettingsApplyAndRollbackOnRunningCore(t *testing.T) {
 	if err := settings.SaveXraySetting(gateway); err != nil {
 		t.Fatal(err)
 	}
-	if err := settings.SavePanelXraySetting(gateway, true); err != nil {
+	if err := settings.SavePanelXraySetting(gateway); err != nil {
 		t.Fatal(err)
 	}
 	overview, err := core.GatewayStatus(context.Background())
@@ -337,14 +368,14 @@ func TestGatewaySettingsApplyAndRollbackOnRunningCore(t *testing.T) {
 	}
 	activeProcess := p
 	rejected := strings.Replace(gateway, `"protocol":"freedom"`, `"protocol":"invalid-protocol"`, 1)
-	if err := settings.SavePanelXraySetting(rejected, true); err == nil {
+	if err := settings.SavePanelXraySetting(rejected); err == nil {
 		t.Fatal("invalid core config was accepted")
 	}
 	actual, err := settings.GetXrayConfigTemplate()
 	if err != nil || actual != gateway || p != activeProcess || !core.IsXrayRunning() {
 		t.Fatalf("a failed preflight replaced the working configuration: %v", err)
 	}
-	if err := settings.SavePanelXraySetting(baseline, true); err != nil {
+	if err := settings.SavePanelXraySetting(baseline); err != nil {
 		t.Fatal(err)
 	}
 	overview, err = core.GatewayStatus(context.Background())

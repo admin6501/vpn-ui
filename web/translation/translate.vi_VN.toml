@@ -2453,6 +2453,16 @@ theBuiltInWindowsSSTPClientRejectsSelf = "Ứng dụng khách SSTP Windows tích
 theNativeWindowsIOSAndroidIKEv2ClientsReject = "Máy khách IKEv2 Windows/iOS/Android gốc từ chối chứng chỉ tự ký trừ khi bạn nhập CA được tạo vào nguồn gốc đáng tin cậy của thiết bị. Ưu tiên chứng chỉ do CA ký được liên kết với tên máy chủ cho người dùng thực. Vẫn tạo chứng chỉ máy chủ CA + tự ký?"
 
 [pages.activity]
+balancerRecent = "Được dùng gần đây"
+balancers = "Trạng thái bộ cân bằng"
+balancerPreferred = "Tuyến ưu tiên"
+balancerEligible = "Đủ điều kiện"
+balancerLastSelection = "Kết nối được định tuyến gần nhất"
+balancerNoSelection = "Chưa có kết nối nào được định tuyến"
+balancerSelectionUnavailable = "Không có thông tin về lựa chọn gần nhất"
+balancerUnavailable = "Không có trạng thái trực tiếp của bộ cân bằng"
+balancerOverride = "Chọn thủ công"
+balancerBlocked = "Lưu lượng đã bị chặn"
 "showOwnLoginHistory" = "Cho phép tài khoản này xem nhật ký đăng nhập và đăng xuất của mình"
 gateway = "Cổng"
 gatewayUnavailable = "Không xem được trạng thái cổng hiện tại"

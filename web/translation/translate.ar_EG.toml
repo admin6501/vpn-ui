@@ -2453,6 +2453,16 @@ theBuiltInWindowsSSTPClientRejectsSelf = "يرفض عميل Windows SSTP الم�
 theNativeWindowsIOSAndroidIKEv2ClientsReject = "يرفض عملاء Windows/iOS/Android IKEv2 الأصليون الشهادات الموقعة ذاتيًا ما لم تقم باستيراد المرجع المصدق (CA) الذي تم إنشاؤه إلى الجذور الموثوقة للجهاز. تفضل شهادة موقعة من CA مرتبطة باسم مضيف للمستخدمين الحقيقيين. هل تريد إنشاء شهادة خادم CA + موقعة ذاتيًا على أي حال؟"
 
 [pages.activity]
+balancerRecent = "استُخدم مؤخرًا"
+balancers = "حالة موازنات الحمل"
+balancerPreferred = "المسار المفضل"
+balancerEligible = "مؤهل للاختيار"
+balancerLastSelection = "آخر اتصال موجه"
+balancerNoSelection = "لم يتم توجيه أي اتصال بعد"
+balancerSelectionUnavailable = "آخر اختيار غير متاح"
+balancerUnavailable = "حالة الموازن المباشرة غير متاحة"
+balancerOverride = "تجاوز يدوي"
+balancerBlocked = "تم حظر حركة المرور"
 "showOwnLoginHistory" = "السماح للحساب بعرض سجل دخوله وخروجه"
 gateway = "البوابة"
 gatewayUnavailable = "حالة البوابة المباشرة غير متاحة"

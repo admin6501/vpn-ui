@@ -2452,6 +2452,16 @@ theBuiltInWindowsSSTPClientRejectsSelf = "Вбудований клієнт Wind
 theNativeWindowsIOSAndroidIKEv2ClientsReject = "Власні клієнти IKEv2 для Windows/iOS/Android відхиляють самопідписані сертифікати, якщо ви не імпортуєте згенерований ЦС у довірені корені пристрою. Віддавайте перевагу сертифікату, підписаному ЦС, прив’язаному до імені хоста для реальних користувачів. Згенерувати самопідписаний сертифікат CA + сервера?"
 
 [pages.activity]
+balancerRecent = "Нещодавно використано"
+balancers = "Стан балансувальників"
+balancerPreferred = "Бажаний маршрут"
+balancerEligible = "Доступний для вибору"
+balancerLastSelection = "Останнє спрямоване підключення"
+balancerNoSelection = "Підключення ще не спрямовувалися"
+balancerSelectionUnavailable = "Останній вибір недоступний"
+balancerUnavailable = "Поточний стан балансувальника недоступний"
+balancerOverride = "Ручний вибір"
+balancerBlocked = "Трафік заблоковано"
 "showOwnLoginHistory" = "Дозволити цьому обліковому запису переглядати власну історію входів і виходів"
 gateway = "Шлюз"
 gatewayUnavailable = "Поточний стан шлюзу недоступний"
