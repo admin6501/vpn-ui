@@ -121,12 +121,12 @@
         <a-empty v-if="!balancerStatus.rows.length && !busy" description='{{ i18n "emptyBalancersDesc" }}'></a-empty>
         <div v-else class="panel-balancer-grid">
           <a-card v-for="balancer in balancerStatus.rows" :key="balancer.tag" class="panel-balancer-card"
-            :class="{ 'panel-balancer-card--recent': balancer.tag === balancerStatus.mostRecent }" size="small">
+            :class="{ 'panel-balancer-card--recent': balancer.recentlyUsed }" size="small">
             <template slot="title">
               <div class="panel-balancer-title">
                 <bdi v-text="balancer.tag"></bdi>
                 <a-tag v-text="strategyLabels[balancer.strategy] || balancer.strategy"></a-tag>
-                <a-tag v-if="balancer.tag === balancerStatus.mostRecent" color="green">
+                <a-tag v-if="balancer.recentlyUsed" color="green">
                   <a-icon type="check-circle"></a-icon> {{ i18n "pages.activity.balancerRecent" }}
                 </a-tag>
               </div>
@@ -297,7 +297,7 @@
       basePath, themeSwitcher, pageClass: 'activity-page', pageTitle: '{{ i18n .title }}',
       mode: {{ .activityMode }}, owner: {{ .perms.panelOwner }}, busy: false,
       loginAccounts: [], loginAccountID: undefined, loginSettingsBusy: false, lowQuotaNotices: true, lowQuotaRead: false,
-      balancerStatus: { rows: [], selectionsAvailable: false, mostRecent: '' }, balancerPolling: false,
+      balancerStatus: { rows: [], selectionsAvailable: false }, balancerPolling: false,
       strategyLabels: {
         gateway: '{{ i18n "pages.xray.balancer.gateway" }}',
         failover: '{{ i18n "pages.xray.balancer.failover" }}',
@@ -360,13 +360,14 @@
           const result = await this.get('balancers');
           if (result) {
             this.balancerStatus = {
-              rows: result.balancers || [], selectionsAvailable: result.selectionsAvailable, mostRecent: result.mostRecent || '',
+              rows: result.balancers || [], selectionsAvailable: result.selectionsAvailable,
             };
           } else {
             this.balancerStatus = {
-              rows: this.balancerStatus.rows.map(row => ({...row, available: false, override: '', preferred: '', eligible: [], last: null})),
+              rows: this.balancerStatus.rows.map(row => ({
+                ...row, available: false, override: '', preferred: '', eligible: [], last: null, recentlyUsed: false,
+              })),
               selectionsAvailable: false,
-              mostRecent: '',
             };
           }
         } finally { this.balancerPolling = false; }

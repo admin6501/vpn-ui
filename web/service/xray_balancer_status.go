@@ -12,24 +12,24 @@ import (
 )
 
 type BalancerStatus struct {
-	Tag         string                  `json:"tag"`
-	Strategy    string                  `json:"strategy"`
-	Members     []string                `json:"members"`
-	Emergency   []string                `json:"emergency,omitempty"`
-	Fallback    string                  `json:"fallback,omitempty"`
-	Preferred   string                  `json:"preferred,omitempty"`
-	Override    string                  `json:"override,omitempty"`
-	Eligible    []string                `json:"eligible,omitempty"`
-	Last        *xray.BalancerSelection `json:"last,omitempty"`
-	LastBlocked bool                    `json:"lastBlocked,omitempty"`
-	Available   bool                    `json:"available"`
+	Tag          string                  `json:"tag"`
+	Strategy     string                  `json:"strategy"`
+	Members      []string                `json:"members"`
+	Emergency    []string                `json:"emergency,omitempty"`
+	Fallback     string                  `json:"fallback,omitempty"`
+	Preferred    string                  `json:"preferred,omitempty"`
+	Override     string                  `json:"override,omitempty"`
+	Eligible     []string                `json:"eligible,omitempty"`
+	Last         *xray.BalancerSelection `json:"last,omitempty"`
+	LastBlocked  bool                    `json:"lastBlocked,omitempty"`
+	RecentlyUsed bool                    `json:"recentlyUsed,omitempty"`
+	Available    bool                    `json:"available"`
 }
 
 type BalancerOverview struct {
 	Outbounds           []string         `json:"outbounds"`
 	Balancers           []BalancerStatus `json:"balancers"`
 	SelectionsAvailable bool             `json:"selectionsAvailable"`
-	MostRecent          string           `json:"mostRecent,omitempty"`
 }
 
 func (s *XrayService) balancerRuntimeConfig() (*xray.Config, int, bool, error) {
@@ -94,6 +94,7 @@ func (s *XrayService) BalancerStatuses(ctx context.Context) (BalancerOverview, e
 		selections, err = api.BalancerSelections(ctx)
 		result.SelectionsAvailable = err == nil
 	}
+	now := time.Now()
 	for _, config := range routing.Balancers {
 		strategy := strings.ToLower(config.Strategy.Type)
 		if strategy == "" {
@@ -120,6 +121,7 @@ func (s *XrayService) BalancerStatuses(ctx context.Context) (BalancerOverview, e
 		}
 		if selected, ok := selections[state.Tag]; ok {
 			state.Last, state.LastBlocked = &selected, internal[selected.Outbound]
+			state.RecentlyUsed = state.usedRecently(now)
 		}
 		if connected {
 			preference, err := api.BalancerPreference(ctx, state.Tag)
@@ -137,19 +139,12 @@ func (s *XrayService) BalancerStatuses(ctx context.Context) (BalancerOverview, e
 		}
 		result.Balancers = append(result.Balancers, state)
 	}
-	result.MostRecent = mostRecentBalancer(result.Balancers, time.Now())
 	return result, nil
 }
 
-func mostRecentBalancer(balancers []BalancerStatus, now time.Time) string {
-	cutoff := now.Add(-30 * time.Second).UnixMilli()
-	var tag string
-	for _, balancer := range balancers {
-		if balancer.Last != nil && !balancer.LastBlocked && balancer.Last.At > cutoff && balancer.Last.At <= now.UnixMilli() {
-			cutoff, tag = balancer.Last.At, balancer.Tag
-		}
-	}
-	return tag
+func (b BalancerStatus) usedRecently(now time.Time) bool {
+	return b.Last != nil && !b.LastBlocked &&
+		b.Last.At > now.Add(-30*time.Second).UnixMilli() && b.Last.At <= now.UnixMilli()
 }
 
 func matchingBalancerOutbounds(selectors, outbounds []string) []string {

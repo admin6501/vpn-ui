@@ -22,7 +22,7 @@ const { chromium } = require('playwright');
         let pendingPayment;
         let lowQuotaUnread = false;
         let gatewayTarget = 'emergency';
-        let recentlyUsedBalancer = 'rotation';
+        const recentlyUsedBalancers = new Set(['tunnel', 'backup-balancer']);
         let loginVisibility;
         let renewalPlan;
         const at = Date.now();
@@ -70,9 +70,13 @@ const { chromium } = require('playwright');
             } else if (path === 'inbounds/autoRenewClient/low-client') {
                 renewalPlan = route.request().postDataJSON();
             } else if (path === 'activity/balancers') {
-                obj = { selectionsAvailable: true, mostRecent: recentlyUsedBalancer, balancers: [
+                obj = { selectionsAvailable: true, balancers: [
                     { tag: 'tunnel', strategy: 'gateway', members: ['master', 'backup', 'direct', 'blocked'],
-                        emergency: ['emergency'], preferred: gatewayTarget, available: true },
+                        emergency: ['emergency'], preferred: gatewayTarget, available: true,
+                        last: { outbound: 'emergency', at }, recentlyUsed: recentlyUsedBalancers.has('tunnel') },
+                    { tag: 'backup-balancer', strategy: 'failover', members: ['main-upstream', 'spare-upstream'],
+                        preferred: 'main-upstream', available: true, last: { outbound: 'main-upstream', at },
+                        recentlyUsed: recentlyUsedBalancers.has('backup-balancer') },
                     { tag: 'rotation', strategy: 'roundrobin', members: ['europe', 'asia'], fallback: 'spare',
                         available: true, last: { outbound: 'asia', at } },
                     { tag: 'latency', strategy: 'leastping', members: ['fast', 'slow'], preferred: 'fast', available: true },
@@ -460,12 +464,14 @@ const { chromium } = require('playwright');
         const latency = page.locator('.panel-balancer-card').filter({ hasText: 'latency' });
         await rotation.getByText('Last routed connection').waitFor();
         assert.equal(await rotation.locator('.panel-balancer-selection bdi').textContent(), 'asia');
-        await rotation.getByText('Recently used', { exact: true }).waitFor();
+        const failover = page.locator('.panel-balancer-card').filter({ hasText: 'backup-balancer' });
+        await tunnel.getByText('Recently used', { exact: true }).waitFor();
+        await failover.getByText('Recently used', { exact: true }).waitFor();
         const cardColors = await page.locator('.panel-balancer-card').evaluateAll(cards => cards.map(card => ({
             recent: card.classList.contains('panel-balancer-card--recent'), color: getComputedStyle(card).backgroundColor,
         })));
         const highlighted = cardColors.filter(card => card.recent);
-        assert.equal(highlighted.length, 1);
+        assert.equal(highlighted.length, 2);
         assert.ok(cardColors.filter(card => !card.recent).every(card => card.color !== highlighted[0].color));
         assert.equal(await rotation.getByText('Preferred route', { exact: true }).count(), 0);
         assert.match(await latency.locator('.panel-gateway-route').filter({ hasText: 'Preferred route' }).innerText(), /fast/);
@@ -483,11 +489,12 @@ const { chromium } = require('playwright');
 
         assert.deepEqual(await tunnel.locator('.panel-gateway-route bdi').allTextContents(), ['master', 'backup', 'emergency']);
         gatewayTarget = 'backup';
-        recentlyUsedBalancer = 'tunnel';
+        recentlyUsedBalancers.delete('backup-balancer');
         await page.getByRole('button', { name: 'Refresh' }).click();
         await active.filter({ hasText: 'backup' }).waitFor();
         await tunnel.getByText('Recently used', { exact: true }).waitFor();
-        recentlyUsedBalancer = '';
+        await failover.getByText('Recently used', { exact: true }).waitFor({ state: 'detached' });
+        recentlyUsedBalancers.clear();
         await page.getByRole('button', { name: 'Refresh' }).click();
         await page.locator('.panel-balancer-card--recent').waitFor({ state: 'detached' });
         assert.deepEqual(errors, []);
