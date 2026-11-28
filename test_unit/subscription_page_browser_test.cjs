@@ -94,6 +94,21 @@ async function checkAppMenus(page, context, managedApps) {
     const url = new URL(process.env.SUBSCRIPTION_BROWSER_URL);
     if (expected.lang !== 'fa-IR') url.searchParams.set('lang', expected.lang);
     await page.goto(url.href, {waitUntil: 'networkidle'});
+    const renewal = page.locator('.sub-renewal-card');
+    if (expected.renewalConfigured) {
+      assert.equal(await renewal.count(), 1, 'one renewal package is shown despite multiple inbounds');
+      assert.deepEqual(await renewal.locator('dd').allTextContents(), ['12.50GB', '14', '3', '2']);
+      assert.ok(await renewal.evaluate(card => {
+        const heading = card.querySelector('h3');
+        const label = card.querySelector('dt');
+        const value = card.querySelector('dd');
+        return getComputedStyle(label).color === getComputedStyle(heading).color &&
+          getComputedStyle(value).color === getComputedStyle(card).color;
+      }), 'renewal captions and values use the subscription theme');
+
+    } else {
+      assert.equal(await renewal.count(), 0, 'subscriptions without automatic renewal omit the summary');
+    }
     assert.equal(await page.locator('html').getAttribute('lang'), expected.lang);
     assert.deepEqual(failures, [], 'all subscription assets must load');
     assert.deepEqual(errors, [], 'subscription must render without JavaScript errors');

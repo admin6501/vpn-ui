@@ -100,14 +100,17 @@
         color: rgba(0, 0, 0, 0.85);
     }
 
-    .sub-native-card {
+    :is(.sub-native-card, .sub-renewal-card) {
         min-width: 0; padding: 12px; border: 1px solid var(--border); border-radius: 10px;
         color: var(--text-2); overflow-wrap: anywhere;
     }
-    .sub-native-card h3 { margin: 0 0 8px; color: var(--text-2); }
-    .sub-native-card dl { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 6px 10px; margin: 0; }
-    .sub-native-card dd { margin: 0; text-align: start; }
+    :is(.sub-native-card, .sub-renewal-card) h3 { margin: 0 0 8px; color: var(--text-2); }
+    :is(.sub-native-card, .sub-renewal-card) dl { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 6px 10px; margin: 0; }
+    :is(.sub-native-card, .sub-renewal-card) dd { margin: 0; text-align: start; }
     .sub-native-card .sub-config-grid { margin-bottom: 0; }
+    .sub-renewal-card { margin-block:12px; color:var(--text); }
+    .sub-renewal-card dt { color:var(--text-2); }
+    .sub-renewal-account { margin:0 0 8px; overflow-wrap:anywhere; }
 
     .sub-apps {
         display: flex; align-items: flex-start; justify-content: center; gap: 12px; margin-top: 12px;
@@ -279,6 +282,25 @@
                             </a-descriptions>
                         </a-form-item>
                     </a-form>
+
+                    {{ range .renewalPlans }}
+                    <section class="sub-renewal-card" v-pre>
+                        <h3>{{ i18n "pages.clients.autoRenew" }}</h3>
+                        {{ if .Email }}<p class="sub-renewal-account"><bdi>{{ .Email }}</bdi></p>{{ end }}
+                        <dl>
+                            <dt>{{ i18n "subscription.totalQuota" }}</dt>
+                            <dd>{{ if .Quota }}<bdi>{{ .Quota }}</bdi>{{ else }}{{ i18n "subscription.unlimited" }}{{ end }}</dd>
+                            <dt>{{ i18n "pages.clients.renewDays" }}</dt>
+                            <dd>{{ if .UnlimitedTime }}{{ i18n "subscription.noExpiry" }}{{ else if .Days }}<bdi>{{ .Days }}</bdi>{{ else }}—{{ end }}</dd>
+                            <dt>{{ i18n "pages.clients.autoRenewLimit" }}</dt>
+                            <dd>{{ if .Limit }}<bdi>{{ .Limit }}</bdi>{{ else }}{{ i18n "subscription.unlimited" }}{{ end }}</dd>
+                            {{ if .Used }}
+                            <dt>{{ i18n "pages.clients.autoRenewUsed" }}</dt>
+                            <dd><bdi>{{ .Used }}</bdi></dd>
+                            {{ end }}
+                        </dl>
+                    </section>
+                    {{ end }}
 
                     <br />
                     <div v-for="(link, idx) in links" :key="link"

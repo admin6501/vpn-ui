@@ -228,6 +228,7 @@ func (a *SUBController) subs(c *gin.Context) {
 				"subClashUrl":  page.SubClashUrl,
 				"result":       page.Result,
 				"connections":  connections,
+				"renewalPlans": subscription.scope.automaticRenewals(),
 				"androidApps":  androidApps,
 				"iosApps":      iosApps,
 			})

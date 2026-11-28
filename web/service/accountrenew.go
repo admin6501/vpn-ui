@@ -68,8 +68,8 @@ func renewalPeriod(account *model.Account, requested *int64) (int64, error) {
 	return period, nil
 }
 
-// Empty overrides inherit the current package. Zero explicitly removes that limit.
-func automaticRenewalPackage(account *model.Account, plan AutoRenewPlan) (quota, period int64, err error) {
+// PackageFor resolves the quota and validity for an automatic renewal.
+func (plan AutoRenewPlan) PackageFor(account *model.Account) (quota, period int64, err error) {
 	quota = account.TotalGB
 	if plan.Quota != nil {
 		quota = *plan.Quota
@@ -119,7 +119,7 @@ func (s *AccountService) renewAccountTx(tx *gorm.DB, user *model.User, account *
 	var period int64
 	var err error
 	if automatic {
-		quota, period, err = automaticRenewalPackage(account, AutoRenewPlan{account.AutoRenewQuota, account.AutoRenewDuration})
+		quota, period, err = (AutoRenewPlan{Quota: account.AutoRenewQuota, Duration: account.AutoRenewDuration}).PackageFor(account)
 	} else {
 		period, err = renewalPeriod(account, requested)
 	}

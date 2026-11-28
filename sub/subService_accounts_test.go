@@ -788,6 +788,35 @@ func TestGetSubsErrorsOnUnknownSubId(t *testing.T) {
 	}
 }
 
+func TestSubscriptionRenewalSummaryUsesOnlyMatchingAccounts(t *testing.T) {
+	newSubTestDB(t)
+	const sid = "shared-renewal-sub"
+	in := seedSubInbound(t, model.VLESS, 41802, "Shared",
+		subClient("alice", sid), subClient("bob", sid), subClient("other-client", "other-renewal-sub"))
+	for _, email := range []string{"alice", "bob", "other-client"} {
+		account := seedAccount(t, email, 10*gb, time.Now().Add(24*time.Hour).UnixMilli(), in.Id)
+		if err := database.GetDB().Exec("UPDATE accounts SET auto_renew=1, renewal_duration=? WHERE id=?",
+			(7 * 24 * time.Hour).Milliseconds(), account.Id).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	markAccountsMigrated(t)
+
+	subscription := subSvc().forResponse()
+	if _, _, _, err := subscription.getSubs(sid, "vpn.example.com", true, "", nil); err != nil {
+		t.Fatal(err)
+	}
+	rows := subscription.scope.automaticRenewals()
+	if len(rows) != 2 || rows[0].Email != "alice" || rows[1].Email != "bob" {
+		t.Fatalf("renewal summaries must match the requested subscription: %+v", rows)
+	}
+	for _, row := range rows {
+		if row.Quota != "10.00GB" || row.Days != "7" || row.Limit != 0 || row.UnlimitedTime {
+			t.Fatalf("missing overrides must fall back to the current package: %+v", row)
+		}
+	}
+}
+
 // The subscriber page is rendered by TWO calls on two different service instances:
 // GetSubs works on its own per-response copy, then the controller calls
 // BuildPageData on the shared one. Anything the first stashes on itself is

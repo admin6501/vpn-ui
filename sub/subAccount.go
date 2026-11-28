@@ -2,14 +2,17 @@ package sub
 
 import (
 	"errors"
+	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"gorm.io/gorm"
 
 	"github.com/mhsanaei/3x-ui/v2/database"
 	"github.com/mhsanaei/3x-ui/v2/database/model"
 	"github.com/mhsanaei/3x-ui/v2/logger"
+	"github.com/mhsanaei/3x-ui/v2/util/common"
 	"github.com/mhsanaei/3x-ui/v2/web/service"
 	"github.com/mhsanaei/3x-ui/v2/xray"
 )
@@ -150,6 +153,39 @@ func (sc *subScope) traffic(email string) (xray.ClientTraffic, bool) {
 
 	sc.traffics[key] = identityTraffic{traffic: row, ok: true}
 	return row, true
+}
+
+type subscriptionRenewal struct {
+	Email, Quota, Days string
+	UnlimitedTime      bool
+	Limit, Used        int
+}
+
+func (sc *subScope) automaticRenewals() []subscriptionRenewal {
+	var summaries []subscriptionRenewal
+	// getSubs has already resolved the accounts matching this subscription ID.
+	for _, account := range sc.accounts {
+		if account == nil || !account.AutoRenew {
+			continue
+		}
+		plan := service.AutoRenewPlan{Quota: account.AutoRenewQuota, Duration: account.AutoRenewDuration}
+		quota, period, err := plan.PackageFor(account)
+		summary := subscriptionRenewal{Limit: account.AutoRenewLimit, Used: account.AutoRenewCount}
+		if len(sc.accounts) > 1 {
+			summary.Email = account.Email
+		}
+		if quota > 0 {
+			summary.Quota = common.FormatTraffic(quota)
+		}
+		if err == nil {
+			summary.UnlimitedTime = period == 0
+			summary.Days = strconv.FormatFloat(float64(period)/float64(24*time.Hour/time.Millisecond), 'f', 2, 64)
+			summary.Days = strings.TrimRight(strings.TrimRight(summary.Days, "0"), ".")
+		}
+		summaries = append(summaries, summary)
+	}
+	sort.Slice(summaries, func(i, j int) bool { return summaries[i].Email < summaries[j].Email })
+	return summaries
 }
 
 // A representative's exhausted allowance suspends the data plane, not the

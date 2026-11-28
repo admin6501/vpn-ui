@@ -139,6 +139,12 @@ func TestSubscriptionPageBrowserRuntime(t *testing.T) {
 			if err := db.Model(account).Updates(map[string]any{"sub_id": sid, "enable": !tc.disabled, "uuid": "11111111-2222-3333-4444-555555555555", "password": "pw-browser-user", "security": "auto"}).Error; err != nil {
 				t.Fatal(err)
 			}
+			if !tc.disabled {
+				if err := db.Exec("UPDATE accounts SET auto_renew=1, auto_renew_quota=?, auto_renew_duration=?, auto_renew_limit=3, auto_renew_count=2 WHERE id=?",
+					25*gb/2, (14 * 24 * time.Hour).Milliseconds(), account.Id).Error; err != nil {
+					t.Fatal(err)
+				}
+			}
 			markAccountsMigrated(t)
 			seedTraffic(t, ids[0], "browser-user", gb, 2*gb, tc.total, expiry)
 			if err := db.Model(&xray.ClientTraffic{}).Where("email = ?", "browser-user").Updates(map[string]any{"enable": !tc.disabled, "last_online": time.Now().Add(-time.Minute).UnixMilli(), "all_time": 3 * gb}).Error; err != nil {
@@ -200,7 +206,7 @@ func TestSubscriptionPageBrowserRuntime(t *testing.T) {
 				c.Request.AddCookie(&http.Cookie{Name: "lang", Value: tc.lang})
 				locale.LocalizerMiddleware()(c)
 				translate := c.MustGet("I18n").(func(locale.I18nType, string, ...string) string)
-				expected := map[string]any{"status": translate(locale.Web, statusKey), "lang": tc.lang, "active": active, "links": links, "total": tc.total, "checkNodeLabels": checkNodeLabels}
+				expected := map[string]any{"status": translate(locale.Web, statusKey), "lang": tc.lang, "active": active, "links": links, "total": tc.total, "checkNodeLabels": checkNodeLabels, "renewalConfigured": !tc.disabled}
 				raw, _ := json.Marshal(expected)
 				ctx, cancel := context.WithTimeout(context.Background(), 35*time.Second)
 				defer cancel()

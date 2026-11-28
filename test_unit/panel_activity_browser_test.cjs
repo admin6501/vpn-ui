@@ -69,7 +69,7 @@ const { chromium } = require('playwright');
             } else if (path === 'inbounds/autoRenewClient/low-client') {
                 renewalPlan = route.request().postDataJSON();
             } else if (path === 'activity/gateway') {
-                obj = { outbounds: ['master', 'emergency', 'backup', 'other'],
+                obj = { outbounds: ['master', 'emergency', 'backup', 'direct', 'blocked', 'other'],
                     balancers: [{ tag: 'tunnel', normal: ['master', 'backup'], emergency: ['emergency'], active: gatewayTarget, available: true }] };
             } else if (path === 'activity/payments') {
                 obj = { enabled: paymentReminders, rows: paymentReminders && pendingPayment ? [pendingPayment] : [], more: false };
@@ -427,6 +427,10 @@ const { chromium } = require('playwright');
         await page.getByRole('row', { name: /low-client/ }).getByRole('button', { name: 'Edit' }).click();
         const editClient = page.getByRole('dialog');
         await editClient.getByRole('switch', { name: 'Automatic renewal' }).click();
+        const renewalFields = await editClient.locator('.bo-cf-renew-plan input').evaluateAll(inputs =>
+            inputs.map(input => input.getBoundingClientRect().top));
+        assert.equal(renewalFields.length, 3);
+        assert.ok(Math.max(...renewalFields) - Math.min(...renewalFields) <= 1, 'renewal input tops align when labels wrap');
         await editClient.getByLabel('Total Flow (GB)').fill('1.5');
         await editClient.getByLabel('Package duration (days)').fill('8');
         const renewed = page.waitForResponse(response => response.url().endsWith('/autoRenewClient/low-client'));
@@ -445,6 +449,14 @@ const { chromium } = require('playwright');
         await page.getByRole('link', { name: 'Gateway', exact: true }).click();
         const active = page.locator('.panel-gateway-route').filter({ hasText: 'Active' });
         assert.match(await active.innerText(), /emergency/i);
+        const emergencyTitle = page.getByRole('heading', { name: 'Emergency outbounds' });
+        assert.ok(await emergencyTitle.evaluate(element => {
+            const reference = document.createElement('span');
+            reference.style.color = 'var(--text-2)';
+            element.append(reference);
+            return getComputedStyle(element).color === getComputedStyle(reference).color;
+        }), 'the emergency heading matches the theme text');
+
         assert.deepEqual(await page.locator('.panel-gateway-route bdi').allTextContents(), ['master', 'backup', 'other', 'emergency']);
         gatewayTarget = 'backup';
         await page.getByRole('button', { name: 'Refresh' }).click();

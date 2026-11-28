@@ -1313,7 +1313,7 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
   grid-template-columns:repeat(auto-fit, minmax(min(100%, 130px), 1fr));
   gap:8px 12px;
 }
-.bo-cf-renew-plan .bo-cf-field { display:grid; gap:4px; margin:0; }
+.bo-cf-renew-plan .bo-cf-field { display:grid; grid-template-rows:1fr auto; gap:4px; margin:0; }
 .bo-cf-renew-plan .bo-cf-d { grid-column:1 / -1; }
 .bo-cf-renew-plan .ant-input-number { width:100%; }
 .bo-cf-t { font-size:13.5px; color:var(--text); }
@@ -2862,6 +2862,7 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
 .panel-activity-badge--renewal { background: var(--ok-weak); color: var(--ok); }
 .panel-activity-badge--low-quota { background: var(--info-weak); color: var(--info); }
 .panel-activity-client-comment { display:block; color:var(--text-2); font-size:var(--fs-xs); overflow-wrap:anywhere; }
+.panel-gateway-group-title { color:var(--text-2); }
 .panel-gateway-routes { display:grid; gap:8px; margin:12px 0; padding:0; list-style:none; }
 .panel-gateway-route { display:flex; align-items:center; flex-wrap:wrap; gap:8px; overflow-wrap:anywhere; }
 .panel-activity-badge a { color: inherit; padding: 4px 8px; overflow-wrap: anywhere; }

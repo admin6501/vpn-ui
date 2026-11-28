@@ -55,7 +55,7 @@ func (s *AccountService) ConfigureAutoRenewPlan(email string, enabled bool, limi
 			plan = &AutoRenewPlan{Quota: account.AutoRenewQuota, Duration: account.AutoRenewDuration}
 		}
 		if enabled {
-			if _, _, err := automaticRenewalPackage(account, *plan); err != nil {
+			if _, _, err := plan.PackageFor(account); err != nil {
 				return err
 			}
 			if account.TotalGB <= 0 && account.ExpiryTime == 0 {

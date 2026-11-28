@@ -97,6 +97,19 @@ const assert=require('node:assert/strict');
      const label = lang === 'fa-IR' ? 'جابه‌جایی گیت‌وی' : 'Gateway failover';
      await page.getByText(label, { exact: true }).click();
      await page.waitForFunction(() => balancerModal.isGateway);
+     const fields = await modal.locator('.gateway-balancer-field').evaluateAll(items => items.map(item => {
+      const label = item.querySelector('.ant-form-item-label');
+      const control = item.querySelector('.ant-form-item-control-wrapper');
+      const bounds = label.getBoundingClientRect();
+      const controlBounds = control.getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(label.querySelector('label'));
+      const textRects = [...range.getClientRects()].filter(rect => rect.width);
+      return {label: label.textContent.trim(), fits: textRects.every(rect =>
+       rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1 &&
+       (rect.right <= controlBounds.left + 1 || rect.left >= controlBounds.right - 1 || rect.bottom <= controlBounds.top + 1))};
+     }));
+     assert.ok(fields.length && fields.every(field => field.fits), JSON.stringify(fields));
      await modal.locator('.ant-modal-close').click();
      await modal.waitFor({ state: 'hidden' });
     }
