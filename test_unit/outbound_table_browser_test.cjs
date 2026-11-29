@@ -152,6 +152,7 @@ const assert=require('node:assert/strict');
      assert.equal(gateway.strategy.settings.intervalSeconds, 120);
      assert.equal(gateway.strategy.settings.emergencyAttempts, 2);
      assert.deepEqual(gateway.strategy.settings.emergencyTags, ['emergency']);
+     assert.equal(Object.hasOwn(gateway.strategy.settings, 'probeUrl'), false);
      assert.equal(await page.evaluate(() => !!PERMS.panelOwner), false);
      assert.equal(await page.evaluate(() => app.canReapplyGateway), true);
      const action = page.locator('[data-section="tpl-balancer"] .ant-table-tbody .anticon-more');

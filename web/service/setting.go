@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/url"
 	"reflect"
 	"strconv"
 	"strings"
@@ -19,10 +20,13 @@ import (
 	"github.com/mhsanaei/3x-ui/v2/util/reflect_util"
 	"github.com/mhsanaei/3x-ui/v2/web/entity"
 	"github.com/mhsanaei/3x-ui/v2/xray"
+	"gorm.io/gorm"
 )
 
 //go:embed config.json
 var xrayTemplateConfig string
+
+const defaultOutboundTestURL = "https://www.google.com/generate_204"
 
 var defaultValueMap = map[string]string{
 	"xrayTemplateConfig":          xrayTemplateConfig,
@@ -86,7 +90,7 @@ var defaultValueMap = map[string]string{
 	"nord":                        "",
 	"externalTrafficInformEnable": "false",
 	"externalTrafficInformURI":    "",
-	"xrayOutboundTestUrl":         "https://www.google.com/generate_204",
+	"xrayOutboundTestUrl":         defaultOutboundTestURL,
 	"geofileAutoUpdate":           "true",
 	// Serve the pre-redesign inbound dialog instead of the rail one. Panel-wide,
 	// not per browser: operators asked for it back for their whole team, and a
@@ -256,7 +260,10 @@ func (s *SettingService) ResetSettings() error {
 }
 
 func (s *SettingService) getSetting(key string) (*model.Setting, error) {
-	db := database.GetDB()
+	return findSetting(database.GetDB(), key)
+}
+
+func findSetting(db *gorm.DB, key string) (*model.Setting, error) {
 	setting := &model.Setting{}
 	err := db.Model(model.Setting{}).Where("key = ?", key).First(setting).Error
 	if err != nil {
@@ -266,8 +273,11 @@ func (s *SettingService) getSetting(key string) (*model.Setting, error) {
 }
 
 func (s *SettingService) saveSetting(key string, value string) error {
-	setting, err := s.getSetting(key)
-	db := database.GetDB()
+	return saveSetting(database.GetDB(), key, value)
+}
+
+func saveSetting(db *gorm.DB, key, value string) error {
+	setting, err := findSetting(db, key)
 	if database.IsNotFound(err) {
 		return db.Create(&model.Setting{
 			Key:   key,
@@ -328,11 +338,21 @@ func (s *SettingService) GetXrayConfigTemplate() (string, error) {
 }
 
 func (s *SettingService) GetXrayOutboundTestUrl() (string, error) {
-	return s.getString("xrayOutboundTestUrl")
+	value, err := s.getString("xrayOutboundTestUrl")
+	if err != nil {
+		return "", err
+	}
+	value = strings.TrimSpace(value)
+	if !validOutboundTestURL(value) {
+		return defaultOutboundTestURL, nil
+	}
+	return value, nil
 }
 
-func (s *SettingService) SetXrayOutboundTestUrl(url string) error {
-	return s.setString("xrayOutboundTestUrl", url)
+func validOutboundTestURL(value string) bool {
+	target, err := url.Parse(value)
+	return err == nil && target.Hostname() != "" && target.User == nil &&
+		(target.Scheme == "http" || target.Scheme == "https")
 }
 
 func (s *SettingService) GetListen() (string, error) {

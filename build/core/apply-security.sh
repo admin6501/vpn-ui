@@ -48,6 +48,13 @@ elif ! git -C "$src" apply --reverse --check "$patch" 2>/dev/null; then
  echo "Xray listener socket setup patch does not match this checkout." >&2
  exit 1
 fi
+patch="$root/build/core/outbound-interface.patch"
+if git -C "$src" apply --check "$patch" 2>/dev/null; then
+ git -C "$src" apply "$patch"
+elif ! git -C "$src" apply --reverse --check "$patch" 2>/dev/null; then
+ echo "Xray outbound interface patch does not match this checkout." >&2
+ exit 1
+fi
 patch="$root/build/core/membership-traffic.patch"
 if git -C "$src" apply --check "$patch" 2>/dev/null; then
  git -C "$src" apply "$patch"

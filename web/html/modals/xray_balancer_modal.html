@@ -83,9 +83,6 @@
             <a-form-item v-if="balancerModal.gateway.emergencyTags.length" label='{{ i18n "pages.xray.balancer.gatewayEmergencyAttempts" }}'>
                 <a-input-number v-model="balancerModal.gateway.emergencyAttempts" :min="1" :max="10" @change="balancerModal.check()"></a-input-number>
             </a-form-item>
-            <a-form-item label='{{ i18n "pages.xray.balancer.gatewayProbeURL" }}'>
-                <a-input v-model.trim="balancerModal.gateway.probeUrl" dir="ltr" @change="balancerModal.check()"></a-input>
-            </a-form-item>
         </template>
         <a-form-item v-if="!balancerModal.exactStrategy" label="{{ i18n "pages.interface.fallback" }}">
             <a-select v-model="balancerModal.balancer.fallbackTag" clearable
@@ -135,7 +132,6 @@
                 intervalSeconds: options.interval * options.unit,
                 emergencyIntervalSeconds: options.emergencyInterval * options.emergencyUnit,
                 emergencyAttempts: options.emergencyAttempts, emergencyTags: options.emergencyTags,
-                probeUrl: options.probeUrl,
             };
             ObjectUtil.execute(balancerModal.confirm, { ...balancerModal.balancer, gatewaySettings });
         },
@@ -153,7 +149,6 @@
                 latencyMs: saved.latencyMs ?? 500, attempts: saved.attempts ?? 3,
                 interval: interval / unit, unit, emergencyInterval: emergencyInterval / emergencyUnit, emergencyUnit,
                 emergencyAttempts: saved.emergencyAttempts ?? 3, emergencyTags: [...(saved.emergencyTags || [])],
-                probeUrl: saved.probeUrl ?? 'https://www.google.com/generate_204',
             };
             if (isEdit) {
                 balancerModal.balancer = { ...balancer, selector: [...balancer.selector] };
@@ -193,7 +188,7 @@
                 within(options.latencyMs, 60000) && within(options.attempts, 10) &&
                 within(options.interval * options.unit, 3600) && within(options.emergencyInterval * options.emergencyUnit, 3600) &&
                 within(options.emergencyAttempts, 10) && selector.length + options.emergencyTags.length < 32 &&
-                options.emergencyTags.every(outbound => this.emergencyChoices.includes(outbound)) && /^https?:\/\//i.test(options.probeUrl)
+                options.emergencyTags.every(outbound => this.emergencyChoices.includes(outbound))
             );
             this.isValid = !this.duplicateTag && !this.emptySelector &&
                 (!this.exactStrategy || validFailover) && validGateway;

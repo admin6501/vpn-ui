@@ -1197,7 +1197,6 @@ gatewayEmergencyInterval = "Інтервал аварійних перевіро
 gatewayEmergencyAttempts = "Аварійних перевірок за цикл"
 gatewaySeconds = "Секунди"
 gatewayMinutes = "Хвилини"
-gatewayProbeURL = "URL перевірки"
 gatewayInUse = "Перш ніж видалити це з’єднання, приберіть його зі шлюзу."
 "failover" = "Перемикання при збої"
 "failoverPrimary" = "Основне вихідне з’єднання"

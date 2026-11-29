@@ -55,6 +55,31 @@ func TestCompileFailoverBalancer(t *testing.T) {
 	}
 }
 
+func TestCompileGatewayUsesSharedProbeWhenManagedTunnelIsUnavailable(t *testing.T) {
+	cfg := &xray.Config{
+		API:             []byte(`{"tag":"api"}`),
+		OutboundConfigs: []byte(`[{"tag":"tunnel","protocol":"blackhole"},{"tag":"backup","protocol":"freedom"}]`),
+		RouterConfig: []byte(`{"balancers":[{"tag":"edge","primaryTag":"tunnel","selector":["backup"],
+			"strategy":{"type":"gateway","settings":{"latencyMs":500,"intervalSeconds":10,"attempts":3,
+			"emergencyIntervalSeconds":10,"emergencyAttempts":3,"probeUrl":"invalid legacy value"}}}]}`),
+	}
+	const testURL = "https://example.test/health"
+	if err := compileGatewayBalancers(cfg, testURL, nil); err == nil {
+		t.Fatal("a manually configured blackhole should not be accepted as a gateway member")
+	}
+	if err := compileGatewayBalancers(cfg, testURL, []VpnOutboundConfig{{Tag: "tunnel"}}); err != nil {
+		t.Fatalf("an unavailable managed tunnel should not prevent Xray from starting: %v", err)
+	}
+	var compiled struct{ Balancers []gatewayBalancer }
+	if err := json.Unmarshal(cfg.RouterConfig, &compiled); err != nil {
+		t.Fatal(err)
+	}
+	var probe struct{ ProbeURL string }
+	if err := json.Unmarshal(compiled.Balancers[0].Strategy.Settings, &probe); err != nil || probe.ProbeURL != testURL {
+		t.Fatalf("gateway did not inherit the panel test URL: %q, %v", probe.ProbeURL, err)
+	}
+}
+
 func TestFailoverRoutesWithPatchedXray(t *testing.T) {
 	exerciseBalancerRoutes(t, false)
 }
@@ -140,9 +165,9 @@ func exerciseBalancerRoutes(t *testing.T, gateway bool) {
 			"balancers":[{"tag":"edge","primaryTag":"primary","selector":["backup-a","backup-b"],
 			"strategy":{"type":"gateway","settings":{"latencyMs":150,"intervalSeconds":1,"attempts":2,
 			"emergencyIntervalSeconds":1,"emergencyAttempts":2,"emergencyTags":["primary-extra","emergency-b"],
-			"probeUrl":"http://probe.invalid/probe"}}},
+			"probeUrl":"a legacy per-balancer value"}}},
             {"tag":"rotation","selector":["backup-a","backup-b"],"strategy":{"type":"roundRobin"}}]}`)
-		if err := compileGatewayBalancers(cfg); err != nil {
+		if err := compileGatewayBalancers(cfg, "http://probe.invalid/probe", nil); err != nil {
 			t.Fatal(err)
 		}
 		var api xray.XrayAPI
@@ -328,11 +353,20 @@ func TestGatewaySettingsApplyAndRollbackOnRunningCore(t *testing.T) {
 	}
 	port := listener.Addr().(*net.TCPAddr).Port
 	listener.Close()
+	probes := make(chan string, 10)
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case probes <- r.URL.Path:
+		default:
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer target.Close()
 	baseline := fmt.Sprintf(`{
       "log":{"loglevel":"error"},
       "api":{"tag":"api","services":["RoutingService"]},
       "inbounds":[{"tag":"api","listen":"127.0.0.1","port":%d,"protocol":"dokodemo-door","settings":{"address":"127.0.0.1"}}],
-      "outbounds":[{"tag":"primary","protocol":"freedom"},{"tag":"backup","protocol":"freedom"}],
+      "outbounds":[{"tag":"primary","protocol":"freedom","streamSettings":{"sockopt":{"interface":"vpnui-missing0"}}},{"tag":"backup","protocol":"freedom"}],
       "routing":{"rules":[{"type":"field","inboundTag":["api"],"outboundTag":"api"}]}
     }`, port)
 	settings := &XraySettingService{}
@@ -359,23 +393,50 @@ func TestGatewaySettingsApplyAndRollbackOnRunningCore(t *testing.T) {
 	if err := settings.SaveXraySetting(gateway); err != nil {
 		t.Fatal(err)
 	}
-	if err := settings.SavePanelXraySetting(gateway); err != nil {
+	if err := settings.SavePanelXraySetting(gateway, target.URL+"/first"); err != nil {
 		t.Fatal(err)
 	}
 	overview, err := core.GatewayStatus(context.Background())
 	if err != nil || p == initialProcess || len(overview.Balancers) != 1 || !overview.Balancers[0].Available {
 		t.Fatalf("gateway has not reached the running Xray API: %+v, %v", overview, err)
 	}
+	expectBackup := func(path string) {
+		t.Helper()
+		deadline := time.Now().Add(7 * time.Second)
+		probed := false
+		for time.Now().Before(deadline) {
+			select {
+			case got := <-probes:
+				probed = probed || got == path
+			default:
+			}
+			status, err := core.GatewayStatus(context.Background())
+			if probed && err == nil && len(status.Balancers) == 1 && status.Balancers[0].Active == "backup" {
+				return
+			}
+			time.Sleep(30 * time.Millisecond)
+		}
+		t.Fatalf("gateway did not probe %q through the backup after the pinned interface failed", path)
+	}
+	expectBackup("/first")
+	if err := settings.SavePanelXraySetting(gateway, target.URL+"/changed"); err != nil {
+		t.Fatal(err)
+	}
+	expectBackup("/changed")
+
 	activeProcess := p
 	rejected := strings.Replace(gateway, `"protocol":"freedom"`, `"protocol":"invalid-protocol"`, 1)
-	if err := settings.SavePanelXraySetting(rejected); err == nil {
+	if err := settings.SavePanelXraySetting(rejected, target.URL+"/rejected"); err == nil {
 		t.Fatal("invalid core config was accepted")
 	}
 	actual, err := settings.GetXrayConfigTemplate()
 	if err != nil || actual != gateway || p != activeProcess || !core.IsXrayRunning() {
 		t.Fatalf("a failed preflight replaced the working configuration: %v", err)
 	}
-	if err := settings.SavePanelXraySetting(baseline); err != nil {
+	if saved, err := settings.GetXrayOutboundTestUrl(); err != nil || saved != target.URL+"/changed" {
+		t.Fatalf("a failed preflight did not restore the shared outbound test URL: %q, %v", saved, err)
+	}
+	if err := settings.SavePanelXraySetting(baseline, ""); err != nil {
 		t.Fatal(err)
 	}
 	overview, err = core.GatewayStatus(context.Background())

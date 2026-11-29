@@ -2,6 +2,7 @@ package controller
 
 import (
 	"encoding/json"
+	"errors"
 	"strconv"
 	"strings"
 
@@ -80,9 +81,10 @@ func (a *XraySettingController) getXraySetting(c *gin.Context) {
 		jsonMsg(c, I18nWeb(c, "pages.settings.toasts.getSettings"), err)
 		return
 	}
-	outboundTestUrl, _ := a.SettingService.GetXrayOutboundTestUrl()
-	if outboundTestUrl == "" {
-		outboundTestUrl = "https://www.google.com/generate_204"
+	outboundTestUrl, err := a.SettingService.GetXrayOutboundTestUrl()
+	if err != nil {
+		jsonMsg(c, I18nWeb(c, "pages.settings.toasts.getSettings"), err)
+		return
 	}
 	xrayResponse := map[string]interface{}{
 		"xraySetting":     json.RawMessage(xraySetting),
@@ -100,16 +102,15 @@ func (a *XraySettingController) getXraySetting(c *gin.Context) {
 // updateSetting updates the Xray configuration settings.
 func (a *XraySettingController) updateSetting(c *gin.Context) {
 	xraySetting := c.PostForm("xraySetting")
-	err := a.XraySettingService.SavePanelXraySetting(xraySetting)
+	err := a.XraySettingService.SavePanelXraySetting(xraySetting, c.PostForm("outboundTestUrl"))
+	if errors.Is(err, service.ErrInvalidOutboundTestURL) {
+		jsonMsg(c, I18nWeb(c, "pages.xray.outboundTestUrl"), errors.New(I18nWeb(c, "pages.index.customGeoErrInvalidUrl")))
+		return
+	}
 	if err != nil {
 		jsonMsg(c, I18nWeb(c, "pages.settings.toasts.modifySettings"), err)
 		return
 	}
-	outboundTestUrl := c.PostForm("outboundTestUrl")
-	if outboundTestUrl == "" {
-		outboundTestUrl = "https://www.google.com/generate_204"
-	}
-	_ = a.SettingService.SetXrayOutboundTestUrl(outboundTestUrl)
 	jsonMsg(c, I18nWeb(c, "pages.settings.toasts.modifySettings"), nil)
 }
 
@@ -382,7 +383,11 @@ func (a *XraySettingController) testOutbound(c *gin.Context) {
 	}
 
 	// Load the test URL from server settings to prevent SSRF via user-controlled URLs
-	testURL, _ := a.SettingService.GetXrayOutboundTestUrl()
+	testURL, err := a.SettingService.GetXrayOutboundTestUrl()
+	if err != nil {
+		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
+		return
+	}
 
 	result, err := a.OutboundService.TestOutbound(outboundJSON, testURL, allOutboundsJSON)
 	if err != nil {

@@ -211,7 +211,8 @@ func (s *XrayService) GetXrayConfigWithTemplate(templateConfig string) (*xray.Co
 	// interface a dialled tunnel lands on is decided by the client each time it comes
 	// up, so a name copied into the template goes stale the first time a peer hands
 	// back a different device. See vpnoutbound.go.
-	if err := applyVpnOutboundsWith(xrayConfig, (&VpnOutboundService{}).List()); err != nil {
+	vpnTunnels := (&VpnOutboundService{}).List()
+	if err := applyVpnOutboundsWith(xrayConfig, vpnTunnels); err != nil {
 		logger.Warning("could not synthesize the VPN client outbounds:", err)
 	}
 
@@ -544,7 +545,11 @@ func (s *XrayService) GetXrayConfigWithTemplate(templateConfig string) (*xray.Co
 	if err := compileFailoverBalancers(xrayConfig); err != nil {
 		return nil, err
 	}
-	if err := compileGatewayBalancers(xrayConfig); err != nil {
+	outboundTestURL, err := s.settingService.GetXrayOutboundTestUrl()
+	if err != nil {
+		return nil, err
+	}
+	if err := compileGatewayBalancers(xrayConfig, outboundTestURL, vpnTunnels); err != nil {
 		return nil, err
 	}
 	enableLocalBalancerStatus(xrayConfig)

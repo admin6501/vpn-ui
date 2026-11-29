@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net/url"
 	"reflect"
 	"slices"
 	"strings"
@@ -21,7 +20,6 @@ type gatewaySettings struct {
 	EmergencyIntervalSeconds int      `json:"emergencyIntervalSeconds"`
 	EmergencyAttempts        int      `json:"emergencyAttempts"`
 	EmergencyTags            []string `json:"emergencyTags"`
-	ProbeURL                 string   `json:"probeUrl"`
 }
 
 type gatewayBalancer struct {
@@ -66,15 +64,13 @@ func GatewayConfigurationChanged(previous, proposed string) (bool, error) {
 	return !reflect.DeepEqual(current, next), err
 }
 
-const defaultGatewayProbeURL = "https://www.google.com/generate_204"
-
 func (b gatewayBalancer) settings() (gatewaySettings, error) {
-	settings := gatewaySettings{ProbeURL: defaultGatewayProbeURL}
+	var settings gatewaySettings
 	err := json.Unmarshal(b.Strategy.Settings, &settings)
 	return settings, err
 }
 
-func compileGatewayBalancers(cfg *xray.Config) error {
+func compileGatewayBalancers(cfg *xray.Config, outboundTestURL string, vpnTunnels []VpnOutboundConfig) error {
 	if len(cfg.RouterConfig) == 0 {
 		return nil
 	}
@@ -113,6 +109,14 @@ func compileGatewayBalancers(cfg *xray.Config) error {
 		}
 		tags[outbound.Tag] = outbound.Protocol
 	}
+	// The running config marks unavailable managed tunnels as blackholes. Keep
+	// their tags eligible for configuration so the gateway can probe alternatives.
+	unavailableTunnels := make(map[string]bool)
+	for _, tunnel := range vpnTunnels {
+		if tags[tunnel.Tag] == "blackhole" {
+			unavailableTunnels[tunnel.Tag] = true
+		}
+	}
 	block := "vpnui-gateway-block"
 	for {
 		if _, exists := tags[block]; !exists {
@@ -128,12 +132,16 @@ func compileGatewayBalancers(cfg *xray.Config) error {
 			return fmt.Errorf("gateway %q: %w", b.Tag, err)
 		}
 		normal := append([]string{b.PrimaryTag}, b.Selector...)
-		if err := validateGateway(b.Tag, normal, configuration, tags); err != nil {
+		if err := validateGateway(b.Tag, normal, configuration, tags, unavailableTunnels); err != nil {
 			return err
 		}
+		runtimeSettings := struct {
+			gatewaySettings
+			ProbeURL string `json:"probeUrl"`
+		}{configuration, outboundTestURL}
 		balancers[index], _ = json.Marshal(map[string]any{
 			"tag": b.Tag, "selector": normal, "fallbackTag": block,
-			"strategy": map[string]any{"type": gatewayStrategyName, "settings": configuration},
+			"strategy": map[string]any{"type": gatewayStrategyName, "settings": runtimeSettings},
 		})
 	}
 	var api map[string]json.RawMessage
@@ -159,7 +167,7 @@ func compileGatewayBalancers(cfg *xray.Config) error {
 	return nil
 }
 
-func validateGateway(tag string, normal []string, settings gatewaySettings, outbounds map[string]string) error {
+func validateGateway(tag string, normal []string, settings gatewaySettings, outbounds map[string]string, unavailableTunnels map[string]bool) error {
 	if tag == "" || len(normal) < 2 || len(normal)+len(settings.EmergencyTags) > 32 {
 		return fmt.Errorf("gateway %q requires a master and a backup, with at most 32 total outbounds", tag)
 	}
@@ -169,14 +177,10 @@ func validateGateway(tag string, normal []string, settings gatewaySettings, outb
 		settings.Attempts < 1 || settings.Attempts > 10 || settings.EmergencyAttempts < 1 || settings.EmergencyAttempts > 10 {
 		return fmt.Errorf("gateway %q has invalid latency, interval or probe count", tag)
 	}
-	target, err := url.Parse(settings.ProbeURL)
-	if err != nil || target.Hostname() == "" || target.User != nil || (target.Scheme != "http" && target.Scheme != "https") {
-		return fmt.Errorf("gateway %q requires a valid HTTP or HTTPS probe URL", tag)
-	}
 	seen := map[string]bool{}
 	for _, member := range append(slices.Clone(normal), settings.EmergencyTags...) {
 		protocol, exists := outbounds[member]
-		if member == "" || !exists || protocol == "blackhole" || protocol == "loopback" || seen[member] {
+		if member == "" || !exists || protocol == "blackhole" && !unavailableTunnels[member] || protocol == "loopback" || seen[member] {
 			return fmt.Errorf("gateway %q has an invalid or duplicate outbound %q", tag, member)
 		}
 		seen[member] = true

@@ -139,7 +139,7 @@ type TestOutboundResult struct {
 // tag) are added.
 func (s *OutboundService) TestOutbound(outboundJSON string, testURL string, allOutboundsJSON string) (*TestOutboundResult, error) {
 	if testURL == "" {
-		testURL = "https://www.google.com/generate_204"
+		testURL = defaultOutboundTestURL
 	}
 
 	// Limit to one concurrent test at a time

@@ -11,9 +11,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mhsanaei/3x-ui/v2/database"
 	"github.com/mhsanaei/3x-ui/v2/logger"
 	"github.com/mhsanaei/3x-ui/v2/util/common"
 	"github.com/mhsanaei/3x-ui/v2/xray"
+	"gorm.io/gorm"
 )
 
 // XraySettingService provides business logic for Xray configuration management.
@@ -22,12 +24,26 @@ type XraySettingService struct {
 	SettingService
 }
 
+var ErrInvalidOutboundTestURL = errors.New("outbound test URL must be a valid HTTP or HTTPS URL without credentials")
+
 // SavePanelXraySetting applies a saved gateway to a running core, including a
 // gateway persisted by an older panel that had never restarted its Xray.
-func (s *XraySettingService) SavePanelXraySetting(proposed string) error {
+func (s *XraySettingService) SavePanelXraySetting(proposed, outboundTestURL string) error {
 	lock.Lock()
 	defer lock.Unlock()
+	outboundTestURL = strings.TrimSpace(outboundTestURL)
+	if outboundTestURL == "" {
+		outboundTestURL = defaultOutboundTestURL
+	}
+	if !validOutboundTestURL(outboundTestURL) {
+		return ErrInvalidOutboundTestURL
+	}
+	proposed = UnwrapXrayTemplateConfig(proposed)
 	previous, err := s.GetXrayConfigTemplate()
+	if err != nil {
+		return err
+	}
+	previousTestURL, err := s.getString("xrayOutboundTestUrl")
 	if err != nil {
 		return err
 	}
@@ -42,7 +58,10 @@ func (s *XraySettingService) SavePanelXraySetting(proposed string) error {
 	core := &XrayService{}
 	apply := (changed || hasGateway) && core.IsXrayRunning() && !isManuallyStopped.Load() && !NodeCorePaused("xray")
 
-	if err := s.SaveXraySetting(proposed); err != nil {
+	if err := s.validateXraySettingForSave(proposed); err != nil {
+		return err
+	}
+	if err := storePanelXraySettings(proposed, outboundTestURL); err != nil {
 		return err
 	}
 	if !apply {
@@ -51,7 +70,7 @@ func (s *XraySettingService) SavePanelXraySetting(proposed string) error {
 	running := p
 	previousAdmission := xrayAdmissionApplied.Load()
 	if err := core.restartXrayLocked(false, true); err != nil {
-		if restoreErr := s.storeXrayTemplate(previous); restoreErr != nil {
+		if restoreErr := storePanelXraySettings(previous, previousTestURL); restoreErr != nil {
 			err = errors.Join(err, fmt.Errorf("restore Xray settings: %w", restoreErr))
 		}
 		if p != running {
@@ -62,6 +81,15 @@ func (s *XraySettingService) SavePanelXraySetting(proposed string) error {
 		return err
 	}
 	return nil
+}
+
+func storePanelXraySettings(template, outboundTestURL string) error {
+	return database.GetDB().Transaction(func(tx *gorm.DB) error {
+		if err := saveSetting(tx, "xrayTemplateConfig", template); err != nil {
+			return err
+		}
+		return saveSetting(tx, "xrayOutboundTestUrl", outboundTestURL)
+	})
 }
 
 func testXrayConfig(config *xray.Config) error {
@@ -97,6 +125,13 @@ func (s *XraySettingService) SaveXraySetting(newXraySettings string) error {
 	// back here. Strip it before validation/storage, otherwise we save
 	// garbage the next read can't recover from without this same call.
 	newXraySettings = UnwrapXrayTemplateConfig(newXraySettings)
+	if err := s.validateXraySettingForSave(newXraySettings); err != nil {
+		return err
+	}
+	return s.storeXrayTemplate(newXraySettings)
+}
+
+func (s *XraySettingService) validateXraySettingForSave(newXraySettings string) error {
 	if err := s.CheckXrayConfig(newXraySettings); err != nil {
 		return err
 	}
@@ -125,7 +160,7 @@ func (s *XraySettingService) SaveXraySetting(newXraySettings string) error {
 		}
 		logger.Warning("saving an Xray config that still references missing geo files:", strings.Join(missing, ", "))
 	}
-	return s.storeXrayTemplate(newXraySettings)
+	return nil
 }
 
 // RepairXrayTemplate re-stores a config that only needed a wrapper peeled off,
@@ -189,7 +224,7 @@ func (s *XraySettingService) CheckXrayConfig(XrayTemplateConfig string) error {
 	if err := compileFailoverBalancers(xrayConfig); err != nil {
 		return err
 	}
-	return compileGatewayBalancers(xrayConfig)
+	return compileGatewayBalancers(xrayConfig, defaultOutboundTestURL, nil)
 }
 
 // UnwrapXrayTemplateConfig returns the raw xray config JSON from `raw`,

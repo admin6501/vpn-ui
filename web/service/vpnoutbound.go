@@ -1035,11 +1035,9 @@ func applyVpnOutboundsWith(config *xray.Config, tunnels []VpnOutboundConfig) err
 			// VPN. Refusing the traffic is the only answer that cannot be mistaken
 			// for working.
 			//
-			// The device is checked, not assumed, because the core will NOT catch it:
-			// system_dialer.go swallows a failed BindToDevice, logging it at Info,
-			// and the panel ships loglevel warning, so a pin to a device that has gone
-			// away is a silent leak with no log line anywhere. Measured: an outbound
-			// pinned to a nonexistent device transferred 5,000,000 of 5,000,000 bytes.
+			// Replace the unavailable outbound so routing can still refer to its
+			// tag. If a device disappears after the config was built, the core
+			// rejects new dials that cannot bind to that device.
 			if at < 0 {
 				continue
 			}
@@ -1239,16 +1237,8 @@ var vpnOutIfaceAddrs = func(iface string) ([]net.IP, error) {
 // vpnOutIfaceGone reports that the device a tunnel claims is DEFINITELY not on this
 // host any more.
 //
-// It exists because the core fails open here and says nothing: a BindToDevice error
-// is swallowed at transport/internet/system_dialer.go:127-131 and logged at Info,
-// under the loglevel the panel ships, so an outbound pinned to a device that has been
-// renamed or torn down since the tunnel was saved carries its traffic straight out of
-// the host's WAN with no error anywhere. A ppp tunnel changing pppN across a reboot
-// is the ordinary way to reach that state.
-//
-// Only a definite not-found counts. Any other netlink failure (a container with a
-// restricted netns, a transient error) leaves the pin in place, because blackholing a
-// working tunnel on an inconclusive answer trades a silent leak for a silent outage.
+// Only a definite not-found counts. On an inconclusive netlink error the pin
+// stays in place and the core requires the bind at dial time.
 var vpnOutIfaceGone = func(iface string) bool {
 	_, err := netlink.LinkByName(iface)
 	if err == nil {
