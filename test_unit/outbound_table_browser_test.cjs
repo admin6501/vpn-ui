@@ -98,7 +98,9 @@ const assert=require('node:assert/strict');
      await page.getByText(label, { exact: true }).click();
      await page.waitForFunction(() => balancerModal.isGateway);
      await page.evaluate(() => { balancerModal.gateway.emergencyTags = ['long-outbound-name']; });
-     const geometry = await modal.evaluate((dialog, mobile) => {
+     const geometry = await modal.evaluate(async (dialog, mobile) => {
+      // Ant's opening animation scales the bounding rectangles.
+      await Promise.allSettled(dialog.getAnimations().map(animation => animation.finished));
       const items = [...dialog.querySelectorAll('.gateway-balancer-form .ant-form-item')];
       return {
        width: dialog.getBoundingClientRect().width,
