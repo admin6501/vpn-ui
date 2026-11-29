@@ -99,11 +99,12 @@ func exerciseBalancerRoutes(t *testing.T, gateway bool) {
 		delay  atomic.Int64
 		down   atomic.Bool
 	}
+	type probeConnectionKey struct{}
 	outbounds := []map[string]any{{"tag": "default", "protocol": "blackhole"}}
 	paths := make(map[string]*path)
 	for _, tag := range []string{"primary", "primary-extra", "backup-a", "backup-b", "emergency-b"} {
 		p := &path{}
-		p.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p.server = httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Path == "/probe" {
 				if p.down.Load() {
 					conn, _, err := w.(http.Hijacker).Hijack()
@@ -113,11 +114,27 @@ func exerciseBalancerRoutes(t *testing.T, gateway bool) {
 					return
 				}
 				time.Sleep(time.Duration(p.delay.Load()) * time.Millisecond)
+				if gateway && tag == "primary" {
+					// A cold request exceeds the threshold, but subsequent requests
+					// on the same connection must keep the primary selected.
+					used := r.Context().Value(probeConnectionKey{}).(*atomic.Bool)
+					if !used.Swap(true) {
+						time.Sleep(160 * time.Millisecond)
+					}
+					_, _ = fmt.Fprint(w, "ready")
+					return
+				}
 				w.WriteHeader(http.StatusNoContent)
 				return
 			}
 			_, _ = fmt.Fprint(w, tag)
 		}))
+		if gateway && tag == "primary" {
+			p.server.Config.ConnContext = func(ctx context.Context, _ net.Conn) context.Context {
+				return context.WithValue(ctx, probeConnectionKey{}, new(atomic.Bool))
+			}
+		}
+		p.server.Start()
 		t.Cleanup(p.server.Close)
 		paths[tag] = p
 		outbounds = append(outbounds, map[string]any{

@@ -149,16 +149,18 @@ index df770a3..7fa1c82 100644
  }
 diff --git a/app/router/strategy_gateway.go b/app/router/strategy_gateway.go
 new file mode 100644
-index 0000000..43072ca
+index 0000000..72d3dc3
 --- /dev/null
 +++ b/app/router/strategy_gateway.go
-@@ -0,0 +1,239 @@
+@@ -0,0 +1,273 @@
 +package router
 +
 +import (
 +	"context"
 +	"errors"
++	"io"
 +	"net/http"
++	"net/http/httptrace"
 +	"net/url"
 +	"slices"
 +	"sync"
@@ -359,7 +361,8 @@ index 0000000..43072ca
 +		Timeout:       5 * time.Second,
 +		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 +		Transport: &http.Transport{
-+			DisableKeepAlives: true,
++			MaxIdleConns:       1,
++			DisableCompression: true,
 +			DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 +				dest, err := net.ParseDestination(network + ":" + addr)
 +				if err != nil {
@@ -369,21 +372,21 @@ index 0000000..43072ca
 +			},
 +		},
 +	}
++	defer client.CloseIdleConnections()
 +	var total time.Duration
 +	var successful int
++	warmed := false
 +	for i := 0; i < attempts && ctx.Err() == nil; i++ {
-+		request, err := http.NewRequestWithContext(ctx, http.MethodGet, g.probeURL, nil)
-+		if err != nil {
-+			return 0
++		if !warmed {
++			// As with the panel's manual test, the first request warms the path.
++			// A failed warmup counts as a failed attempt to bound outages.
++			warmed = gatewayProbeRequest(ctx, client, g.probeURL) > 0
++			if !warmed {
++				continue
++			}
 +		}
-+		start := time.Now()
-+		response, err := client.Do(request)
-+		if err != nil {
-+			continue
-+		}
-+		response.Body.Close()
-+		if response.StatusCode >= 200 && response.StatusCode < 400 {
-+			total += time.Since(start)
++		if delay := gatewayProbeRequest(ctx, client, g.probeURL); delay > 0 {
++			total += delay
 +			successful++
 +		}
 +	}
@@ -391,6 +394,37 @@ index 0000000..43072ca
 +		return 0
 +	}
 +	return max(1, total/time.Duration(successful))
++}
++
++func gatewayProbeRequest(ctx context.Context, client *http.Client, target string) time.Duration {
++	// Some destinations close the warm connection. Start after the transport
++	// has a usable connection on each request, even when it has to redial.
++	var connected atomic.Pointer[time.Time]
++	ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
++		GotConn: func(httptrace.GotConnInfo) {
++			now := time.Now()
++			connected.Store(&now)
++		},
++	})
++	request, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
++	if err != nil {
++		return 0
++	}
++	response, err := client.Do(request)
++	if err != nil {
++		return 0
++	}
++	defer response.Body.Close()
++	start := connected.Load()
++	if start == nil || response.StatusCode < 200 || response.StatusCode >= 400 {
++		return 0
++	}
++	delay := time.Since(*start)
++	// Read small response bodies to EOF so the transport can reuse the connection.
++	if _, err := io.Copy(io.Discard, io.LimitReader(response.Body, 64<<10)); err != nil {
++		return 0
++	}
++	return max(1, delay)
 +}
 diff --git a/app/router/strategy_leastping.go b/app/router/strategy_leastping.go
 index ada3492..5fd48c5 100644
