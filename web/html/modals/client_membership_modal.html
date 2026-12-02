@@ -65,34 +65,13 @@
            split across two tabs and did not need to be: an operator setting up a
            customer sets the quota in the same breath as the name. -->
       <template v-if="clientMembershipModal.tab === 'identity'">
-        <div class="bo-cf-switch bo-cf-auto-renew" v-if="clientMembershipModal.isEdit && clientMembershipModal.row">
-          <div>
-            <div class="bo-cf-t">{{ i18n "pages.clients.autoRenew" }}</div>
-            <div class="bo-cf-d">{{ i18n "pages.clients.autoRenewHelp" }}</div>
-          </div>
-          <a-switch :checked="clientMembershipModal.autoRenewEnabled" :disabled="clientMembershipModal.autoRenewBusy"
-            aria-label='{{ i18n "pages.clients.autoRenew" }}'
-            @change="clientMembershipModal.autoRenewEnabled = $event"></a-switch>
-          <div v-if="clientMembershipModal.autoRenewEnabled" class="bo-cf-renew-plan">
-            <label class="bo-cf-field">{{ i18n "pages.inbounds.totalFlow" }} (GB)
-              <input class="ant-input" type="number" v-model="clientMembershipModal.autoRenewQuotaGB" min="0" step="any">
-            </label>
-            <label class="bo-cf-field">{{ i18n "pages.clients.renewDays" }}
-              <input class="ant-input" type="number" v-model="clientMembershipModal.autoRenewDays" min="0" max="36500" step="1">
-            </label>
-            <label class="bo-cf-field">{{ i18n "pages.clients.autoRenewLimit" }}
-              <a-input-number v-model="clientMembershipModal.autoRenewLimit" :min="0" :max="10000"></a-input-number>
-            </label>
-            <div class="bo-cf-d">{{ i18n "pages.clients.autoRenewPlanHelp" }}</div>
-            <div class="bo-cf-d">{{ i18n "pages.clients.autoRenewLimitHelp" }}
-              <span v-if="clientMembershipModal.row.autoRenewLimit > 0">
-                · {{ i18n "pages.clients.autoRenewUsed" }} <span v-text="clientMembershipModal.row.autoRenewCount || 0"></span>
-              </span>
-            </div>
-          </div>
-          <a-button :loading="clientMembershipModal.autoRenewBusy" :disabled="!clientMembershipModal.validAutoRenew"
-            @click="clientMembershipModal.saveAutoRenew()">{{ i18n "save" }} · {{ i18n "pages.clients.autoRenew" }}</a-button>
+        {{if .perms.autoRenewClient}}
+        <div class="bo-cf-switch bo-cf-auto-renew" v-if="clientMembershipModal.isEdit && clientAutoRenew.row">
+          {{template "modals/clientAutoRenewFields"}}
+          <a-button :loading="clientAutoRenew.busy" :disabled="!clientAutoRenew.valid"
+            @click="clientAutoRenew.save()">{{ i18n "save" }} · {{ i18n "pages.clients.autoRenew" }}</a-button>
         </div>
+        {{end}}
 
         <div class="bo-cf-field">
           <label>{{ i18n "pages.inbounds.email" }}</label>
@@ -432,7 +411,72 @@
   </div>
 </a-modal>
 
+{{if .perms.autoRenewClient}}
+<a-modal id="client-auto-renew-modal" v-model="clientAutoRenew.visible"
+  title='{{ i18n "pages.clients.autoRenew" }}' :width="620"
+  :mask-closable="false" :closable="!clientAutoRenew.busy" :keyboard="!clientAutoRenew.busy"
+  :confirm-loading="clientAutoRenew.busy" :ok-button-props="{ props: { disabled: !clientAutoRenew.valid } }"
+  :cancel-button-props="{ props: { disabled: clientAutoRenew.busy } }" :class="themeSwitcher.currentTheme"
+  ok-text='{{ i18n "save" }}' cancel-text='{{ i18n "close" }}' @ok="clientAutoRenew.save()">
+  <div v-if="clientAutoRenew.row" class="bo-cf-t"><bdi v-text="clientAutoRenew.row.email"></bdi></div>
+  <div class="bo-cf-switch bo-cf-auto-renew">
+    {{template "modals/clientAutoRenewFields"}}
+  </div>
+</a-modal>
+{{end}}
+
 <script>
+  const clientAutoRenew = {
+    visible: false,
+    row: null,
+    onDone: null,
+    busy: false,
+    enabled: false,
+    quotaGB: '',
+    days: '',
+    limit: 0,
+    load(row) {
+      this.row = row;
+      this.limit = row?.autoRenewLimit || 0;
+      this.enabled = !!row?.autoRenew;
+      this.quotaGB = row?.autoRenewQuota == null ? '' : String(row.autoRenewQuota / 1073741824);
+      this.days = row?.autoRenewDuration == null ? '' : String(row.autoRenewDuration / 86400000);
+    },
+    show(row, onDone) {
+      if (this.busy) return;
+      this.load(row);
+      this.onDone = onDone;
+      this.visible = true;
+    },
+    get valid() {
+      const quotaGB = Number(this.quotaGB);
+      const quotaBytes = Math.round(quotaGB * 1073741824);
+      const days = Number(this.days);
+      return Number.isInteger(this.limit) && this.limit >= 0 && this.limit <= 10000
+        && (quotaGB === 0 || (quotaBytes > 0 && Number.isSafeInteger(quotaBytes)))
+        && Number.isInteger(days) && days >= 0 && days <= 36500;
+    },
+    async save() {
+      if (!this.row || this.busy || !this.valid) return;
+      const current = this.row;
+      const { enabled, limit } = this;
+      const quota = this.quotaGB === '' ? null : Math.round(Number(this.quotaGB) * 1073741824);
+      const duration = this.days === '' ? null : Number(this.days) * 86400000;
+      this.busy = true;
+      try {
+        const msg = await HttpUtil.post('/panel/api/inbounds/autoRenewClient/' + encodeURIComponent(current.email),
+          { enabled, limit, setPlan: true, quota: quota ?? undefined, duration: duration ?? undefined });
+        if (!msg?.success) return;
+        if ((current.autoRenewLimit || 0) !== limit || (!current.autoRenew && enabled)) current.autoRenewCount = 0;
+        Object.assign(current, { autoRenew: enabled, autoRenewLimit: limit, autoRenewQuota: quota, autoRenewDuration: duration });
+        if (this.visible) {
+          this.visible = false;
+          await this.onDone?.();
+        }
+      } finally { this.busy = false; }
+    },
+  };
+
   const clientMembershipModal = {
     visible: false,
     confirmLoading: false,
@@ -533,11 +577,6 @@
     // ends up as the anchor. Empty on add, where the server mints the credentials.
     storedBy: {},
     onDone: null,
-    autoRenewBusy: false,
-    autoRenewEnabled: false,
-    autoRenewQuotaGB: '',
-    autoRenewDays: '',
-    autoRenewLimit: 0,
 
     // Only these three cannot tell two of their own inbounds apart (bare
     // NAS-Identifier), which is exactly the set the server refuses.
@@ -601,35 +640,6 @@
       };
     },
 
-    get validAutoRenew() {
-      const quotaGB = Number(this.autoRenewQuotaGB);
-      const quotaBytes = Math.round(quotaGB * 1073741824);
-      const days = Number(this.autoRenewDays);
-      return Number.isInteger(this.autoRenewLimit) && this.autoRenewLimit >= 0 && this.autoRenewLimit <= 10000
-        && (quotaGB === 0 || (quotaBytes > 0 && Number.isSafeInteger(quotaBytes)))
-        && Number.isInteger(days) && days >= 0 && days <= 36500;
-    },
-    async saveAutoRenew() {
-      if (!this.row || this.autoRenewBusy || !this.validAutoRenew) return;
-      const current = this.row;
-      const enabled = this.autoRenewEnabled;
-      const limit = this.autoRenewLimit;
-      const quota = this.autoRenewQuotaGB === '' ? null : Math.round(Number(this.autoRenewQuotaGB) * 1073741824);
-      const duration = this.autoRenewDays === '' ? null : Number(this.autoRenewDays) * 86400000;
-      this.autoRenewBusy = true;
-      try {
-        const msg = await HttpUtil.post('/panel/api/inbounds/autoRenewClient/' + encodeURIComponent(current.email),
-          { enabled, limit, setPlan: true, quota: quota ?? undefined, duration: duration ?? undefined });
-        if (msg && msg.success) {
-          if ((current.autoRenewLimit || 0) !== limit || (!current.autoRenew && enabled)) current.autoRenewCount = 0;
-          current.autoRenew = enabled;
-          current.autoRenewLimit = limit;
-          current.autoRenewQuota = quota;
-          current.autoRenewDuration = duration;
-        }
-      } finally { this.autoRenewBusy = false; }
-    },
-
     async show({ row = null, storedBy = {}, assignable = [], onDone = null }) {
       const groupResponse = await HttpUtil.get('/panel/api/clients/groups');
       if (!groupResponse || !groupResponse.success) return;
@@ -639,10 +649,7 @@
       this.onDone = onDone;
       this.isEdit = !!row;
       this.row = row;
-      this.autoRenewLimit = row?.autoRenewLimit || 0;
-      this.autoRenewEnabled = !!row?.autoRenew;
-      this.autoRenewQuotaGB = row?.autoRenewQuota == null ? '' : String(row.autoRenewQuota / 1073741824);
-      this.autoRenewDays = row?.autoRenewDuration == null ? '' : String(row.autoRenewDuration / 86400000);
+      clientAutoRenew.load(row);
       this.storedBy = storedBy || {};
       this.title = row ? '{{ i18n "pages.clients.editTitle" }}' : '{{ i18n "pages.clients.addTitle" }}';
       this.okText = row ? '{{ i18n "sure" }}' : '{{ i18n "pages.clients.add" }}';
@@ -1406,8 +1413,43 @@
     el: '#client-membership-modal',
     data: {
       clientMembershipModal,
+      clientAutoRenew,
       themeSwitcher,
     },
   });
+  if (document.getElementById('client-auto-renew-modal')) {
+    new Vue({
+      delimiters: ['[[', ']]'],
+      el: '#client-auto-renew-modal',
+      data: { clientAutoRenew, themeSwitcher },
+    });
+  }
 </script>
+{{end}}
+
+{{define "modals/clientAutoRenewFields"}}
+<div>
+  <div class="bo-cf-t">{{ i18n "pages.clients.autoRenew" }}</div>
+  <div class="bo-cf-d">{{ i18n "pages.clients.autoRenewHelp" }}</div>
+</div>
+<a-switch :checked="clientAutoRenew.enabled" :disabled="clientAutoRenew.busy"
+  aria-label='{{ i18n "pages.clients.autoRenew" }}'
+  @change="clientAutoRenew.enabled = $event"></a-switch>
+<div v-if="clientAutoRenew.enabled" class="bo-cf-renew-plan">
+  <label class="bo-cf-field">{{ i18n "pages.inbounds.totalFlow" }} (GB)
+    <input class="ant-input" type="number" v-model="clientAutoRenew.quotaGB" :disabled="clientAutoRenew.busy" min="0" step="any">
+  </label>
+  <label class="bo-cf-field">{{ i18n "pages.clients.renewDays" }}
+    <input class="ant-input" type="number" v-model="clientAutoRenew.days" :disabled="clientAutoRenew.busy" min="0" max="36500" step="1">
+  </label>
+  <label class="bo-cf-field">{{ i18n "pages.clients.autoRenewLimit" }}
+    <a-input-number v-model="clientAutoRenew.limit" :disabled="clientAutoRenew.busy" :min="0" :max="10000"></a-input-number>
+  </label>
+  <div class="bo-cf-d">{{ i18n "pages.clients.autoRenewPlanHelp" }}</div>
+  <div class="bo-cf-d">{{ i18n "pages.clients.autoRenewLimitHelp" }}
+    <span v-if="clientAutoRenew.row && clientAutoRenew.row.autoRenewCount > 0">
+      · {{ i18n "pages.clients.autoRenewUsed" }} <span v-text="clientAutoRenew.row.autoRenewCount || 0"></span>
+    </span>
+  </div>
+</div>
 {{end}}

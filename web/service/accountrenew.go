@@ -139,9 +139,12 @@ func (s *AccountService) renewAccountTx(tx *gorm.DB, user *model.User, account *
 		"last_renewed_at": max(now, account.LastRenewedAt+1), "last_renewal_automatic": automatic,
 		"imported_reset_disabled": false, "imported_last_reset_at": now,
 	}
-	if automatic && account.AutoRenewLimit > 0 {
+	if automatic {
 		if err := tx.Exec("UPDATE accounts SET auto_renew_count=auto_renew_count+1 WHERE id=?", account.Id).Error; err != nil {
 			return nil, err
+		}
+		if account.AutoRenewLimit > 0 && account.AutoRenewCount+1 >= account.AutoRenewLimit {
+			updates["auto_renew"] = false
 		}
 	}
 	if err := tx.Model(account).Updates(updates).Error; err != nil {

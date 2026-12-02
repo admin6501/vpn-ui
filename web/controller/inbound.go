@@ -112,6 +112,7 @@ func (a *InboundController) initRouter(g *gin.RouterGroup) {
 	// cannot be told apart. Same guards as any other client edit, plus `owns` because
 	// the inbound being changed is the one in the path.
 	g.POST("/:id/setMembershipEnable/:email", requirePerm(model.PermEditClient), owns, ownsClient, a.setMembershipEnable)
+	g.POST("/setAccountStatus", a.setAccountStatus)
 	g.POST("/bulkUpdateClients", a.bulkUpdateClients)
 	g.POST("/bulkPreview", a.bulkPreview)
 	// Adding or removing MEMBERSHIPS in bulk. Deliberately its own route rather

@@ -184,12 +184,35 @@ func TestAutomaticRenewalLimitCountsQuotaAndTimeOnce(t *testing.T) {
 		if current.AutoRenewCount != min(i+1, 2) {
 			t.Fatalf("renewal round %d used %d renewals", i, current.AutoRenewCount)
 		}
+		if current.AutoRenew != (i == 0) {
+			t.Fatalf("unexpected automatic renewal switch in round %d: %v", i, current.AutoRenew)
+		}
 		var stored xray.ClientTraffic
 		if err := db.Where("email=?", account.Email).First(&stored).Error; err != nil {
 			t.Fatal(err)
 		}
 		if renewalDepleted(&stored, time.Now().UnixMilli()) != (i == 2) {
 			t.Fatalf("unexpected depletion after round %d: %+v", i, stored)
+		}
+	}
+	limit = 1
+	for i := 0; i < 2; i++ {
+		if err := accounts.ConfigureAutoRenew(account.Email, true, &limit); err != nil {
+			t.Fatal(err)
+		}
+		current, err := accounts.GetAccountByEmail(account.Email)
+		if err != nil || !current.AutoRenew || current.AutoRenewCount != 0 {
+			t.Fatalf("rearming automatic renewal: %+v, %v", current, err)
+		}
+		if err := traffic.Update("expiry_time", 1).Error; err != nil {
+			t.Fatal(err)
+		}
+		if _, err := accounts.RenewDueAccounts(); err != nil {
+			t.Fatal(err)
+		}
+		current, err = accounts.GetAccountByEmail(account.Email)
+		if err != nil || current.AutoRenew || current.AutoRenewCount != 1 || current.ExpiryTime <= time.Now().UnixMilli() {
+			t.Fatalf("last renewal must extend the account and turn off the switch: %+v, %v", current, err)
 		}
 	}
 }

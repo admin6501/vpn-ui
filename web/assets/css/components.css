@@ -1685,6 +1685,11 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
   vertical-align:middle; color:var(--text-2); --renew-pill-bg:var(--surface-2);
 }
 .bo-renew-status--enabled { color:var(--ok); --renew-pill-bg:var(--ok-weak); }
+button.bo-renew-status {
+  border:0; border-radius:6px; padding:2px; background:transparent; font:inherit; cursor:pointer;
+}
+button.bo-renew-status:hover .bo-renew-pill { text-decoration:underline; }
+button.bo-renew-status:focus-visible { outline:2px solid currentColor; outline-offset:2px; }
 .bo-renew-ring {
   position:relative; display:grid; place-items:center; inline-size:36px; block-size:36px;
 }

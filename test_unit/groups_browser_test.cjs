@@ -57,7 +57,7 @@ const {chromium}=require('playwright');
   await page.waitForFunction(()=>Array.isArray(app.clients)&&app.clients.some(x=>x.email==='new-group-user'&&x.memberships.length===2&&x.groupIds.length===1));
   assert.equal(await page.evaluate(()=>app.clients.find(x=>x.email==='new-group-user').renewalDuration),60*86400000);
   for (const enable of [false,true]) {
-   const saved=page.waitForResponse(r=>r.url().endsWith('/inbounds/saveAccount'));
+   const saved=page.waitForResponse(r=>r.url().endsWith('/inbounds/setAccountStatus'));
    await page.evaluate(enable=>app.toggleEnable(app.clients.find(x=>x.email==='new-group-user'),enable),enable);
    const response=await(await saved).json();assert.equal(response.success,true,JSON.stringify(response));
    await page.waitForFunction(enable=>app.clients.some(x=>x.email==='new-group-user'&&x.enable===enable&&x.memberships.length===2&&x.groupIds.length===1),enable);
@@ -100,7 +100,7 @@ const {chromium}=require('playwright');
    await page.reload({waitUntil:'networkidle'});
    await page.waitForFunction(()=>Array.isArray(app.clients)&&app.clients.some(x=>x.email==='new-group-user'));
    for (const enable of [false,true]) {
-    const saved=page.waitForResponse(r=>r.url().includes('/inbounds/updateClient/'));
+    const saved=page.waitForResponse(r=>r.url().endsWith('/inbounds/setAccountStatus'));
     await page.evaluate(enable=>app.toggleEnable(app.clients.find(x=>x.email==='new-group-user'),enable),enable);
     const response=await(await saved).json();assert.equal(response.success,true,JSON.stringify({actor,response}));
     await page.waitForFunction(enable=>app.clients.some(x=>x.email==='new-group-user'&&x.enable===enable&&x.memberships.length===2&&x.groupIds.length===1),enable);

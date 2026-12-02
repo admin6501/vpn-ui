@@ -263,8 +263,11 @@
                   <template slot="autoRenewCol" slot-scope="text, row">
                     <a-tooltip :overlay-class-name="themeSwitcher.currentTheme">
                       <template slot="title">[[ autoRenewStatus(row) ]]</template>
-                      <span class="bo-renew-status" :class="{ 'bo-renew-status--enabled': row.autoRenew }"
-                        role="img" :aria-label="autoRenewStatus(row)">
+                      <component :is="canEditAutoRenew ? 'button' : 'span'" class="bo-renew-status"
+                        :class="{ 'bo-renew-status--enabled': row.autoRenew }"
+                        :type="canEditAutoRenew ? 'button' : null" :role="canEditAutoRenew ? null : 'img'"
+                        :aria-haspopup="canEditAutoRenew ? 'dialog' : null" :aria-label="autoRenewStatus(row)"
+                        @click.stop="openAutoRenew(row)">
                         <span class="bo-renew-ring" aria-hidden="true">
                           <svg viewBox="0 0 48 48" focusable="false">
                             <g v-for="arrow in 3" :key="arrow" :transform="'rotate(' + ((arrow - 1) * 120) + ' 24 24)'">
@@ -275,7 +278,7 @@
                           <bdi :class="{ 'bo-renew-count--wide': row.autoRenewCount > 999 }">[[ row.autoRenewCount || 0 ]]</bdi>
                         </span>
                         <span class="bo-renew-pill" aria-hidden="true">[[ row.autoRenew ? '{{ i18n "enabled" }}' : '{{ i18n "disabled" }}' ]]</span>
-                      </span>
+                      </component>
                     </a-tooltip>
                   </template>
 
@@ -291,7 +294,7 @@
                     <div class="bo-lg-acts">
                       <a-tooltip>
                         <template slot="title">{{ i18n "pages.inbounds.enable" }}</template>
-                        <a-switch size="small" :checked="!!row.enable"
+                        <a-switch size="small" :checked="!!row.enable" :disabled="!canEditAccount || !!statusPending[row.id]"
                           @change="v => toggleEnable(row, v)"></a-switch>
                       </a-tooltip>
                       <!-- The whole account in one panel: its subscription, its
@@ -343,7 +346,7 @@
                           <!-- Freeze locks the remaining days instead of letting them
                                tick away while the account is off, so a customer who
                                pauses for a month keeps the month. -->
-                          <a-menu-item key="freeze" v-if="isServed(row) && canFreezeAccount(row)">
+                          <a-menu-item key="freeze" v-if="canFreezeAccount(row)">
                             <a-icon type="pause-circle"></a-icon>
                             [[ isAccountFrozen(row) ? '{{ i18n "pages.client.unfreeze" }}'
                                                     : '{{ i18n "pages.client.freeze" }}' ]]
@@ -555,6 +558,9 @@
       commentOpen: {},
       clientCounts: { online: 0, enabled: 0, disabled: 0 },
       dbInbounds: [],
+      statusPending: {},
+      canEditAccount: !!PERMS.editClient,
+      canEditAutoRenew: !!PERMS.autoRenewClient,
       inbounds: [],
       assignable: [],
       search: '',
@@ -660,6 +666,9 @@
       autoRenewStatus(row) {
         const status = row.autoRenew ? '{{ i18n "enabled" }}' : '{{ i18n "disabled" }}';
         return status + ' · {{ i18n "pages.clients.autoRenewUsed" }}: ' + (row.autoRenewCount || 0);
+      },
+      openAutoRenew(row) {
+        if (this.canEditAutoRenew) clientAutoRenew.show(row, () => this.getDBInbounds());
       },
       canFreezeAccount(row) {
         return !!PERMS.freezeClient && (!!PERMS.panelOwner || !!PERMS.superAdmin || row.ownerId === {{ .me }});
@@ -995,7 +1004,20 @@
         }
         // Keep rows, selection and ordering stable when full table refresh is off.
         if (liveOnly) {
-          this.rememberRates(Object.fromEntries((msg.obj.rows || []).filter(row => row.liveRate).map(row => [row.email, row.liveRate])));
+          const current = msg.obj.rows || [];
+          this.rememberRates(Object.fromEntries(current.filter(row => row.liveRate).map(row => [row.email, row.liveRate])));
+          if (countGeneration === this._clientCountGeneration) {
+            const byId = new Map(current.map(row => [row.id, row]));
+            for (const row of this.clients) {
+              const status = byId.get(row.id);
+              if (!status) continue;
+              row.autoRenew = status.autoRenew;
+              row.autoRenewCount = status.autoRenewCount;
+              row.autoRenewLimit = status.autoRenewLimit;
+              row.autoRenewQuota = status.autoRenewQuota;
+              row.autoRenewDuration = status.autoRenewDuration;
+            }
+          }
           return;
         }
         this.canTransferOwnership = !!msg.obj.canTransferOwnership;
@@ -1253,14 +1275,22 @@
       },
 
       async toggleEnable(row, next) {
-        const want = typeof next === 'boolean' ? next : !row.enable;
-        // Optimistic, and deliberately so: a-switch is controlled off row.enable,
-        // so without this the toggle springs back under the cursor and sits there
-        // for the whole round trip. getDBInbounds replaces the row with the
-        // server's answer, which is what corrects it if the write is refused.
-        row.enable = want;
-        await this.applyToAccount(row, { enable: want });
-        await this.getDBInbounds();
+        if (!this.canEditAccount || this.statusPending[row.id]) return;
+        const previous = row.enable;
+        row.enable = next;
+        this.$set(this.statusPending, row.id, true);
+        try {
+          const msg = await HttpUtil.post('/panel/api/inbounds/setAccountStatus', {
+            email: row.email, op: next ? 'enable' : 'disable',
+          });
+          if (!msg?.success) row.enable = previous;
+        } catch (error) {
+          row.enable = previous;
+          throw error;
+        } finally {
+          this.$delete(this.statusPending, row.id);
+          await this.getDBInbounds();
+        }
       },
       // Frozen = disabled with a LOCKED remaining time. The negative expiry is what
       // holds the clock: it is read as "this many days left", not as a date, so the
@@ -1299,29 +1329,18 @@
       accountTargets(row) {
         return (row.memberships || []).map(m => ({ inboundId: m.inboundId, email: row.email }));
       },
-      // One bulk call carrying every membership as a target, so the time-lock maths
-      // stays server-side and the whole account freezes or thaws in one write.
       async toggleAccountFreeze(row) {
-        if (!this.canFreezeAccount(row)) return;
-        const targets = this.accountTargets(row);
-        if (!targets.length) return;
-        const op = this.isAccountFrozen(row) ? 'unfreeze' : 'freeze';
-        this.loading();
+        if (!this.canFreezeAccount(row) || this.statusPending[row.id]) return;
+        this.$set(this.statusPending, row.id, true);
         try {
-          const payload = {
-            op, days: 0, amountBytes: 0,
-            skipFirstUse: false, skipUnlimited: false, skipDisabled: false,
-            targets,
-          };
-          const msg = await HttpUtil.post('/panel/api/inbounds/bulkUpdateClients', { data: JSON.stringify(payload) });
-          if (msg && msg.success) {
-            this.$message.success(op === 'freeze'
-              ? '{{ i18n "pages.client.freeze" }}' : '{{ i18n "pages.client.unfreeze" }}');
+          const op = this.isAccountFrozen(row) ? 'unfreeze' : 'freeze';
+          const msg = await HttpUtil.post('/panel/api/inbounds/setAccountStatus', { email: row.email, op });
+          if (msg?.success) {
             await this.getDBInbounds();
             await this.refreshResellerBalance();
           }
         } finally {
-          this.loading(false);
+          this.$delete(this.statusPending, row.id);
         }
       },
       // The account's entry as it is actually STORED on one of its inbounds. Every
@@ -1354,65 +1373,6 @@
         }
         return out;
       },
-      // One account can be on several inbounds, so a change has to reach all of
-      // them. updateClient carries inboundIds and re-projects, which is why this
-      // page does not need a write path of its own.
-      async applyToAccount(row, patch) {
-        {{ if .perms.superAdmin }}
-        // Write the account itself; a disabled membership is never its anchor.
-        const client = Object.assign({
-          email: row.email, enable: row.enable, totalGB: row.totalGB,
-          expiryTime: row.expiryTime, limitIp: row.limitIp, subId: row.subId,
-          comment: row.comment, reset: row.reset, tgId: row.tgId || 0,
-          speedLimitDown: row.speedLimitDown, speedLimitUp: row.speedLimitUp,
-          userLimitOverride: row.userLimitOverride,
-        }, patch);
-        const ids = (row.memberships || []).map(m => m.inboundId);
-        return await HttpUtil.post('/panel/api/inbounds/saveAccount', {
-          settings: JSON.stringify({clients:[client]}),
-          groupIds: (row.groupIds || []).length ? row.groupIds : [''],
-          ...(ids.length ? {inboundIds:ids} : {noInbounds:true}),
-        });
-        {{ else }}
-        const ids = (row.memberships || []).map(m => m.inboundId);
-        // No inbound serves it, so no stored entry can address it and updateClient
-        // has nothing to match. The account route writes the same fields with no
-        // inbound in the request; without this the enable switch on such a row
-        // sprang back on the next refresh with nothing reporting a failure.
-        if (!ids.length) return await this.applyToUnservedAccount(row, patch);
-        const stored = this.storedClient(row, ids[0]);
-        if (!stored) return null;
-        const client = Object.assign(stored, {
-          email: row.email, enable: row.enable, totalGB: row.totalGB,
-          expiryTime: row.expiryTime, limitIp: row.limitIp, subId: row.subId,
-          comment: row.comment, reset: row.reset,
-        }, patch);
-        // Metadata changes keep group associations, including historic groups outside the current role policy.
-        const body = { id: ids[0], settings: JSON.stringify({ clients: [client] }) };
-        // The path parameter is the PROTOCOL's identity, not the email: a uuid for
-        // vmess and vless, the password for trojan and the credential VPNs, the
-        // auth for hysteria. Sending the email returns "empty client ID" for every
-        // protocol except shadowsocks. The list API reports it per membership.
-        const clientId = (row.memberships[0] && row.memberships[0].clientId) || row.email;
-        return await HttpUtil.post('/panel/api/inbounds/updateClient/' + encodeURIComponent(clientId), body);
-        {{ end }}
-      },
-      // The same patch for an account nothing serves. Built from the ROW rather than
-      // from a stored entry, because there is no stored entry: the account row is
-      // the whole truth for one of these. noInbounds is what keeps it that way - the
-      // route sets the membership set to exactly what is posted, and posting nothing
-      // without the flag would read as "the caller did not mention memberships".
-      async applyToUnservedAccount(row, patch) {
-        const client = Object.assign({
-          email: row.email, enable: row.enable, totalGB: row.totalGB,
-          expiryTime: row.expiryTime, limitIp: row.limitIp, subId: row.subId,
-          comment: row.comment, reset: row.reset, tgId: row.tgId || 0,
-        }, patch);
-        return await HttpUtil.post('/panel/api/inbounds/saveAccount', {
-          noInbounds: true, groupIds: (row.groupIds || []).length ? row.groupIds : [''], settings: JSON.stringify({ clients: [client] }),
-        });
-      },
-
       confirmDelete(row) {
         this.$confirm({
           title: '{{ i18n "pages.clients.deleteTitle" }}',

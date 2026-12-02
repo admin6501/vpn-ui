@@ -82,6 +82,46 @@ func TestClientActivityDetailsUpgradePreservesExistingRows(t *testing.T) {
 	}
 }
 
+func TestLegacyExhaustedAutomaticRenewalTurnsOffOnUpgrade(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "panel.db")
+	if err := InitDB(path); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { CloseDB() })
+	accounts := []model.Account{
+		{Email: "already-renewed", AutoRenew: true, Enable: true},
+		{Email: "renewal-still-available", AutoRenew: true, Enable: true},
+	}
+	if err := db.Create(&accounts).Error; err != nil {
+		t.Fatal(err)
+	}
+	for i, account := range accounts {
+		if err := db.Exec("UPDATE accounts SET auto_renew_limit=1, auto_renew_count=? WHERE id=?", 1-i, account.Id).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	var before int64
+	if err := db.Model(&model.AccountEvent{}).Count(&before).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := CloseDB(); err != nil {
+		t.Fatal(err)
+	}
+	if err := InitDB(path); err != nil {
+		t.Fatal(err)
+	}
+	for i, account := range accounts {
+		var current model.Account
+		if err := db.First(&current, account.Id).Error; err != nil || current.AutoRenew != (i == 1) || current.AutoRenewCount != 1-i || !current.Enable {
+			t.Fatalf("upgrade must only turn off exhausted plans: %+v, %v", current, err)
+		}
+	}
+	var after int64
+	if err := db.Model(&model.AccountEvent{}).Count(&after).Error; err != nil || after != before {
+		t.Fatalf("upgrade must not repeat renewal history: %d → %d, %v", before, after, err)
+	}
+}
+
 func TestLegacyRenewalNoticesRecoverRecordedActorOnUpgrade(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "panel.db")
 	if err := InitDB(path); err != nil {

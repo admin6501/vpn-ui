@@ -433,17 +433,26 @@ func requireInboundAccess() gin.HandlerFunc {
 // Renewal changes expiry AND clears billed usage: both grants must allow it,
 // and the narrower ownership scope wins. An update-all grant cannot widen an
 // own-only reset grant (or vice versa).
+func canResetDuringRenewal(user *model.User) bool {
+	if user == nil {
+		return false
+	}
+	if user.IsSuperAdmin || user.RepresentativeRoleID == 0 || !isRepresentative(user) {
+		return true
+	}
+	return user.RepresentativeRole != nil && user.RepresentativeRole.Policy().Allows("users", "reset_usage", user.RepresentativeLimited, user.Id, user.Id)
+}
+
 func requireRenewResetPermission() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		user := session.GetLoginUser(c)
-		if user != nil && !user.IsSuperAdmin && user.RepresentativeRoleID > 0 && isRepresentative(user) {
-			if user.RepresentativeRole == nil || !user.RepresentativeRole.Policy().Allows("users", "reset_usage", user.RepresentativeLimited, user.Id, user.Id) {
-				deny(c, http.StatusForbidden, "pages.admins.forbidden", landingPath(c))
-				return
-			}
-			if user.RepresentativeRole.Policy().Scope("users", "reset_usage") != 2 {
-				user.IsReseller = true
-			}
+		if !canResetDuringRenewal(user) {
+			deny(c, http.StatusForbidden, "pages.admins.forbidden", landingPath(c))
+			return
+		}
+		if !user.IsSuperAdmin && user.RepresentativeRoleID > 0 && isRepresentative(user) &&
+			user.RepresentativeRole.Policy().Scope("users", "reset_usage") != 2 {
+			user.IsReseller = true
 		}
 		c.Next()
 	}
@@ -565,8 +574,8 @@ func requireRepresentativeClientRoute(prefix string) gin.HandlerFunc {
 		"/clientIps/:email": true, "/clearClientIps/:email": true, "/addClient": true,
 		"/:id/delClient/:clientId": true, "/updateClient/:clientId": true, "/updateClientByEmail": true, "/updateClientByEmailCapability": true,
 		"/renameUnservedAccount": true, "/saveAccount": true, "/delAccount/:email": true,
-		"/:id/setMembershipEnable/:email": true, "/bulkUpdateClients": true, "/bulkPreview": true,
-		"/bulkMembership": true, "/:id/resetClientTraffic/:email": true, "/renewClient/:email": true,
+		"/:id/setMembershipEnable/:email": true, "/setAccountStatus": true, "/bulkUpdateClients": true, "/bulkPreview": true,
+		"/bulkMembership": true, "/:id/resetClientTraffic/:email": true, "/renewClient/:email": true, "/autoRenewClient/:email": true,
 		"/onlines": true, "/onlineMemberships": true, "/lastOnline": true,
 		"/updateClientTraffic/:email": true, "/:id/delClientByEmail/:email": true,
 		"/:id/ovpn/:proto": true, "/:id/wgc-configs": true, "/:id/wgxray-configs": true,

@@ -518,7 +518,10 @@ func (s *AdminService) CanAccessAllInbounds(ids []int, userId int) (bool, error)
 // question the same way; two access checks that disagree are how a route ends up
 // enforcing something the payload producer never scoped for.
 func (s *AdminService) CanAccessClientEmail(email string, userId int) (bool, error) {
-	db := database.GetDB()
+	return canAccessClientEmail(database.GetDB(), email, userId)
+}
+
+func canAccessClientEmail(db *gorm.DB, email string, userId int) (bool, error) {
 	ids, err := servingInboundIds(db, email)
 	if err != nil {
 		return false, err

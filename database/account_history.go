@@ -68,6 +68,9 @@ func initAccountHistory(db *gorm.DB) error {
 		`DROP TRIGGER IF EXISTS client_history_created`,
 		`DROP TRIGGER IF EXISTS client_history_updated`,
 		`DROP TRIGGER IF EXISTS client_history_remove`,
+		// Earlier versions kept the switch on after exhaustion. Normalize those
+		// accounts without producing a second event for an old renewal.
+		`UPDATE accounts SET auto_renew=0 WHERE auto_renew AND auto_renew_limit>0 AND auto_renew_count>=auto_renew_limit`,
 		`CREATE TRIGGER client_history_created AFTER INSERT ON accounts BEGIN
 			INSERT INTO account_events(account_id,at,kind,details,audit_operation,actor_id)
 			VALUES(NEW.id,NEW.created_at,'created',

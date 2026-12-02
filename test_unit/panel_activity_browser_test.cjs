@@ -25,6 +25,10 @@ const { chromium } = require('playwright');
         const recentlyUsedBalancers = new Set(['tunnel', 'backup-balancer']);
         let loginVisibility;
         let renewalPlan;
+        let clientPlan;
+        let clientEnabled = false;
+        let clientRenewalActive = true;
+        let clientStatusRequest;
         const at = Date.now();
         let deletedClients = ['recover-client', 'purge-client', 'empty-client'].map((name, index) => ({
             id: index + 30, name, deletedAt: at,
@@ -70,6 +74,12 @@ const { chromium } = require('playwright');
                     autoRenew: false, autoRenewLimit: 0, memberships: [], groupIds: [], credentials: {} };
             } else if (path === 'inbounds/autoRenewClient/low-client') {
                 renewalPlan = route.request().postDataJSON();
+            } else if (path === 'inbounds/autoRenewClient/test-expired') {
+                clientPlan = route.request().postDataJSON();
+                clientRenewalActive = clientPlan.enabled === 'true';
+            } else if (path === 'inbounds/setAccountStatus') {
+                clientStatusRequest = route.request().postDataJSON();
+                clientEnabled = clientStatusRequest.op === 'enable';
             } else if (path === 'activity/balancers') {
                 obj = { selectionsAvailable: true, balancers: [
                     { tag: 'tunnel', strategy: 'gateway', members: ['master', 'backup', 'direct', 'blocked'],
@@ -143,8 +153,8 @@ const { chromium } = require('playwright');
             } else if (path === 'clients/list') {
                 expiryScoped = url.searchParams.get('scope') === 'expired-own';
                 obj = { rows: [{
-                    id: 1, email: 'test-expired', groupIds: [], enable: false, expiryTime: at - 86400000,
-                    autoRenew: true, autoRenewCount: 5,
+                    id: 1, email: 'test-expired', groupIds: [], enable: clientEnabled, expiryTime: at - 86400000,
+                    autoRenew: clientRenewalActive, autoRenewCount: 5,
                     up: 0, down: 0, totalGB: 100, liveRate: { at, down: 137027403, up: 923 }, memberships: [{ inboundId: 1, port: 443, protocol: 'vless', remark: 'Test inbound' }],
                 }], total: 1 };
             }
@@ -185,7 +195,8 @@ const { chromium } = require('playwright');
         assert.equal(await renewStatus.locator('svg g').count(), 3);
         assert.equal(await renewStatus.locator('bdi').innerText(), '5');
         const enabledColor = await renewStatus.evaluate(node => getComputedStyle(node).color);
-        await page.evaluate(() => { app.clients[0].autoRenew = false; });
+        clientRenewalActive = false;
+        await page.evaluate(() => app.loadClients(true));
         await renewStatus.getByText('Disabled', { exact: true }).waitFor();
         assert.equal(await renewStatus.locator('bdi').innerText(), '5');
         assert.notEqual(await renewStatus.evaluate(node => getComputedStyle(node).color), enabledColor);
@@ -232,6 +243,36 @@ const { chromium } = require('playwright');
         }
         await page.evaluate(() => { document.documentElement.style.zoom = 1; });
         await page.setViewportSize({ width: 1440, height: 900 });
+        const accountSwitch = page.locator('.bo-lg-acts').getByRole('switch');
+        for (const [op, checked] of [['enable', true], ['disable', false]]) {
+            const response = page.waitForResponse(item => item.url().endsWith('/inbounds/setAccountStatus'));
+            await accountSwitch.click();
+            await response;
+            assert.deepEqual(clientStatusRequest, { email: 'test-expired', op });
+            await page.waitForFunction(value => {
+                const control = document.querySelector('.bo-lg-acts .ant-switch');
+                return control && control.classList.contains('ant-switch-checked') === value && !app.statusPending[1];
+            }, checked);
+        }
+        await renewStatus.click();
+        const autoRenew = page.getByRole('dialog', { name: 'Automatic renewal' });
+        await autoRenew.waitFor();
+        assert.equal(await autoRenew.getByRole('tab').count(), 0, 'only renewal settings are present');
+        await autoRenew.getByRole('switch', { name: 'Automatic renewal' }).click();
+        await autoRenew.getByLabel('Total Flow (GB)').fill('2.5');
+        await autoRenew.getByLabel('Package duration (days)').fill('30');
+        await autoRenew.getByLabel('Automatic renewal limit').fill('2');
+        const saveClientPlan = page.waitForResponse(item => item.url().endsWith('/inbounds/autoRenewClient/test-expired'));
+        await autoRenew.getByRole('button', { name: 'Save' }).click();
+        await saveClientPlan;
+        await autoRenew.waitFor({ state: 'hidden' });
+        assert.deepEqual(clientPlan, { enabled: 'true', limit: '2', setPlan: 'true', quota: String(2.5 * 2 ** 30), duration: String(30 * 86400000) });
+        await renewStatus.click();
+        await autoRenew.getByRole('switch', { name: 'Automatic renewal' }).click();
+        await autoRenew.getByRole('button', { name: 'Save' }).click();
+        await autoRenew.waitFor({ state: 'hidden' });
+        await renewStatus.getByText('Disabled', { exact: true }).waitFor();
+        assert.equal(clientPlan.enabled, 'false');
         const emailHeader = page.getByRole('columnheader', { name: 'Email' });
         const renewHeader = page.getByRole('columnheader', { name: 'Automatic renewal' });
         for (const sort of ['auto-renew-desc', 'auto-renew-asc']) {

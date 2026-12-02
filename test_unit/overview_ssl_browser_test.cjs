@@ -150,14 +150,12 @@ async function checkClientsLayout(page) {
      const row=app.clients[0];
      row.memberships[0].enable=false;row.groupIds=[41,42];
      row.speedLimitDown=512;row.speedLimitUp=256;row.userLimitOverride=2;
-     await app.applyToAccount(row,{enable:false});
-     return calls;
+     await app.toggleEnable(row,false);
+     return calls.filter(call=>call.url.endsWith('/saveAccount')||call.url.endsWith('/setAccountStatus'));
    } finally {HttpUtil.post=original;}
  });
- if(writes.length!==2 || writes.some(call=>!call.url.endsWith('/saveAccount')))throw Error('Superadmin account creation or enable still depends on first inbound');
- if(JSON.stringify(writes[1].body.groupIds)!=='[41,42]')throw Error('Global enable omitted account groups');
- const patched=JSON.parse(writes[1].body.settings).clients[0];
- if(patched.speedLimitDown!==512 || patched.speedLimitUp!==256 || patched.userLimitOverride!==2)throw Error('Global enable reset unrelated per-account limits');
+ if(writes.length!==2 || !writes[0].url.endsWith('/saveAccount') || !writes[1].url.endsWith('/setAccountStatus'))throw Error('Superadmin account creation or enable still depends on first inbound');
+ if(writes[1].body.op!=='disable' || typeof writes[1].body.email!=='string' || Object.keys(writes[1].body).length!==2)throw Error('Global enable must update only account status');
  await page.goto(process.env.OVERVIEW_SSL_URL+'overview',{waitUntil:'networkidle'});
  const configSource=require('node:fs').readFileSync(require('node:path').join(__dirname,'../web/html/modals/inbound_info_modal.html'),'utf8');
  const configTemplate=configSource.match(/<div v-(?:html|text)="infoModal.links\[index\][\s\S]*?<\/div>/)[0];
