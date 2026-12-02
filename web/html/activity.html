@@ -121,7 +121,7 @@
         <a-empty v-if="!balancerStatus.rows.length && !busy" description='{{ i18n "emptyBalancersDesc" }}'></a-empty>
         <div v-else class="panel-balancer-grid">
           <a-card v-for="balancer in balancerStatus.rows" :key="balancer.tag" class="panel-balancer-card"
-            :class="{ 'panel-balancer-card--recent': balancer.recentlyUsed }" size="small">
+            :class="{ 'panel-balancer-card--active': activeBalancerOutbound(balancer) }" size="small">
             <template slot="title">
               <div class="panel-balancer-title">
                 <bdi v-text="balancer.tag"></bdi>
@@ -134,14 +134,15 @@
             <p v-if="!balancer.available" class="panel-balancer-note">{{ i18n "pages.activity.balancerUnavailable" }}</p>
             <p v-else-if="isGateway(balancer) && !balancer.preferred" class="panel-balancer-note">{{ i18n "pages.activity.gatewayNoRoute" }}</p>
             <ul class="panel-gateway-routes">
-              <li v-for="tag in balancerRoutes(balancer)" :key="tag" class="panel-gateway-route">
+              <li v-for="tag in balancerRoutes(balancer)" :key="tag" class="panel-gateway-route"
+                :class="{ 'panel-gateway-route--active': tag === activeBalancerOutbound(balancer) }">
                 <bdi v-text="tag"></bdi>
                 <a-tag v-if="isGateway(balancer) && tag === balancer.members[0]">{{ i18n "pages.xray.balancer.gatewayMaster" }}</a-tag>
                 <a-tag v-else-if="isGateway(balancer) && balancer.members.includes(tag)">{{ i18n "pages.xray.balancer.gatewaySlaves" }}</a-tag>
                 <a-tag v-if="tag === balancer.fallback">{{ i18n "pages.interface.fallback" }}</a-tag>
                 <a-tag v-if="tag === balancer.override" color="blue">{{ i18n "pages.activity.balancerOverride" }}</a-tag>
-                <a-tag v-if="tag === balancer.preferred" color="green">
-                  <a-icon type="check"></a-icon>
+                <a-tag v-if="tag === balancer.preferred" :color="tag === activeBalancerOutbound(balancer) ? 'green' : 'cyan'">
+                  <a-icon v-if="tag === activeBalancerOutbound(balancer)" type="check"></a-icon>
                   <span v-if="isGateway(balancer)">{{ i18n "pages.activity.gatewayActive" }}</span>
                   <span v-else>{{ i18n "pages.activity.balancerPreferred" }}</span>
                 </a-tag>
@@ -151,7 +152,8 @@
             <template v-if="gatewayEmergencyRoutes(balancer).length">
               <h3 class="panel-gateway-group-title">{{ i18n "pages.xray.balancer.gatewayEmergency" }}</h3>
               <ul class="panel-gateway-routes">
-                <li v-for="tag in gatewayEmergencyRoutes(balancer)" :key="tag" class="panel-gateway-route">
+                <li v-for="tag in gatewayEmergencyRoutes(balancer)" :key="tag" class="panel-gateway-route"
+                  :class="{ 'panel-gateway-route--active': tag === activeBalancerOutbound(balancer) }">
                   <bdi v-text="tag"></bdi>
                   <a-tag v-if="tag === balancer.override" color="blue">{{ i18n "pages.activity.balancerOverride" }}</a-tag>
                   <a-tag v-if="tag === balancer.preferred" color="green"><a-icon type="check"></a-icon> {{ i18n "pages.activity.gatewayActive" }}</a-tag>
@@ -342,11 +344,17 @@
       formatTime: clientAudit.formatTime,
       quotaValue(value) { return clientAudit.quotaValue(value); },
       isGateway(balancer) { return balancer.strategy === 'gateway'; },
+      activeBalancerOutbound(balancer) {
+        if (this.isGateway(balancer)) {
+          return balancer.available && balancer.preferred && this.showGatewayOutbound(balancer.preferred) ? balancer.preferred : '';
+        }
+        return balancer.recentlyUsed && !balancer.lastBlocked ? (balancer.last?.outbound || '') : '';
+      },
       showGatewayOutbound(tag) {
         return !['direct', 'block', 'blocked'].includes(tag.trim().toLowerCase());
       },
       balancerRoutes(balancer) {
-        const tags = [...new Set([...(balancer.members || []), balancer.fallback, balancer.override, balancer.preferred])].filter(Boolean);
+        const tags = [...new Set([...(balancer.members || []), balancer.fallback, balancer.override, balancer.preferred, this.activeBalancerOutbound(balancer)])].filter(Boolean);
         if (!this.isGateway(balancer)) return tags;
         return tags.filter(tag => this.showGatewayOutbound(tag) && !(balancer.emergency || []).includes(tag));
       },

@@ -121,17 +121,18 @@ func TestSortAccountRowsByEnableState(t *testing.T) {
 
 func TestSortAccountRowsByAutomaticRenewal(t *testing.T) {
 	rows := []AccountRow{
-		{Id: 1, Email: "off", AutoRenewCount: 6},
-		{Id: 2, Email: "two", AutoRenew: true, AutoRenewCount: 2},
-		{Id: 3, Email: "five", AutoRenew: true, AutoRenewCount: 5},
+		{Id: 1, Email: "off", AutoRenewLimit: 6, AutoRenewCount: 6},
+		{Id: 2, Email: "two", AutoRenew: true, AutoRenewLimit: 8, AutoRenewCount: 6},
+		{Id: 3, Email: "five", AutoRenew: true, AutoRenewLimit: 6, AutoRenewCount: 1},
+		{Id: 4, Email: "unlimited", AutoRenew: true, AutoRenewCount: 13},
 	}
 	sortAccountRows(rows, nil, nil, AccountSortAutoRenewDesc)
-	if got := names(rows); !equal(got, []string{"five", "two", "off"}) {
-		t.Errorf("enabled first, then most renewals: %v", got)
+	if got := names(rows); !equal(got, []string{"unlimited", "five", "two", "off"}) {
+		t.Errorf("enabled first, then most remaining renewals: %v", got)
 	}
 	sortAccountRows(rows, nil, nil, AccountSortAutoRenewAsc)
-	if got := names(rows); !equal(got, []string{"off", "two", "five"}) {
-		t.Errorf("disabled first, then fewest renewals: %v", got)
+	if got := names(rows); !equal(got, []string{"off", "two", "five", "unlimited"}) {
+		t.Errorf("disabled first, then fewest remaining renewals: %v", got)
 	}
 }
 

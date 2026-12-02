@@ -1688,7 +1688,8 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
 button.bo-renew-status {
   border:0; border-radius:6px; padding:2px; background:transparent; font:inherit; cursor:pointer;
 }
-button.bo-renew-status:hover .bo-renew-pill { text-decoration:underline; }
+button.bo-renew-status:disabled { cursor:default; }
+button.bo-renew-status:not(:disabled):hover .bo-renew-pill { text-decoration:underline; }
 button.bo-renew-status:focus-visible { outline:2px solid currentColor; outline-offset:2px; }
 .bo-renew-ring {
   position:relative; display:grid; place-items:center; inline-size:36px; block-size:36px;
@@ -2980,11 +2981,12 @@ button.bo-renew-status:focus-visible { outline:2px solid currentColor; outline-o
   gap:12px;
 }
 .panel-balancer-grid .panel-balancer-card { min-width:0; margin:0; }
-.panel-balancer-grid .panel-balancer-card--recent.ant-card {
+.panel-balancer-grid .panel-balancer-card--active.ant-card {
   background:color-mix(in srgb, var(--surface) 88%, var(--ok));
   border-color:var(--ok);
 }
-.panel-balancer-grid .panel-balancer-card--recent .ant-card-head { background:var(--ok-weak); }
+.panel-balancer-grid .panel-balancer-card--active .ant-card-head { background:var(--ok-weak); }
+.panel-gateway-route--active { color:var(--ok); }
 .panel-balancer-card .ant-card-head-title { white-space:normal; }
 .panel-balancer-title { display:flex; flex-wrap:wrap; align-items:center; gap:8px; overflow-wrap:anywhere; }
 .panel-balancer-note { color:var(--text-2); font-size:var(--fs-sm); }

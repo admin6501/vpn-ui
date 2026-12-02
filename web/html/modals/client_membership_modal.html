@@ -412,6 +412,7 @@
 </a-modal>
 
 {{if .perms.autoRenewClient}}
+<div id="client-auto-renew-root">
 <a-modal id="client-auto-renew-modal" v-model="clientAutoRenew.visible"
   title='{{ i18n "pages.clients.autoRenew" }}' :width="620"
   :mask-closable="false" :closable="!clientAutoRenew.busy" :keyboard="!clientAutoRenew.busy"
@@ -423,6 +424,7 @@
     {{template "modals/clientAutoRenewFields"}}
   </div>
 </a-modal>
+</div>
 {{end}}
 
 <script>
@@ -1417,10 +1419,10 @@
       themeSwitcher,
     },
   });
-  if (document.getElementById('client-auto-renew-modal')) {
+  if (document.getElementById('client-auto-renew-root')) {
     new Vue({
       delimiters: ['[[', ']]'],
-      el: '#client-auto-renew-modal',
+      el: '#client-auto-renew-root',
       data: { clientAutoRenew, themeSwitcher },
     });
   }

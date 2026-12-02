@@ -261,25 +261,21 @@
                   </template>
 
                   <template slot="autoRenewCol" slot-scope="text, row">
-                    <a-tooltip :overlay-class-name="themeSwitcher.currentTheme">
-                      <template slot="title">[[ autoRenewStatus(row) ]]</template>
-                      <component :is="canEditAutoRenew ? 'button' : 'span'" class="bo-renew-status"
-                        :class="{ 'bo-renew-status--enabled': row.autoRenew }"
-                        :type="canEditAutoRenew ? 'button' : null" :role="canEditAutoRenew ? null : 'img'"
-                        :aria-haspopup="canEditAutoRenew ? 'dialog' : null" :aria-label="autoRenewStatus(row)"
-                        @click.stop="openAutoRenew(row)">
-                        <span class="bo-renew-ring" aria-hidden="true">
-                          <svg viewBox="0 0 48 48" focusable="false">
-                            <g v-for="arrow in 3" :key="arrow" :transform="'rotate(' + ((arrow - 1) * 120) + ' 24 24)'">
-                              <path d="M6.5 20 A18 18 0 0 1 24 6" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"></path>
-                              <path d="M23 1.5 L31 6 L23 10.5 Z" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round"></path>
-                            </g>
-                          </svg>
-                          <bdi :class="{ 'bo-renew-count--wide': row.autoRenewCount > 999 }">[[ row.autoRenewCount || 0 ]]</bdi>
-                        </span>
-                        <span class="bo-renew-pill" aria-hidden="true">[[ row.autoRenew ? '{{ i18n "enabled" }}' : '{{ i18n "disabled" }}' ]]</span>
-                      </component>
-                    </a-tooltip>
+                    <button type="button" class="bo-renew-status" :disabled="!canEditAutoRenew"
+                      :class="{ 'bo-renew-status--enabled': row.autoRenew }" :title="autoRenewStatus(row)"
+                      :aria-haspopup="canEditAutoRenew ? 'dialog' : null" :aria-label="autoRenewStatus(row)"
+                      @click.stop="openAutoRenew(row)">
+                      <span class="bo-renew-ring" aria-hidden="true">
+                        <svg viewBox="0 0 48 48" focusable="false">
+                          <g v-for="arrow in 3" :key="arrow" :transform="'rotate(' + ((arrow - 1) * 120) + ' 24 24)'">
+                            <path d="M6.5 20 A18 18 0 0 1 24 6" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"></path>
+                            <path d="M23 1.5 L31 6 L23 10.5 Z" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round"></path>
+                          </g>
+                        </svg>
+                        <bdi :class="{ 'bo-renew-count--wide': autoRenewRemaining(row).length > 3 }">[[ autoRenewRemaining(row) ]]</bdi>
+                      </span>
+                      <span class="bo-renew-pill" aria-hidden="true">[[ row.autoRenew ? '{{ i18n "enabled" }}' : '{{ i18n "disabled" }}' ]]</span>
+                    </button>
                   </template>
 
                   <!-- Account-level only, and two controls rather than five. Enable
@@ -663,9 +659,14 @@
       },
     },
     methods: {
+      autoRenewRemaining(row) {
+        if (row.autoRenew && !row.autoRenewLimit) return '∞';
+        return String(Math.max(0, (row.autoRenewLimit || 0) - (row.autoRenewCount || 0)));
+      },
       autoRenewStatus(row) {
         const status = row.autoRenew ? '{{ i18n "enabled" }}' : '{{ i18n "disabled" }}';
-        return status + ' · {{ i18n "pages.clients.autoRenewUsed" }}: ' + (row.autoRenewCount || 0);
+        const remaining = this.autoRenewRemaining(row);
+        return status + ' · {{ i18n "pages.clients.autoRenewRemaining" }}: ' + (remaining === '∞' ? '{{ i18n "unlimited" }}' : remaining);
       },
       openAutoRenew(row) {
         if (this.canEditAutoRenew) clientAutoRenew.show(row, () => this.getDBInbounds());

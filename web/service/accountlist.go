@@ -520,7 +520,7 @@ func sortAccountRows(rows []AccountRow, createdAt map[int]int64, online map[stri
 			if a.AutoRenew != b.AutoRenew {
 				return a.AutoRenew == (sortKey == AccountSortAutoRenewDesc)
 			}
-			order = cmp.Compare(a.AutoRenewCount, b.AutoRenewCount)
+			order = cmp.Compare(a.remainingRenewalsForSort(), b.remainingRenewalsForSort())
 			if sortKey == AccountSortAutoRenewDesc {
 				order = -order
 			}
@@ -528,6 +528,13 @@ func sortAccountRows(rows []AccountRow, createdAt map[int]int64, online map[stri
 		return cmp.Or(order, cmp.Compare(ae, be), cmp.Compare(a.Id, b.Id)) < 0
 	})
 	return sortKey
+}
+
+func (row AccountRow) remainingRenewalsForSort() int {
+	if row.AutoRenew && row.AutoRenewLimit == 0 {
+		return MaxAutoRenewLimit + 1
+	}
+	return max(0, row.AutoRenewLimit-row.AutoRenewCount)
 }
 
 // membershipViews maps every account id to the inbounds serving it, named.

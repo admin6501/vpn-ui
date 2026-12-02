@@ -28,6 +28,7 @@ const { chromium } = require('playwright');
         let clientPlan;
         let clientEnabled = false;
         let clientRenewalActive = true;
+        let clientRenewalCount = 0;
         let clientStatusRequest;
         const at = Date.now();
         let deletedClients = ['recover-client', 'purge-client', 'empty-client'].map((name, index) => ({
@@ -76,6 +77,7 @@ const { chromium } = require('playwright');
                 renewalPlan = route.request().postDataJSON();
             } else if (path === 'inbounds/autoRenewClient/test-expired') {
                 clientPlan = route.request().postDataJSON();
+                if (!clientRenewalActive && clientPlan.enabled === 'true') clientRenewalCount = 0;
                 clientRenewalActive = clientPlan.enabled === 'true';
             } else if (path === 'inbounds/setAccountStatus') {
                 clientStatusRequest = route.request().postDataJSON();
@@ -154,7 +156,8 @@ const { chromium } = require('playwright');
                 expiryScoped = url.searchParams.get('scope') === 'expired-own';
                 obj = { rows: [{
                     id: 1, email: 'test-expired', groupIds: [], enable: clientEnabled, expiryTime: at - 86400000,
-                    autoRenew: clientRenewalActive, autoRenewCount: 5,
+                    autoRenew: clientRenewalActive, autoRenewCount: clientRenewalCount,
+                    autoRenewLimit: clientPlan ? Number(clientPlan.limit) : 2,
                     up: 0, down: 0, totalGB: 100, liveRate: { at, down: 137027403, up: 923 }, memberships: [{ inboundId: 1, port: 443, protocol: 'vless', remark: 'Test inbound' }],
                 }], total: 1 };
             }
@@ -184,7 +187,11 @@ const { chromium } = require('playwright');
         await page.locator('.bo-info-button').last().waitFor();
         await page.locator('.bo-lg-rates').waitFor();
         const renewStatus = page.locator('.bo-renew-status');
-        await renewStatus.getByText('Enabled', { exact: true }).waitFor();
+        try {
+            await renewStatus.getByText('Enabled', { exact: true }).waitFor();
+        } catch (error) {
+            throw new Error(`Renewal indicator failed to render: ${errors.join('\n')}`, { cause: error });
+        }
         const headers = await renewStatus.evaluate(node => {
             const cell = node.closest('td');
             return Array.from(cell.closest('table').tHead.rows[0].cells)
@@ -193,12 +200,17 @@ const { chromium } = require('playwright');
         });
         assert.deepEqual(headers, ['Email', 'Automatic renewal', 'Owner / reseller']);
         assert.equal(await renewStatus.locator('svg g').count(), 3);
-        assert.equal(await renewStatus.locator('bdi').innerText(), '5');
+        assert.equal(await renewStatus.locator('bdi').innerText(), '2');
         const enabledColor = await renewStatus.evaluate(node => getComputedStyle(node).color);
+        clientRenewalCount = 1;
+        await page.evaluate(() => app.loadClients(true));
+        assert.equal(await renewStatus.locator('bdi').innerText(), '1');
+        assert.equal(await renewStatus.evaluate(node => getComputedStyle(node).color), enabledColor);
+        clientRenewalCount = 2;
         clientRenewalActive = false;
         await page.evaluate(() => app.loadClients(true));
         await renewStatus.getByText('Disabled', { exact: true }).waitFor();
-        assert.equal(await renewStatus.locator('bdi').innerText(), '5');
+        assert.equal(await renewStatus.locator('bdi').innerText(), '0');
         assert.notEqual(await renewStatus.evaluate(node => getComputedStyle(node).color), enabledColor);
         for (const width of [390, 1440]) {
             await page.setViewportSize({ width, height: 844 });
@@ -254,7 +266,7 @@ const { chromium } = require('playwright');
                 return control && control.classList.contains('ant-switch-checked') === value && !app.statusPending[1];
             }, checked);
         }
-        await renewStatus.click();
+        await renewStatus.locator('.bo-renew-ring').click();
         const autoRenew = page.getByRole('dialog', { name: 'Automatic renewal' });
         await autoRenew.waitFor();
         assert.equal(await autoRenew.getByRole('tab').count(), 0, 'only renewal settings are present');
@@ -540,11 +552,12 @@ const { chromium } = require('playwright');
         await tunnel.getByText('Recently used', { exact: true }).waitFor();
         await failover.getByText('Recently used', { exact: true }).waitFor();
         const cardColors = await page.locator('.panel-balancer-card').evaluateAll(cards => cards.map(card => ({
-            recent: card.classList.contains('panel-balancer-card--recent'), color: getComputedStyle(card).backgroundColor,
+            active: card.classList.contains('panel-balancer-card--active'), color: getComputedStyle(card).backgroundColor,
         })));
-        const highlighted = cardColors.filter(card => card.recent);
+        const highlighted = cardColors.filter(card => card.active);
         assert.equal(highlighted.length, 2);
-        assert.ok(cardColors.filter(card => !card.recent).every(card => card.color !== highlighted[0].color));
+        assert.ok(cardColors.filter(card => !card.active).every(card => card.color !== highlighted[0].color));
+        assert.match(await failover.locator('.panel-gateway-route--active').innerText(), /main-upstream/);
         assert.equal(await rotation.getByText('Preferred route', { exact: true }).count(), 0);
         assert.match(await latency.locator('.panel-gateway-route').filter({ hasText: 'Preferred route' }).innerText(), /fast/);
         assert.equal(await page.locator('.panel-balancer-card').filter({ hasText: 'Eligible' })
@@ -561,14 +574,19 @@ const { chromium } = require('playwright');
 
         assert.deepEqual(await tunnel.locator('.panel-gateway-route bdi').allTextContents(), ['master', 'backup', 'emergency']);
         gatewayTarget = 'backup';
-        recentlyUsedBalancers.delete('backup-balancer');
+        recentlyUsedBalancers.delete('tunnel');
         await page.getByRole('button', { name: 'Refresh' }).click();
         await active.filter({ hasText: 'backup' }).waitFor();
-        await tunnel.getByText('Recently used', { exact: true }).waitFor();
-        await failover.getByText('Recently used', { exact: true }).waitFor({ state: 'detached' });
+        await tunnel.getByText('Recently used', { exact: true }).waitFor({ state: 'detached' });
+        assert.equal(await page.locator('.panel-balancer-card--active').count(), 2);
+        assert.match(await tunnel.locator('.panel-gateway-route--active').innerText(), /backup/);
         recentlyUsedBalancers.clear();
         await page.getByRole('button', { name: 'Refresh' }).click();
-        await page.locator('.panel-balancer-card--recent').waitFor({ state: 'detached' });
+        await failover.getByText('Recently used', { exact: true }).waitFor({ state: 'detached' });
+        assert.equal(await page.locator('.panel-balancer-card--active').count(), 1);
+        gatewayTarget = '';
+        await page.getByRole('button', { name: 'Refresh' }).click();
+        await page.locator('.panel-balancer-card--active').waitFor({ state: 'detached' });
         assert.deepEqual(errors, []);
     } finally {
         await browser.close();
