@@ -462,6 +462,22 @@ const { chromium } = require('playwright');
         await page.getByRole('cell', { name: 'payment-owner' }).waitFor();
         assert.equal(await customer.locator('.panel-activity-client-comment').innerText(), 'Payment client note');
         const paymentRow = page.getByRole('row').filter({ hasText: 'payment-client' });
+        const paymentSwitch = paymentRow.getByRole('switch');
+        for (const width of [390, 1440]) {
+            await page.setViewportSize({ width, height: 900 });
+            for (const direction of ['ltr', 'rtl']) {
+                assert.ok(await paymentSwitch.evaluate((control, dir) => {
+                    const table = control.closest('table');
+                    table.dir = dir;
+                    const bounds = control.getBoundingClientRect();
+                    const cell = control.closest('td').getBoundingClientRect();
+                    const header = table.querySelector('th.panel-payment-status').getBoundingClientRect();
+                    const center = rect => (rect.left + rect.right) / 2;
+                    return Math.abs(center(bounds) - center(cell)) <= 1 && Math.abs(center(bounds) - center(header)) <= 1;
+                }, direction), `payment switch is centered at ${width}px in ${direction}`);
+            }
+        }
+        await paymentSwitch.evaluate(control => control.closest('table').removeAttribute('dir'));
         for (const [label, op] of [['Enabled', 'disable'], ['Disabled', 'enable']]) {
             const changed = page.waitForResponse(response => response.url().endsWith('/inbounds/setAccountStatus'));
             await paymentRow.getByRole('switch', { name: `${label} · payment-client` }).click();

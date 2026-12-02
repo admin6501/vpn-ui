@@ -6,7 +6,7 @@
   <meta name="renderer" content="webkit">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex,nofollow">
-  <link rel="stylesheet" href="{{ .base_path }}assets/ant-design-vue/antd.min.css">
+  <link rel="stylesheet" href="{{ .base_path }}assets/ant-design-vue/antd.min.css?{{ .asset_ver }}">
   <link rel="stylesheet" href="{{ .base_path }}assets/css/tokens.css?{{ .asset_ver }}">
   <link rel="stylesheet" href="{{ .base_path }}assets/css/custom.css?{{ .asset_ver }}">
   <link rel="stylesheet" href="{{ .base_path }}assets/css/components.css?{{ .asset_ver }}">
@@ -22,7 +22,7 @@
       font-family: 'Vazirmatn';
       font-style: normal;
       font-weight: 400;
-      src: url('{{ .base_path }}assets/Vazirmatn-UI-NL-Regular.woff2') format('woff2');
+      src: url('{{ .base_path }}assets/Vazirmatn-UI-NL-Regular.woff2?{{ .asset_ver }}') format('woff2');
       unicode-range: U+0600-06FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE80-FEFC, U+0030-0039;
     }
     body {
@@ -196,11 +196,11 @@
 
 {{ define "page/body_scripts" }}
 <script src="{{ .base_path }}assets/vue/vue.min.js?{{ .asset_ver }}"></script>
-<script src="{{ .base_path }}assets/moment/moment.min.js"></script>
+<script src="{{ .base_path }}assets/moment/moment.min.js?{{ .asset_ver }}"></script>
 <script src="{{ .base_path }}assets/moment/locales.js?{{ .asset_ver }}"></script>
-<script src="{{ .base_path }}assets/ant-design-vue/antd.min.js"></script>
+<script src="{{ .base_path }}assets/ant-design-vue/antd.min.js?{{ .asset_ver }}"></script>
 <script src="{{ .base_path }}assets/axios/axios.min.js?{{ .asset_ver }}"></script>
-<script src="{{ .base_path }}assets/qs/qs.min.js"></script>
+<script src="{{ .base_path }}assets/qs/qs.min.js?{{ .asset_ver }}"></script>
 <script src="{{ .base_path }}assets/js/axios-init.js?{{ .asset_ver }}"></script>
 <script src="{{ .base_path }}assets/js/util/index.js?{{ .asset_ver }}"></script>
 <script src="{{ .base_path }}assets/js/component-locales.js?{{ .asset_ver }}"></script>
@@ -255,6 +255,9 @@
         <a-menu-item key="lowValidity"><a :href="basePath + 'panel/activity/lowValidity'">{{ i18n "pages.activity.lowValidity" }}</a></a-menu-item>
         {{ end }}
         <a-menu-item key="renewals"><a :href="basePath + 'panel/activity/renewals'">{{ i18n "pages.activity.renewals" }}</a></a-menu-item>
+        {{ if .perms.clientConnections }}
+        <a-menu-item key="clientConnections"><a :href="basePath + 'panel/activity/clientConnections'">{{ i18n "pages.activity.clientConnections" }}</a></a-menu-item>
+        {{ end }}
         <a-menu-item key="trash"><a :href="basePath + 'panel/activity/trash'">{{ i18n "pages.activity.trash" }}</a></a-menu-item>
         <a-menu-item key="changes"><a :href="basePath + 'panel/activity/changes'">{{ i18n "pages.activity.changes" }}</a></a-menu-item>
         {{ if .perms.panelOwner }}

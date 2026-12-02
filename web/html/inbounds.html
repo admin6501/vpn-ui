@@ -1918,6 +1918,7 @@
 
       // Keep time-based expiration current even when no traffic or row changes.
       this.accountSummaryTimer = setInterval(() => {
+        if (document.hidden) return;
         this.refreshAccountSummary();
         this.refreshOnlineState();
       }, 10000);

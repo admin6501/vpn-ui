@@ -34,7 +34,7 @@ func TestTrashClientPrivacyAndRestoreWithNewAllowance(t *testing.T) {
 	expiry := time.Now().AddDate(0, 0, 20).UnixMilli()
 	account := model.Account{OwnerAdminID: admin.Id, Email: "trashed-client", SubID: "trash-sub", UUID: "test-uuid",
 		Password: "test-password", ProtocolCredentials: `{"trojan":"test-password"}`, TotalGB: 1<<54 + 1,
-		ExpiryTime: expiry, Comment: "client note", Enable: true, AutoRenew: true, RenewalDuration: 86400000}
+		ExpiryTime: expiry, Comment: "client note", Enable: false, ImportedResetDisabled: true, AutoRenew: true, RenewalDuration: 86400000}
 	if err := db.Create(&account).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +45,7 @@ func TestTrashClientPrivacyAndRestoreWithNewAllowance(t *testing.T) {
 		&model.GroupInbound{GroupID: group.ID, InboundID: first.Id},
 		&model.GroupInbound{GroupID: group.ID, InboundID: second.Id},
 		&model.AdminGroupAccess{UserID: admin.Id, GroupID: group.ID},
-		&xray.ClientTraffic{InboundId: first.Id, Email: account.Email, Enable: true, Total: account.TotalGB, ExpiryTime: expiry, Up: 60},
+		&xray.ClientTraffic{InboundId: first.Id, Email: account.Email, Enable: false, Total: account.TotalGB, ExpiryTime: expiry, Up: 60},
 	} {
 		if err := db.Create(row).Error; err != nil {
 			t.Fatal(err)
@@ -88,13 +88,13 @@ func TestTrashClientPrivacyAndRestoreWithNewAllowance(t *testing.T) {
 	}
 	if restored.OwnerAdminID != admin.Id || restored.UUID != account.UUID || restored.Password != account.Password ||
 		restored.ProtocolCredentials != account.ProtocolCredentials || restored.Comment != account.Comment || !restored.AutoRenew ||
-		!restored.Enable || restored.TotalGB != quota || restored.RenewalDuration != days*bulkMsPerDay ||
+		!restored.Enable || restored.ImportedResetDisabled || restored.TotalGB != quota || restored.RenewalDuration != days*bulkMsPerDay ||
 		restored.ExpiryTime < start+restored.RenewalDuration || restored.ExpiryTime > time.Now().UnixMilli()+restored.RenewalDuration {
 		t.Fatalf("restore preserved identity/config and assigned the selected allowance: %+v", restored)
 	}
 	var traffic xray.ClientTraffic
 	if err := db.Where("email = ?", account.Email).First(&traffic).Error; err != nil ||
-		traffic.Total != quota || traffic.ExpiryTime != restored.ExpiryTime || traffic.Up != 0 {
+		!traffic.Enable || traffic.Total != quota || traffic.ExpiryTime != restored.ExpiryTime || traffic.Up != 0 {
 		t.Fatalf("restored traffic row: %+v %v", traffic, err)
 	}
 	var members []model.AccountInbound
@@ -103,6 +103,16 @@ func TestTrashClientPrivacyAndRestoreWithNewAllowance(t *testing.T) {
 	}
 	if len(members) != 2 || members[0].Extra != `{"custom":"config"}` || members[0].Up != 0 {
 		t.Fatalf("restored memberships: %+v", members)
+	}
+	for _, id := range []int{first.Id, second.Id} {
+		var inbound model.Inbound
+		if err := db.First(&inbound, id).Error; err != nil {
+			t.Fatal(err)
+		}
+		clients, ok := parseSettingsClients(inbound.Settings)
+		if !ok || len(clients) != 1 || clients[0]["enable"] != true {
+			t.Fatalf("restored client did not activate in inbound %d", id)
+		}
 	}
 	if rows, err := trash.List(&admin, TrashClient, 0); err != nil || len(rows) != 0 {
 		t.Fatalf("restored row remained in trash: %+v %v", rows, err)
@@ -152,7 +162,7 @@ func TestTrashClientRestoreHonorsRepresentativePlan(t *testing.T) {
 	}
 	var restored model.Account
 	if err := db.Where("LOWER(email) = ?", "resellers-client").First(&restored).Error; err != nil ||
-		restored.Enable || restored.TotalGB != newQuota || restored.RenewalDuration != 6*bulkMsPerDay {
+		!restored.Enable || restored.TotalGB != newQuota || restored.RenewalDuration != 6*bulkMsPerDay {
 		t.Fatalf("representative restore terms: %+v %v", restored, err)
 	}
 	if err := db.Where("user_id = ?", fx.reseller.Id).First(&profile).Error; err != nil || profile.SpentBytes != newQuota+256 {

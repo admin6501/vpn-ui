@@ -1,0 +1,292 @@
+{{ template "page/head_start" . }}
+{{ template "page/head_end" . }}
+{{ template "page/body_start" . }}
+{{ template "page/shell_start" . }}
+<a-card class="panel-activity-card connection-activity">
+  <p class="connection-note">{{ i18n "pages.activity.connectionActivityHelp" }}</p>
+  {{ if .perms.panelOwner }}
+  <div class="panel-activity-controls">
+    <label class="panel-activity-inline">
+      <a-switch :checked="onlineGeo" :loading="savingGeo" :aria-label="labels.onlineGeo" @change="setOnlineGeo"></a-switch>
+      {{ i18n "pages.activity.connectionOnlineGeo" }}
+    </label>
+    <p class="panel-activity-note">{{ i18n "pages.activity.connectionOnlineGeoHelp" }}</p>
+  </div>
+  {{ end }}
+  <form class="panel-activity-controls" @submit.prevent="find">
+    <label class="connection-search">{{ i18n "search" }}
+      <a-input v-model="search" :maxlength="100"></a-input>
+    </label>
+    <a-button html-type="submit" icon="search" :disabled="busy || purging">{{ i18n "search" }}</a-button>
+    <a-button icon="reload" @click="load" :loading="busy" :disabled="purging">{{ i18n "pages.activity.gatewayRefresh" }}</a-button>
+    <a-popconfirm @confirm="purge(null)" title='{{ i18n "pages.activity.purgeAllConnectionsPrompt" }}'
+      ok-text='{{ i18n "delete" }}' cancel-text='{{ i18n "cancel" }}'>
+      <a-button type="danger" icon="delete" class="connection-purge-all" :loading="purging" :disabled="busy">{{ i18n "pages.activity.purgeAllConnections" }}</a-button>
+    </a-popconfirm>
+  </form>
+  <a-alert v-if="failed" show-icon type="error" message='{{ i18n "somethingWentWrong" }}'></a-alert>
+  <a-spin :spinning="busy">
+    <ul class="connection-clients" v-if="rows.length">
+      <li v-for="row in rows" :key="row.id" class="connection-client">
+        <div class="connection-client-name">
+          <strong><bdi v-text="row.email"></bdi></strong>
+          <small v-if="row.comment" v-text="row.comment"></small>
+        </div>
+        <dl class="connection-client-stat connection-client-status">
+          <dt>{{ i18n "pages.activity.recordClientConnections" }}</dt>
+          <dd><a-tag :color="row.enabled ? 'green' : ''">[[ row.enabled ? labels.enabled : labels.disabled ]]</a-tag></dd>
+        </dl>
+        <dl class="connection-client-stat">
+          <dt>{{ i18n "pages.activity.observedIPs" }}</dt><dd v-text="number.format(row.ips)"></dd>
+        </dl>
+        <dl class="connection-client-stat">
+          <dt>{{ i18n "pages.activity.connectionLastSeen" }}</dt><dd v-text="date(row.lastSeen)"></dd>
+        </dl>
+        <a-button class="connection-open" icon="eye" @click="open(row)">{{ i18n "pages.inbounds.details" }}</a-button>
+      </li>
+    </ul>
+    <a-empty v-else-if="!busy && !failed" :description="labels.empty"></a-empty>
+  </a-spin>
+  <div class="panel-activity-controls panel-activity-paging" v-if="more || cursors.length > 1">
+    <a-button :disabled="busy || purging || cursors.length < 2" @click="page(-1)">{{ i18n "pages.activity.previous" }}</a-button>
+    <a-button :disabled="busy || purging || !more" @click="page(1)">{{ i18n "pages.activity.next" }}</a-button>
+  </div>
+</a-card>
+
+<a-modal v-if="detail.visible" :visible="true" :title="labels.details" :footer="null" :width="880" :class="themeSwitcher.currentTheme"
+  wrap-class-name="connection-modal" :mask-closable="false" :keyboard="false" @cancel="closeDetails">
+  <div class="connection-details">
+    <h2 class="connection-detail-name"><bdi v-text="detail.row?.email"></bdi></h2>
+    <p v-if="detail.row?.comment" class="connection-note" v-text="detail.row.comment"></p>
+    <a-alert v-if="detail.failed" show-icon type="error" message='{{ i18n "somethingWentWrong" }}'></a-alert>
+    <div class="panel-activity-controls connection-tabs" role="group" :aria-label="labels.details">
+      <a-button class="connection-tab-sessions" :type="detail.tab === 'sessions' ? 'primary' : 'default'"
+        :aria-pressed="detail.tab === 'sessions'" @click="detail.tab = 'sessions'">{{ i18n "pages.activity.sessionHistory" }}</a-button>
+      <a-button class="connection-tab-destinations" :type="detail.tab === 'details' ? 'primary' : 'default'"
+        :aria-pressed="detail.tab === 'details'" @click="detail.tab = 'details'">{{ i18n "pages.activity.destinationHistory" }}</a-button>
+    </div>
+    <a-spin :spinning="detail.busy">
+      <section v-if="detail.tab === 'sessions'">
+        <ul class="connection-detail-list" v-if="detail.sessions.length">
+          <li v-for="item in detail.sessions" :key="item.id">
+            <div class="connection-session-heading">
+              <strong class="connection-detail-value" v-text="item.tag || item.protocol || '—'"></strong>
+              <a-tag :color="item.online ? 'green' : ''">[[ item.endedAt ? labels.offline : item.online ? labels.online : labels.unknownEnd ]]</a-tag>
+              <bdi dir="ltr" v-text="item.ip"></bdi>
+            </div>
+            <dl class="connection-facts">
+              <div><dt>{{ i18n "pages.activity.sessionStarted" }}</dt><dd v-text="date(item.startedAt)"></dd></div>
+              <div><dt>{{ i18n "pages.activity.sessionEnded" }}</dt><dd v-text="date(item.endedAt)"></dd></div>
+              <div><dt>{{ i18n "pages.activity.sessionDuration" }}</dt><dd v-text="duration(Math.max(0, (item.endedAt || item.lastSeen) - item.startedAt))"></dd></div>
+              <div><dt>{{ i18n "pages.index.upload" }}</dt><dd><bdi v-text="size(item.upload)"></bdi></dd></div>
+              <div><dt>{{ i18n "pages.index.download" }}</dt><dd><bdi v-text="size(item.download)"></bdi></dd></div>
+              <div><dt>{{ i18n "pages.activity.sessionTotal" }}</dt><dd><bdi v-text="size(item.upload + item.download)"></bdi></dd></div>
+            </dl>
+          </li>
+        </ul>
+        <p v-else-if="!detail.busy" class="connection-note">{{ i18n "noData" }}</p>
+        <div class="panel-activity-controls" v-if="detail.moreSessions || detail.sessionPage > 1">
+          <a-button :disabled="detail.busy || detail.sessionPage <= 1" @click="detailPage('sessionPage', -1)">{{ i18n "pages.activity.previous" }}</a-button>
+          <a-button :disabled="detail.busy || !detail.moreSessions" @click="detailPage('sessionPage', 1)">{{ i18n "pages.activity.next" }}</a-button>
+        </div>
+      </section>
+      <template v-else>
+      <section>
+        <h3>{{ i18n "pages.activity.observedIPs" }}</h3>
+        <ul class="connection-detail-list" v-if="detail.ips.length">
+          <li v-for="item in detail.ips" :key="item.ip">
+            <bdi dir="ltr" class="connection-detail-value" v-text="item.ip"></bdi>
+            <dl class="connection-facts">
+              <div><dt>{{ i18n "pages.activity.networkOperator" }}</dt><dd v-text="item.operator || '—'"></dd></div>
+              <div><dt>{{ i18n "pages.activity.connectionProvince" }}</dt><dd v-text="item.region || '—'"></dd></div>
+              <div><dt>{{ i18n "pages.activity.connectionCity" }}</dt><dd v-text="item.city || '—'"></dd></div>
+              <div><dt>{{ i18n "pages.activity.connectionLastSeen" }}</dt><dd v-text="date(item.lastSeen)"></dd></div>
+            </dl>
+          </li>
+        </ul>
+        <p v-else-if="!detail.busy" class="connection-note">{{ i18n "noData" }}</p>
+        <p v-if="detail.ips.length" class="connection-note">{{ i18n "pages.activity.connectionLocationHelp" }}</p>
+        <div class="panel-activity-controls" v-if="detail.moreIPs || detail.ipPage > 1">
+          <a-button :disabled="detail.busy || detail.ipPage <= 1" @click="detailPage('ipPage', -1)">{{ i18n "pages.activity.previous" }}</a-button>
+          <a-button :disabled="detail.busy || !detail.moreIPs" @click="detailPage('ipPage', 1)">{{ i18n "pages.activity.next" }}</a-button>
+        </div>
+      </section>
+      <section>
+        <h3>{{ i18n "pages.activity.observedDomains" }}</h3>
+        <p class="connection-note">{{ i18n "pages.activity.connectionDurationHelp" }}</p>
+        <ul class="connection-detail-list" v-if="detail.domains.length">
+          <li v-for="site in detail.domains" :key="site.domain">
+            <bdi dir="ltr" class="connection-detail-value" v-text="site.domain"></bdi>
+            <dl class="connection-facts">
+              <div><dt>{{ i18n "pages.activity.connectionCount" }}</dt><dd v-text="number.format(site.connections)"></dd></div>
+              <div><dt>{{ i18n "pages.activity.connectionDuration" }}</dt><dd v-text="site.completed ? duration(site.connectionMillis) : '—'"></dd></div>
+              <div><dt>{{ i18n "pages.activity.connectionFirstSeen" }}</dt><dd v-text="date(site.firstSeen)"></dd></div>
+              <div><dt>{{ i18n "pages.activity.connectionLastSeen" }}</dt><dd v-text="date(site.lastSeen)"></dd></div>
+            </dl>
+          </li>
+        </ul>
+        <p v-else-if="!detail.busy" class="connection-note">{{ i18n "noData" }}</p>
+        <div class="panel-activity-controls" v-if="detail.moreSites || detail.sitePage > 1">
+          <a-button :disabled="detail.busy || detail.sitePage <= 1" @click="detailPage('sitePage', -1)">{{ i18n "pages.activity.previous" }}</a-button>
+          <a-button :disabled="detail.busy || !detail.moreSites" @click="detailPage('sitePage', 1)">{{ i18n "pages.activity.next" }}</a-button>
+        </div>
+      </section>
+      </template>
+    </a-spin>
+    <div class="connection-detail-actions">
+      <a-button icon="reload" @click="loadDetails(detail)" :loading="detail.busy" :disabled="purging">{{ i18n "pages.activity.gatewayRefresh" }}</a-button>
+      <a-button type="danger" icon="delete" class="connection-purge-client" :aria-expanded="detail.showPurge"
+        :disabled="detail.busy || purging" @click="detail.showPurge = !detail.showPurge">{{ i18n "pages.activity.purgeClientConnections" }}</a-button>
+      <a-button @click="closeDetails">{{ i18n "close" }}</a-button>
+    </div>
+    <div v-if="detail.showPurge" class="connection-purge-options">
+      <div class="panel-activity-controls">
+        <a-checkbox v-model="detail.purge.sessions">{{ i18n "pages.activity.sessionHistory" }}</a-checkbox>
+        <a-checkbox v-model="detail.purge.details">{{ i18n "pages.activity.destinationHistory" }}</a-checkbox>
+      </div>
+      <div class="connection-purge-dates">
+        <label>{{ i18n "pages.activity.purgeDateFrom" }}
+          <input type="date" class="ant-input connection-purge-from" v-model="detail.purge.from" :max="detail.purge.through || undefined">
+        </label>
+        <label>{{ i18n "pages.activity.purgeDateThrough" }}
+          <input type="date" class="ant-input connection-purge-through" v-model="detail.purge.through" :min="detail.purge.from || undefined">
+        </label>
+      </div>
+      <p class="connection-note">{{ i18n "pages.activity.purgeDatesHelp" }}</p>
+      <a-popconfirm @confirm="purge(detail)" title='{{ i18n "pages.activity.purgeClientConnectionsPrompt" }}'
+        ok-text='{{ i18n "delete" }}' cancel-text='{{ i18n "cancel" }}'>
+        <a-button type="danger" class="connection-confirm-purge" :loading="purging"
+          :disabled="!validPurge(detail.purge) || detail.busy">{{ i18n "delete" }}</a-button>
+      </a-popconfirm>
+    </div>
+  </div>
+</a-modal>
+{{ template "page/shell_end" . }}
+{{ template "page/body_scripts" . }}
+{{ template "component/aThemeSwitch" . }}
+{{ template "component/aSidebar" . }}
+<script>
+  const connectionLocale = document.documentElement.lang;
+  const connectionDate = new Intl.DateTimeFormat(connectionLocale, { dateStyle: 'medium', timeStyle: 'medium' });
+  const connectionNumber = new Intl.NumberFormat(connectionLocale);
+  const connectionUnit = Object.fromEntries(['day', 'hour', 'minute', 'second'].map(unit =>
+    [unit, new Intl.NumberFormat(connectionLocale, { style: 'unit', unit, unitDisplay: 'short' })]
+  ));
+  const emptyConnectionDetails = () => ({
+    row: null, visible: false, ips: [], domains: [], sessions: [], ipPage: 1, sitePage: 1, sessionPage: 1,
+    tab: 'sessions', moreIPs: false, moreSites: false, moreSessions: false, busy: false, failed: false,
+    showPurge: false, purge: { sessions: true, details: true, from: '', through: '' },
+  });
+  const connectionActivityURL = '/panel/api/activity/clientConnections';
+  new Vue({
+    el: '#app', delimiters: ['[[', ']]'],
+    data: {
+      basePath, themeSwitcher, pageClass: 'activity-page', pageTitle: '{{ i18n .title }}',
+      rows: [], more: false, busy: false, failed: false, purging: false, search: '', filter: '', cursors: [0],
+      detail: emptyConnectionDetails(), number: connectionNumber,
+      onlineGeo: {{ if .onlineGeo }}true{{ else }}false{{ end }}, savingGeo: false,
+      labels: {
+        onlineGeo: '{{ i18n "pages.activity.connectionOnlineGeo" }}',
+        online: '{{ i18n "online" }}', offline: '{{ i18n "offline" }}',
+        unknownEnd: '{{ i18n "pages.activity.unknownSessionEnd" }}',
+        enabled: '{{ i18n "enabled" }}', disabled: '{{ i18n "disabled" }}',
+        details: '{{ i18n "pages.activity.clientConnections" }}',
+        empty: '{{ i18n "pages.activity.noClientConnections" }}',
+      },
+    },
+    methods: {
+      date(value) { return value > 0 ? connectionDate.format(value) : '—'; },
+      size(value) { return SizeFormatter.sizeFormat(value || 0); },
+      duration(value) {
+        const seconds = Math.round(value / 1000);
+        const days = Math.floor(seconds / 86400);
+        const hours = Math.floor(seconds / 3600) % 24;
+        const minutes = Math.floor(seconds / 60) % 60;
+        const parts = [];
+        if (days) parts.push(connectionUnit.day.format(days));
+        if (hours) parts.push(connectionUnit.hour.format(hours));
+        if (minutes) parts.push(connectionUnit.minute.format(minutes));
+        if (!days && !hours) parts.push(connectionUnit.second.format(seconds % 60));
+        return parts.join(' ');
+      },
+      async load(cursors) {
+        if (this.busy) return;
+        // A click supplies an event; only the navigation methods pass a cursor array.
+        const target = Array.isArray(cursors) ? cursors : this.cursors;
+        this.busy = true;
+        this.failed = false;
+        try {
+          const result = await HttpUtil.get(connectionActivityURL, { before: target[target.length - 1], search: this.filter });
+          if (!result.success) { this.failed = true; return; }
+          this.rows = result.obj.rows;
+          this.more = result.obj.more;
+          this.cursors = target;
+        } finally { this.busy = false; }
+      },
+      find() {
+        this.filter = this.search.trim();
+        this.load([0]);
+      },
+      page(direction) {
+        this.load(direction < 0 ? this.cursors.slice(0, -1) : [...this.cursors, this.rows[this.rows.length - 1].id]);
+      },
+      open(row) {
+        this.detail = { ...emptyConnectionDetails(), visible: true, row };
+        this.loadDetails(this.detail);
+      },
+      closeDetails() {
+        this.detail = emptyConnectionDetails();
+      },
+      detailPage(key, direction) {
+        const current = this.detail;
+        this.loadDetails(current, { ipPage: current.ipPage, sitePage: current.sitePage, sessionPage: current.sessionPage, [key]: current[key] + direction });
+      },
+      async setOnlineGeo(enabled) {
+        if (this.savingGeo) return;
+        this.savingGeo = true;
+        try {
+          if (await panelActivityWrite('clientConnections/geo', { enabled })) this.onlineGeo = enabled;
+        } finally { this.savingGeo = false; }
+      },
+      validPurge({ sessions, details, from, through }) {
+        return (sessions || details) && ((!from && !through) || (from && through && from <= through));
+      },
+      async purge(current) {
+        if (this.purging || (current && !this.validPurge(current.purge))) return;
+        this.purging = true;
+        try {
+          const path = current ? '/' + current.row.id + '/purge' : '/purge';
+          const ok = await panelActivityWrite('clientConnections' + path, current ? current.purge : {});
+          if (!ok) return;
+          if (current && this.detail === current) {
+            Object.assign(current, emptyConnectionDetails(), { row: current.row, visible: true, tab: current.tab });
+            this.loadDetails(current);
+          }
+          await this.load([0]);
+        } finally { this.purging = false; }
+      },
+      closeOnEscape(event) {
+        if (event.key === 'Escape' && this.detail.visible) this.closeDetails();
+      },
+      async loadDetails(current, target = current) {
+        if (!current.row || current.busy) return;
+        current.busy = true;
+        current.failed = false;
+        try {
+          const { ipPage, sitePage, sessionPage } = target;
+          const result = await HttpUtil.get(connectionActivityURL + '/' + current.row.id, { ipPage, sitePage, sessionPage });
+          if (this.detail !== current) return;
+          if (!result.success) { current.failed = true; return; }
+          const { ips, domains, sessions = [], moreIPs, moreSites, moreSessions } = result.obj;
+          Object.assign(current, { ips, domains, sessions, moreIPs, moreSites, moreSessions, ipPage, sitePage, sessionPage });
+        } finally { current.busy = false; }
+      },
+    },
+    mounted() {
+      document.addEventListener('keydown', this.closeOnEscape, true);
+      this.load();
+    },
+    beforeDestroy() { document.removeEventListener('keydown', this.closeOnEscape, true); },
+  });
+</script>
+{{ template "page/body_end" . }}

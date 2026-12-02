@@ -203,7 +203,7 @@
             <th v-if="mode === 'trash'"></th>
             {{ if .perms.editClient }}
             <th v-if="clientThreshold">{{ i18n "edit" }}</th>
-            <th v-if="mode === 'payments'">{{ i18n "enabled" }} / {{ i18n "disabled" }}</th>
+            <th v-if="mode === 'payments'" class="panel-payment-status">{{ i18n "enabled" }} / {{ i18n "disabled" }}</th>
             {{ end }}
           </tr></thead>
           <tbody>
@@ -243,7 +243,7 @@
               <td v-if="clientThreshold">
                 <a-button size="small" icon="edit" :disabled="busy" @click="editThresholdClient(row)">{{ i18n "edit" }}</a-button>
               </td>
-              <td v-if="mode === 'payments'">
+              <td v-if="mode === 'payments'" class="panel-payment-status">
                 <a-switch size="small" :checked="row.enable" :disabled="busy"
                   :aria-label="paymentClientStatus(row)" @change="enabled => setPaymentClientStatus(row, enabled)"></a-switch>
               </td>

@@ -919,13 +919,17 @@ func (s *CoreService) coreInstallStateIsRecorded() bool {
 // uninstalled), not a defect: the Core Settings page offers them under "Add
 // core" rather than nagging about them.
 func (s *CoreService) MissingProtocols() []string {
-	if !s.IsProvisioned() {
+	return s.missingProtocols(s.IsProvisioned())
+}
+
+func (s *CoreService) missingProtocols(provisioned bool) []string {
+	if !provisioned {
 		return nil
 	}
-	provisioned := s.provisionedProtocolSet()
+	installed := s.provisionedProtocolSet()
 	var missing []string
 	for _, p := range installableCores() {
-		if !provisioned[p] {
+		if !installed[p] {
 			missing = append(missing, p)
 		}
 	}

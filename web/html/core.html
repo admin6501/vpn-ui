@@ -1297,10 +1297,11 @@
     mounted() {
       this.loadStatus(true);
       this.loadCatalog();
-      this.pollTimer = setInterval(() => this.loadStatus(false), 5000);
+      this.statusPoll = new RefreshLoop(() => this.loadStatus(false), () => 5000);
+      this.statusPoll.start();
     },
     beforeDestroy() {
-      if (this.pollTimer) clearInterval(this.pollTimer);
+      this.statusPoll?.stop();
       clearTimeout(this.provTimer);
       clearTimeout(this.reconnectTimer);
     },

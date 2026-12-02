@@ -1021,6 +1021,14 @@ func (a *InboundController) addInboundClient(c *gin.Context) {
 		jsonMsg(c, I18nWeb(c, "pages.inbounds.toasts.inboundUpdateSuccess"), err)
 		return
 	}
+	if !readActivityPreference(c) {
+		return
+	}
+	if _, present := c.Get(clientActivityPreferenceKey); present && postedClientEmail(data) == "" {
+		pureJsonMsg(c, http.StatusBadRequest, false, I18nWeb(c, "somethingWentWrong"))
+		return
+	}
+
 	// The target inbound is a BODY field, so the route table cannot guard it and
 	// requireInboundOwner never sees it. Without this an admin holding only
 	// createClient provisions a live, fully working VPN account on another admin's
@@ -1169,6 +1177,10 @@ func (a *InboundController) saveAccountClient(c *gin.Context) {
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
 		return
 	}
+	if !readActivityPreference(c) {
+		return
+	}
+
 	entry, err := singlePostedClientEntry(data.Settings)
 	if err != nil {
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
@@ -1203,7 +1215,11 @@ func (a *InboundController) saveAccountClient(c *gin.Context) {
 	if existing, lookupErr := accountService.GetAccountByEmail(email); lookupErr != nil {
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), lookupErr)
 		return
-	} else if existing == nil && len(membershipIds) > 0 {
+	} else if existing != nil {
+		if !checkActivityTarget(c, email) {
+			return
+		}
+	} else if len(membershipIds) > 0 {
 		if err := service.ValidateGroupClientCredentials(membershipIds, 0, data.Settings); err != nil {
 			jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
 			return
@@ -1482,6 +1498,10 @@ func (a *InboundController) updateInboundClient(c *gin.Context) {
 		jsonMsg(c, I18nWeb(c, "pages.inbounds.toasts.inboundUpdateSuccess"), err)
 		return
 	}
+	if !readActivityPreference(c) {
+		return
+	}
+
 	// The target inbound arrives in the BODY, so requireInboundOwner has no path
 	// param to check and the assertion has to happen here.
 	if !a.callerOwnsInbound(c, inbound.Id) {
@@ -1510,6 +1530,17 @@ func (a *InboundController) updateInboundClient(c *gin.Context) {
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
 		return
 	}
+	if _, present := c.Get(clientActivityPreferenceKey); present {
+		current, err := a.inboundService.GetInbound(inbound.Id)
+		if err != nil {
+			jsonObj(c, nil, err)
+			return
+		}
+		if !checkActivityTarget(c, a.clientEmailOnInbound(current, clientId)) {
+			return
+		}
+	}
+
 	// Prices the edit and moves the balance by the delta. This also carries the
 	// ownership assertion for a reseller, which the grant check above cannot make:
 	// the inbound is shared, so holding it says nothing about who created THIS
@@ -3271,12 +3302,20 @@ func (a *InboundController) applyClientMemberships(c *gin.Context, email string,
 			}
 		}
 	}
-	if groups, present, err := postedGroupIDs(c); err != nil {
+	var changed []int
+	groups, present, err := postedGroupIDs(c)
+	if err != nil {
 		return nil, err
-	} else if present {
-		return (&service.GroupService{}).Apply(session.GetLoginUser(c), email, anchorInboundId, groups, clientAuditOperation(c))
 	}
-	return accountService.ApplyMembershipsFrom(email, anchorInboundId, inboundIds, removable, explicit, clientAuditOperation(c))
+	if present {
+		changed, err = (&service.GroupService{}).Apply(session.GetLoginUser(c), email, anchorInboundId, groups, clientAuditOperation(c))
+	} else {
+		changed, err = accountService.ApplyMembershipsFrom(email, anchorInboundId, inboundIds, removable, explicit, clientAuditOperation(c))
+	}
+	if err != nil {
+		return changed, err
+	}
+	return changed, applyActivityPreference(c, email)
 }
 
 // reconcileForInbounds fires each protocol's reconcile hook once for the set of
@@ -3287,13 +3326,11 @@ func (a *InboundController) applyClientMemberships(c *gin.Context, email string,
 // l2tp, wg-c and vless needs onL2tpClientChanged, onWgcClientChanged AND an Xray
 // restart from one request; the old shape could only ever fire the first.
 func (a *InboundController) reconcileForInbounds(inboundIds []int, needRestart bool) {
-	protocols := map[model.Protocol]bool{}
-	for _, id := range inboundIds {
-		inbound, err := a.inboundService.GetInbound(id)
-		if err != nil || inbound == nil {
-			continue
+	var protocols []model.Protocol
+	if len(inboundIds) > 0 {
+		if err := database.GetDB().Model(&model.Inbound{}).Where("id IN ?", inboundIds).Distinct().Pluck("protocol", &protocols).Error; err != nil {
+			logger.Warning("Could not read protocols for client reconciliation:", err)
 		}
-		protocols[inbound.Protocol] = true
 	}
 
 	// Each VPN hook regenerates its own daemon config and requests the Xray
@@ -3309,7 +3346,7 @@ func (a *InboundController) reconcileForInbounds(inboundIds []int, needRestart b
 	// this used to do before the reconcile fan-out was factored out of the three
 	// client handlers.
 	xrayOnly := needRestart
-	for protocol := range protocols {
+	for _, protocol := range protocols {
 		switch protocol {
 		case model.L2TP:
 			a.onL2tpClientChanged()

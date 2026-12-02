@@ -1103,6 +1103,7 @@ type ResellerView struct {
 	AllowOverview       bool `json:"allowOverview"`
 	AllowOverviewManage bool `json:"allowOverviewManage"`
 	AllowFreezeClient   bool `json:"allowFreezeClient"`
+	AllowClientActivity bool `json:"allowClientActivity"`
 
 	InboundIds  []int `json:"inboundIds"`
 	GroupIDs    []int `json:"groupIds"`
@@ -1135,6 +1136,7 @@ type ResellerSpec struct {
 	AllowOverview       bool
 	AllowOverviewManage bool
 	AllowFreezeClient   *bool
+	AllowClientActivity *bool
 
 	// InboundIds is the exact set this reseller may sell on. Replaces whatever
 	// they had; empty means none, which is a legitimate state.
@@ -1247,6 +1249,7 @@ func (s *ResellerService) GetResellers(caller *model.User) ([]ResellerView, erro
 			AllowOverview:        p.AllowOverview,
 			AllowOverviewManage:  p.AllowOverviewManage,
 			AllowFreezeClient:    u.AllowFreezeClient,
+			AllowClientActivity:  u.AllowClientActivity,
 			InboundIds:           gs,
 			GroupIDs:             groupIDs,
 			ClientCount:          countBy[u.Id],
@@ -1314,7 +1317,7 @@ func (s *ResellerService) AssignableInbounds(caller *model.User) ([]InboundBrief
 
 // AddReseller creates a reseller and its profile.
 func (s *ResellerService) AddReseller(caller *model.User, spec ResellerSpec) (*model.User, error) {
-	if spec.AllowFreezeClient != nil && (caller == nil || !caller.IsPanelOwner) {
+	if (spec.AllowFreezeClient != nil || spec.AllowClientActivity != nil) && (caller == nil || !caller.IsPanelOwner) {
 		return nil, ErrResellerFreezeOwnerOnly
 	}
 	if err := s.validateGroupSpec(caller, nil, &spec); err != nil {
@@ -1375,6 +1378,7 @@ func (s *ResellerService) AddReseller(caller *model.User, spec ResellerSpec) (*m
 		RepresentativeRoleID: spec.RepresentativeRoleID,
 		Permissions:          0,
 		AllowFreezeClient:    spec.AllowFreezeClient != nil && *spec.AllowFreezeClient,
+		AllowClientActivity:  spec.AllowClientActivity != nil && *spec.AllowClientActivity,
 	}
 	if spec.TwoFactorRequired != nil {
 		user.TwoFactorRequired = *spec.TwoFactorRequired
@@ -1460,7 +1464,7 @@ func (s *ResellerService) manageable(caller *model.User, id int) (*model.User, *
 // UpdateReseller edits a reseller. An empty password leaves the existing one
 // alone. AllowanceGB is ignored here; see Recharge.
 func (s *ResellerService) UpdateReseller(caller *model.User, id int, spec ResellerSpec) error {
-	if spec.AllowFreezeClient != nil && (caller == nil || !caller.IsPanelOwner) {
+	if (spec.AllowFreezeClient != nil || spec.AllowClientActivity != nil) && (caller == nil || !caller.IsPanelOwner) {
 		return ErrResellerFreezeOwnerOnly
 	}
 	user, profile, err := s.manageable(caller, id)
@@ -1546,6 +1550,9 @@ func (s *ResellerService) UpdateReseller(caller *model.User, id int, spec Resell
 	}
 	if spec.AllowFreezeClient != nil {
 		updates["allow_freeze_client"] = *spec.AllowFreezeClient
+	}
+	if spec.AllowClientActivity != nil {
+		updates["allow_client_activity"] = *spec.AllowClientActivity
 	}
 	if !spec.Enable {
 		updates["session_version"] = gorm.Expr("session_version + 1")

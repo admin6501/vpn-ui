@@ -171,9 +171,17 @@ func templatePerms(c *gin.Context) map[string]bool {
 	// ignores by design. Resolving that here keeps it out of the templates, which
 	// would otherwise have to spell the disjunction at every control and at the nav
 	// entry, and would get it wrong once.
-	perms["accessOverview"] = overviewAccess(user)
-	perms["manageOverview"] = overviewManage(user)
+	if isRepresentative(user) {
+		profile := templateRepresentativeProfile(c, user)
+		access := user.Enable && profile != nil && profile.AllowOverview
+		perms["accessOverview"] = access
+		perms["manageOverview"] = access && profile.AllowOverviewManage
+	} else {
+		perms["accessOverview"] = overviewAccess(user)
+		perms["manageOverview"] = overviewManage(user)
+	}
 	perms["freezeClient"] = canFreezeClients(user)
+	perms["clientConnections"] = service.CanUseClientActivity(user)
 	perms["autoRenewClient"] = user.Can(model.PermEditClient) && canResetDuringRenewal(user)
 	return perms
 }
@@ -199,6 +207,17 @@ func resellerOverviewGrants(user *model.User) (access, manage bool) {
 	return p.AllowOverview, p.AllowOverview && p.AllowOverviewManage
 }
 
+// Both the navigation and the client form use this profile during a page render.
+func templateRepresentativeProfile(c *gin.Context, user *model.User) *model.ResellerProfile {
+	const key = "templateRepresentativeProfile"
+	if cached, ok := c.Get(key); ok {
+		return cached.(*model.ResellerProfile)
+	}
+	p, _ := (&service.ResellerService{}).ProfileFor(user.Id)
+	c.Set(key, p)
+	return p
+}
+
 // templateReseller is the caller's own reseller limits and balance, shaped for
 // templates. Empty (isReseller false) for an admin.
 //
@@ -211,9 +230,8 @@ func templateReseller(c *gin.Context) map[string]any {
 	if !isRepresentative(user) {
 		return out
 	}
-	var svc service.ResellerService
-	p, err := svc.ProfileFor(user.Id)
-	if err != nil {
+	p := templateRepresentativeProfile(c, user)
+	if p == nil {
 		// A reseller with no profile row is a broken account, not a privileged
 		// one. Report the role with zeroed levers rather than failing the page:
 		// the server-side checks still refuse every write.

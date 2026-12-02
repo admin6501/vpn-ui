@@ -116,6 +116,13 @@ func (r trashRow) string(key string) string {
 	return s
 }
 
+func (r trashRow) boolean(key string) bool {
+	if v, ok := r[key].(bool); ok {
+		return v
+	}
+	return r.integer(key) != 0
+}
+
 func insertTrashRows(tx *gorm.DB, table string, rows ...trashRow) error {
 	for _, row := range rows {
 		for column, value := range row {
@@ -546,8 +553,11 @@ func (s *trashClientSnapshot) applyRestorePlan(tx *gorm.DB, user *model.User, pl
 		s.Ledger[0]["charged_bytes"], s.Ledger[0]["all_time_base"] = quote.NewCharged, int64(0)
 	}
 	s.Account["total_gb"], s.Account["expiry_time"], s.Account["renewal_duration"] = quota, expiry, duration
+	s.Account["enable"] = true
+	s.Account["imported_reset_disabled"] = false
 	for _, row := range s.Traffic {
 		row["total"], row["expiry_time"] = quota, expiry
+		row["enable"] = !s.Account.boolean("representative_blocked")
 	}
 	return nil
 }
@@ -677,7 +687,7 @@ func restoreTrashClient(tx *gorm.DB, c trashClientSnapshot) ([]int, error) {
 			inboundID = c.Inbounds[0].ID
 		}
 		if err := insertTrashRows(tx, "client_traffics", trashRow{"inbound_id": inboundID, "email": email,
-			"enable": account.Enable, "total": account.TotalGB, "expiry_time": account.ExpiryTime, "reset": account.Reset}); err != nil {
+			"enable": account.Enable && !account.RepresentativeBlocked, "total": account.TotalGB, "expiry_time": account.ExpiryTime, "reset": account.Reset}); err != nil {
 			return nil, err
 		}
 	}

@@ -28,7 +28,7 @@
                       <a-space direction="horizontal">
                         <a-button type="primary" :disabled="saveBtnDisable" @click="updateAllSetting">{{ i18n
                           "pages.settings.save" }}</a-button>
-                        <a-button type="danger" :disabled="!saveBtnDisable" @click="restartPanel">{{ i18n
+                        <a-button type="danger" :disabled="loadingStates.spinning || !saveBtnDisable" @click="restartPanel">{{ i18n
                           "pages.settings.restartPanel" }}</a-button>
                       </a-space>
                     </a-col>
@@ -210,7 +210,6 @@
       oldAllSetting: new AllSetting(),
       allSetting: new AllSetting(),
       telegramOutboundTags: [],
-      saveBtnDisable: true,
       entryHost: null,
       entryPort: null,
       entryProtocol: null,
@@ -401,22 +400,29 @@
 
         return parts.length === 2 ? groups < 8 : groups === 8;
       },
+      applySettings(data) {
+        this.oldAllSetting = new AllSetting(data);
+        this.allSetting = new AllSetting(data);
+        this.settingKeys = Object.keys(data);
+        this.changeRemarkSample();
+        this.loadingStates.fetched = true;
+      },
       async getAllSetting() {
         const msg = await HttpUtil.post("/panel/setting/all");
-
-        if (msg.success) {
-          if (!this.loadingStates.fetched) {
-            this.loadingStates.fetched = true
-          }
-
-          this.oldAllSetting = new AllSetting(msg.obj);
-          this.allSetting = new AllSetting(msg.obj);
-          this.settingKeys = Object.keys(msg.obj);
-          app.changeRemarkSample();
-          this.saveBtnDisable = true;
-          const outbounds = await HttpUtil.get("/panel/setting/telegramOutboundTags");
-          if (outbounds && outbounds.success) {
-            this.telegramOutboundTags = outbounds.obj || [];
+        if (msg.success) this.applySettings(msg.obj);
+      },
+      async changePage(key) {
+        if (key === '3') {
+          const msg = await HttpUtil.get("/panel/setting/telegramOutboundTags");
+          if (msg && msg.success) this.telegramOutboundTags = msg.obj || [];
+        } else if (key === '6' && this.serviceState.available === null) {
+          await Promise.all([this.loadServiceState(), this.loadServiceLog()]);
+        } else if (key === '7') {
+          await this.loadSslStatus();
+          // Resume a server-side operation when opening its settings.
+          if (this.ssl.status?.running && !this.ssl.timer) {
+            this.sslResetConsole(this.ssl.status.running.op);
+            this.pollSsl();
           }
         }
       },
@@ -453,7 +459,9 @@
         this.serviceLogTimer = null;
         if (on) {
           this.loadServiceLog();
-          this.serviceLogTimer = setInterval(() => this.loadServiceLog(), 3000);
+          this.serviceLogTimer = setInterval(() => {
+            if (!document.hidden && this.sectionKey === '6' && !this.serviceLogLoading) this.loadServiceLog();
+          }, 3000);
         }
       },
       resetServiceUnit() {
@@ -753,12 +761,14 @@
       // so polling survives leaving the tab, and it cannot pile up requests on a
       // slow link the way a fixed interval does.
       pollSsl() {
+        if (this._isDestroyed) return;
         clearTimeout(this.ssl.timer);
         this.ssl.timer = setTimeout(async () => {
           const msg = await HttpUtil.get('/panel/setting/ssl/run-status');
           if (msg && msg.success && msg.obj) {
             this.sslApplyState(msg.obj);
             if (!msg.obj.running) {
+              this.ssl.timer = null;
               await this.sslAfterRun();
               return;
             }
@@ -1210,15 +1220,20 @@
         }
       },
       async updateAllSetting() {
+        if (this.saveBtnDisable) return;
         this.loading(true);
-        const brandChanged = (this.allSetting.brandName.trim() || 'VPN-UI') !== PANEL_BRAND;
-        // Post the fields returned by the settings API, preserving its contract.
-        const payload = Object.fromEntries(this.settingKeys.map(key => [key, this.allSetting[key]]));
-        const msg = await HttpUtil.post("/panel/setting/update", payload);
-        this.loading(false);
-        if (msg.success) {
-          if (brandChanged) { window.location.reload(); return; }
-          await this.getAllSetting();
+        try {
+          const brandChanged = (this.allSetting.brandName.trim() || 'VPN-UI') !== PANEL_BRAND;
+          const changed = this.settingKeys.filter(key => this.allSetting[key] !== this.oldAllSetting[key]);
+          const payload = Object.fromEntries(changed.map(key => [key, this.allSetting[key]]));
+          const msg = await HttpUtil.post("/panel/setting/update?returnSettings=1", payload);
+          if (msg.success) {
+            if (brandChanged) { window.location.reload(); return; }
+            if (msg.obj) this.applySettings(msg.obj);
+            else await this.getAllSetting();
+          }
+        } finally {
+          this.loading(false);
         }
       },
       async updateUser() {
@@ -1528,6 +1543,9 @@
           this.allSetting.subJsonRules = JSON.stringify(rules);
         }
       },
+      saveBtnDisable() {
+        return this.loadingStates.spinning || this.oldAllSetting.equals(this.allSetting);
+      },
       confAlerts: {
         get: function () {
           if (!this.allSetting) return [];
@@ -1548,31 +1566,19 @@
         }
       }
     },
+    beforeDestroy() {
+      clearInterval(this.serviceLogTimer);
+      clearTimeout(this.ssl.timer);
+    },
     async mounted() {
-      // Before the first await: the loop at the foot of this hook never returns,
-      // and the section tree has to know its default before the panes can render.
-      // '1' was the strip's default-active-key; no pane here used force-render.
+      // Set the default section before the settings response renders the panes.
       this.initSections('1', []);
       this.entryHost = window.location.hostname;
       this.entryPort = window.location.port;
       this.entryProtocol = window.location.protocol;
       this.entryIsIP = this._isIp(this.entryHost);
       await this.getAllSetting();
-      await this.loadInboundTags();
-      await this.loadServiceState();
-      await this.loadServiceLog();
-      await this.loadSslStatus();
-      // An operation started before this page load is still going server-side, so
-      // pick its progress back up rather than showing an idle one. The poll refills
-      // the steps from the server's own array, which holds the whole run.
-      if (this.ssl.status && this.ssl.status.running) {
-        this.sslResetConsole(this.ssl.status.running.op);
-        this.pollSsl();
-      }
-      while (true) {
-        await PromiseUtil.sleep(1000);
-        this.saveBtnDisable = this.oldAllSetting.equals(this.allSetting);
-      }
+      this.loadInboundTags();
     }
   });
 </script>

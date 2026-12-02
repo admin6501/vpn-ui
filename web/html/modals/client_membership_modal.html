@@ -65,6 +65,15 @@
            split across two tabs and did not need to be: an operator setting up a
            customer sets the quota in the same breath as the name. -->
       <template v-if="clientMembershipModal.tab === 'identity'">
+        {{ if .perms.clientConnections }}
+        <div class="bo-cf-switch" v-if="clientMembershipModal.activityPreference !== null">
+          <div class="bo-cf-switch-text">
+            <label id="client-activity-label">{{ i18n "pages.activity.recordClientConnections" }}</label>
+            <div class="bo-cf-d">{{ i18n "pages.activity.recordClientConnectionsHelp" }}</div>
+          </div>
+          <a-switch v-model="clientMembershipModal.activityPreference" aria-labelledby="client-activity-label"></a-switch>
+        </div>
+        {{ end }}
         {{if .perms.autoRenewClient}}
         <div class="bo-cf-switch bo-cf-auto-renew" v-if="clientMembershipModal.isEdit && clientAutoRenew.row">
           {{template "modals/clientAutoRenewFields"}}
@@ -483,6 +492,8 @@
     visible: false,
     confirmLoading: false,
     isEdit: false,
+    activityPreference: null,
+    savedActivityPreference: null,
     title: '',
     okText: '',
     groups: [],
@@ -643,7 +654,13 @@
     },
 
     async show({ row = null, storedBy = {}, assignable = [], onDone = null }) {
-      const groupResponse = await HttpUtil.get('/panel/api/clients/groups');
+      const allowed = typeof PERMS !== 'undefined' && PERMS.clientConnections;
+      const preference = allowed && row
+        ? HttpUtil.get('/panel/api/activity/clientConnections/preference/' + encodeURIComponent(row.email))
+        : Promise.resolve(null);
+      const [groupResponse, activityResponse] = await Promise.all([HttpUtil.get('/panel/api/clients/groups'), preference]);
+      this.activityPreference = !allowed ? null : row ? (activityResponse?.success ? activityResponse.obj : null) : false;
+      this.savedActivityPreference = this.activityPreference;
       if (!groupResponse || !groupResponse.success) return;
       this.groups = groupResponse.obj || [];
       this.selectedGroups = [];
@@ -1313,11 +1330,15 @@
 
     // Super administrators write the account directly and attach memberships
     // afterwards. Restricted callers retain the authorized/priced inbound route.
+    clientActivityURL(path) {
+      const current = this.activityPreference;
+      return current === null || current === this.savedActivityPreference ? path : path + '?recordClientActivity=' + current;
+    },
     async saveNew(email, ids) {
       if (this.independentAccountWrites || !ids.length) return await this.saveAccount(email, ids);
       const first = this.assignable.find(x => x.inboundId === ids[0]);
       const client = this.entryFor(first ? first.protocol : '', email, ids[0]);
-      const msg = await HttpUtil.post('/panel/api/inbounds/addClient',
+      const msg = await HttpUtil.post(this.clientActivityURL('/panel/api/inbounds/addClient'),
         { id: ids[0], inboundIds: ids, groupIds: this.selectedGroups.length ? this.selectedGroups : [''], settings: JSON.stringify({ clients: [client] }) });
       if (!msg || !msg.success) return msg;
       return (await this.writeAdtag(email, ids, ids[0])) || msg;
@@ -1350,7 +1371,7 @@
         // not mention memberships.
         body.noInbounds = true;
       }
-      const msg = await HttpUtil.post('/panel/api/inbounds/saveAccount', body);
+      const msg = await HttpUtil.post(this.clientActivityURL('/panel/api/inbounds/saveAccount'), body);
       if (!msg || !msg.success) return msg;
       // The tag rides the mtproto entry itself and no account column holds it, so it
       // still needs its own write once the membership exists. 0 is "no addressed
@@ -1394,7 +1415,7 @@
         body.noInbounds = true;
       }
       const msg = await HttpUtil.post(
-        '/panel/api/inbounds/updateClient/' + encodeURIComponent(anchor.clientId || email), body);
+        this.clientActivityURL('/panel/api/inbounds/updateClient/' + encodeURIComponent(anchor.clientId || email)), body);
       if (!msg || !msg.success) return msg;
 
       const tagMsg = await this.writeAdtag(email, ids, anchor.inboundId);

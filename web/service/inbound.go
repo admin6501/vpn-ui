@@ -5805,20 +5805,23 @@ func (s *InboundService) GetClientStatsFor(user *model.User) (*ClientStatsSummar
 	}
 	db := database.GetDB()
 	var accountService AccountService
-	memberships, err := accountService.membershipViews()
-	if err != nil {
-		return nil, err
-	}
 	visible, err := accountService.visibilityFilter(user)
 	if err != nil {
 		return nil, err
 	}
+	var memberships map[int][]AccountMembershipView
+	if !user.IsSuperAdmin && !user.IsReseller {
+		memberships, err = accountService.membershipViews()
+		if err != nil {
+			return nil, err
+		}
+	}
 	var accounts []model.Account
-	if err := db.Find(&accounts).Error; err != nil {
+	if err := db.Select("id", "email", "enable", "total_gb", "expiry_time").Find(&accounts).Error; err != nil {
 		return nil, err
 	}
 	var traffic []xray.ClientTraffic
-	if err := db.Find(&traffic).Error; err != nil {
+	if err := db.Select("email", "enable", "total", "expiry_time", "up", "down").Find(&traffic).Error; err != nil {
 		return nil, err
 	}
 	usage := make(map[string]xray.ClientTraffic, len(traffic))
@@ -5840,25 +5843,9 @@ func (s *InboundService) GetClientStatsFor(user *model.User) (*ClientStatsSummar
 	for _, email := range s.GetOnlineClients() {
 		online[accountKey(email)] = true
 	}
-	// Online requires an enabled inbound visible to this operator.
-	serving := make(map[string]bool)
-	inbounds, err := s.GetInboundsFor(user)
+	serving, err := s.servingOnlineAccounts(db, user, online)
 	if err != nil {
 		return nil, err
-	}
-	for _, inbound := range inbounds {
-		if !inbound.Enable {
-			continue
-		}
-		clients, err := s.GetClients(inbound)
-		if err != nil {
-			continue
-		}
-		for _, client := range clients {
-			if client.Enable {
-				serving[accountKey(client.Email)] = true
-			}
-		}
 	}
 	now := time.Now().UnixMilli()
 	for _, account := range accounts {
@@ -5881,7 +5868,7 @@ func (s *InboundService) GetClientStatsFor(user *model.User) (*ClientStatsSummar
 			summary.Depleted++
 			continue
 		}
-		if stat.Enable && serving[key] && online[key] {
+		if stat.Enable && serving[key] {
 			summary.Online++
 		}
 		if (stat.ExpiryTime > 0 && stat.ExpiryTime-now < expireWindow) ||
@@ -5890,6 +5877,45 @@ func (s *InboundService) GetClientStatsFor(user *model.User) (*ClientStatsSummar
 		}
 	}
 	return summary, nil
+}
+
+// The counters need only the enabled clients of visible inbounds. Avoid
+// assembling full inbound responses and their preloaded traffic on every poll.
+func (s *InboundService) servingOnlineAccounts(db *gorm.DB, user *model.User, online map[string]bool) (map[string]bool, error) {
+	serving := make(map[string]bool, len(online))
+	if len(online) == 0 {
+		return serving, nil
+	}
+	query := db.Model(&model.Inbound{}).Select("settings").Where("enable = ?", true)
+	if !user.IsSuperAdmin {
+		ids, err := (&AdminService{}).AccessibleInboundIds(user.Id)
+		if err != nil || len(ids) == 0 {
+			return serving, err
+		}
+		query = query.Where("id IN ?", ids)
+	}
+	var owned map[string]bool
+	if user.IsReseller && !user.IsSuperAdmin {
+		var err error
+		owned, err = (&ResellerService{}).OwnedEmails(user.Id)
+		if err != nil {
+			return nil, err
+		}
+	}
+	var inbounds []model.Inbound
+	if err := query.Find(&inbounds).Error; err != nil {
+		return nil, err
+	}
+	for i := range inbounds {
+		clients, _ := s.GetClients(&inbounds[i])
+		for _, client := range clients {
+			key := accountKey(client.Email)
+			if client.Enable && online[key] && (owned == nil || ResellerOwnsEmail(owned, client.Email)) {
+				serving[key] = true
+			}
+		}
+	}
+	return serving, nil
 }
 
 // ClearOnlineStatus clears the previous traffic snapshot on an idle collection tick.

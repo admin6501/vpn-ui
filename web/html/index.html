@@ -3460,7 +3460,7 @@
             this.stopPolling();
             return;
           }
-          if (this.statusPollLoading) return;
+          if (document.hidden || this.statusPollLoading) return;
           this.statusPollLoading = true;
           try {
             await this.getStatus();
@@ -3494,11 +3494,15 @@
       // Initial status fetch
       await this.getStatus();
       if (this.overviewRevoked) return;
-      await this.getCoreStatuses();
-      this.coreStatusesTimer = setInterval(() => this.getCoreStatuses(), 10000);
+      this.getCoreStatuses();
+      this.coreStatusesTimer = setInterval(() => {
+        if (!document.hidden) this.getCoreStatuses();
+      }, 10000);
       this.checkDistroSupport();
       this.fetchUserStats();
-      this.userStatsTimer = setInterval(() => this.fetchUserStats(), 10000);
+      this.userStatsTimer = setInterval(() => {
+        if (!document.hidden) this.fetchUserStats();
+      }, 10000);
       this.fetchServerName();
       this.fetchPanelLocation();
       // Up front, not only in openGeofiles(), so the badges are already there when

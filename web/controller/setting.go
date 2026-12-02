@@ -2,16 +2,17 @@ package controller
 
 import (
 	"errors"
-	"github.com/gin-contrib/sessions"
-	"github.com/mhsanaei/3x-ui/v2/database"
 	"time"
 
+	"github.com/gin-contrib/sessions"
+	"github.com/gin-gonic/gin"
+	"github.com/gin-gonic/gin/binding"
+	"github.com/mhsanaei/3x-ui/v2/database"
 	"github.com/mhsanaei/3x-ui/v2/database/model"
 	"github.com/mhsanaei/3x-ui/v2/util/crypto"
+	"github.com/mhsanaei/3x-ui/v2/web/entity"
 	"github.com/mhsanaei/3x-ui/v2/web/service"
 	"github.com/mhsanaei/3x-ui/v2/web/session"
-
-	"github.com/gin-gonic/gin"
 )
 
 // updateUserForm represents the form for updating user credentials.
@@ -158,9 +159,13 @@ func (a *SettingController) getAllSetting(c *gin.Context) {
 	}
 	// 2FA belongs to individual accounts. Never expose the retired global secret,
 	// including to an administrator granted full shared panel settings.
-	allSetting.TwoFactorEnable = false
-	allSetting.TwoFactorToken = ""
-	jsonObj(c, allSetting, nil)
+	jsonObj(c, publicPanelSettings(allSetting), nil)
+}
+
+func publicPanelSettings(all *entity.AllSetting) *entity.AllSetting {
+	all.TwoFactorEnable = false
+	all.TwoFactorToken = ""
+	return all
 }
 
 // getDefaultSettings retrieves the default settings based on the host.
@@ -178,21 +183,28 @@ func (a *SettingController) getDefaultSettings(c *gin.Context) {
 
 // updateSetting updates all settings with the provided data.
 func (a *SettingController) updateSetting(c *gin.Context) {
-	allSetting, err := a.settingService.GetAllSetting()
+	binder := binding.Default(c.Request.Method, c.ContentType())
+	all, err := a.settingService.EditAllSetting(func(settings *entity.AllSetting) error {
+		legacyEnable, legacyToken := settings.TwoFactorEnable, settings.TwoFactorToken
+		var err error
+		if bodyBinder, ok := binder.(binding.BindingBody); ok {
+			// A SQLite snapshot retry must bind the same request body again.
+			err = c.ShouldBindBodyWith(settings, bodyBinder)
+		} else {
+			err = c.ShouldBindWith(settings, binder)
+		}
+		settings.TwoFactorEnable, settings.TwoFactorToken = legacyEnable, legacyToken
+		return err
+	})
 	if err != nil {
-		jsonMsg(c, I18nWeb(c, "pages.settings.toasts.getSettings"), err)
-		return
-	}
-	legacyEnable, legacyToken := allSetting.TwoFactorEnable, allSetting.TwoFactorToken
-	if err := c.ShouldBind(allSetting); err != nil {
 		jsonMsg(c, I18nWeb(c, "pages.settings.toasts.modifySettings"), err)
 		return
 	}
-	// Only /twoFactor may change the caller's authenticator. Settings updates
-	// cannot replace anyone's 2FA or rewrite the retired global credentials.
-	allSetting.TwoFactorEnable, allSetting.TwoFactorToken = legacyEnable, legacyToken
-	err = a.settingService.UpdateAllSetting(allSetting)
-	jsonMsg(c, I18nWeb(c, "pages.settings.toasts.modifySettings"), err)
+	if c.Query("returnSettings") == "1" {
+		jsonMsgObj(c, I18nWeb(c, "pages.settings.toasts.modifySettings"), publicPanelSettings(all), nil)
+		return
+	}
+	jsonMsg(c, I18nWeb(c, "pages.settings.toasts.modifySettings"), nil)
 }
 
 // setLegacyInboundForm switches the panel between the old inbound dialog and the

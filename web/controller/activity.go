@@ -65,6 +65,7 @@ func registerActivityRoutes(api *gin.RouterGroup) {
 		c.Header("Cache-Control", "no-store")
 		c.Next()
 	})
+	registerClientActivityRoutes(g)
 	g.GET("/logins", func(c *gin.Context) {
 		user := session.GetLoginUser(c)
 		filter, ok := readActivityHistoryFilter(c, user)

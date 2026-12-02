@@ -168,7 +168,10 @@
                        of twelve identical ones. -->
                   <template slot="ownerCol" slot-scope="text, row">
                     <div class="bo-lg-owner">
-                      <span v-if="row.ownerUsername" v-text="row.ownerUsername"></span>
+                      <span v-if="row.ownerUsername">
+                        <bdi v-text="row.ownerUsername"></bdi>
+                        <small v-if="row.ownerIsFallback" class="bo-lg-owner-default">({{ i18n "pages.client.defaultOwner" }})</small>
+                      </span>
                       <span v-else>{{ i18n "pages.activity.unknownClientOwner" }}</span>
                       <a-button v-if="canTransferOwnership" size="small" @click="openOwnerTransfer(row)">{{ i18n "pages.client.changeOwner" }}</a-button>
                     </div>
@@ -668,7 +671,7 @@
         return status + ' · {{ i18n "pages.clients.autoRenewRemaining" }}: ' + (remaining === '∞' ? '{{ i18n "unlimited" }}' : remaining);
       },
       openAutoRenew(row) {
-        if (this.canEditAutoRenew) clientAutoRenew.show(row, () => this.getDBInbounds());
+        if (this.canEditAutoRenew) clientAutoRenew.show(row, () => this.loadClients());
       },
       canFreezeAccount(row) {
         return !!PERMS.freezeClient && (!!PERMS.panelOwner || !!PERMS.superAdmin || row.ownerId === {{ .me }});
@@ -970,7 +973,7 @@
       async openOwnerTransfer(row) {
         const msg = await HttpUtil.get('/panel/api/clients/owners');
         if (!msg || !msg.success) return;
-        this.ownerTransfer = { visible: true, loading: false, row, ownerId: row.ownerUsername ? row.ownerId : null, choices: msg.obj || [] };
+        this.ownerTransfer = { visible: true, loading: false, row, ownerId: row.ownerUsername && !row.ownerIsFallback ? row.ownerId : null, choices: msg.obj || [] };
       },
       async saveOwnerTransfer() {
         if (!this.ownerTransfer.ownerId) return;
@@ -990,7 +993,7 @@
         const countGeneration = this._clientCountGeneration = (this._clientCountGeneration || 0) + 1;
         const q = (this.expiredOwned ? '?scope=expired-own&' : '?') + `page=${this.pagination.current}&size=${this.pagination.pageSize}`
           + `&search=${encodeURIComponent(this.search || '')}`
-          + `&sort=${encodeURIComponent(this.sortKey)}`;
+          + `&sort=${encodeURIComponent(this.sortKey)}` + (liveOnly ? '&view=updates' : '');
         const readExpiry = this.expiredOwned && !liveOnly && !this.expiryNoticeRead;
         const notices = readExpiry ? await HttpUtil.get('/panel/api/activity/notices') : null;
         const msg = await HttpUtil.get('/panel/api/clients/list' + q);

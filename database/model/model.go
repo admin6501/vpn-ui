@@ -114,6 +114,7 @@ type User struct {
 	LowQuotaNoticesDisabled    bool `json:"-" gorm:"not null;default:false"`
 	LowValidityNoticesDisabled bool `json:"-" gorm:"not null;default:false"`
 	RenewalNoticesDisabled     bool `json:"-" gorm:"not null;default:false"`
+	AllowClientActivity        bool `json:"-" gorm:"not null;default:false"`
 	AllowFreezeClient          bool `json:"-" gorm:"not null;default:false"`
 
 	// Per-account TOTP. Replaces the panel-global twoFactorEnable/twoFactorToken
@@ -697,6 +698,7 @@ type Account struct {
 	RenewalDuration      int64  `json:"renewalDuration" gorm:"not null;default:0"`
 	LastRenewedAt        int64  `json:"lastRenewedAt" gorm:"not null;default:0"`
 	LastRenewalAutomatic bool   `json:"-" gorm:"not null;default:false"`
+	ActivitySince        int64  `json:"-" gorm:"->;not null;default:0;index"`
 	AutoRenew            bool   `json:"autoRenew" gorm:"not null;default:false;index"`
 	AutoRenewActorID     int    `json:"-" gorm:"->;not null;default:0"`
 	AutoRenewLimit       int    `json:"autoRenewLimit" gorm:"->;not null;default:0"`

@@ -19,6 +19,13 @@ const (
 
 func initPanelActivity(db *gorm.DB) error {
 	statements := []string{
+		`CREATE TRIGGER IF NOT EXISTS delete_client_connection_activity AFTER DELETE ON accounts
+			BEGIN DELETE FROM client_connection_activities WHERE account_id=OLD.id; END`,
+		`CREATE TRIGGER IF NOT EXISTS delete_client_session_activity AFTER DELETE ON accounts
+			BEGIN
+				DELETE FROM client_activity_sessions WHERE account_id=OLD.id;
+				DELETE FROM client_activity_purges WHERE account_id=OLD.id;
+			END`,
 		`UPDATE panel_client_events SET comment=COALESCE((SELECT comment FROM accounts WHERE id=panel_client_events.account_id),'')
 			WHERE comment IS NULL`,
 		`CREATE INDEX IF NOT EXISTS idx_reseller_clients_email_key ON reseller_clients(LOWER(TRIM(email)))`,

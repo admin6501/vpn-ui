@@ -16,15 +16,16 @@ import (
 // ShouldBindJSON. Permissions arrive as repeated `permissions` keys, which is what
 // Qs's arrayFormat:'repeat' emits for an array.
 type adminForm struct {
-	AdminRoleID       *int     `json:"adminRoleId" form:"adminRoleId"`
-	Id                int      `json:"id" form:"id"`
-	Username          string   `json:"username" form:"username"`
-	Password          string   `json:"password" form:"password"`
-	Nickname          string   `json:"nickname" form:"nickname"`
-	Enable            bool     `json:"enable" form:"enable"`
-	IsSuperAdmin      bool     `json:"isSuperAdmin" form:"isSuperAdmin"`
-	Permissions       []string `json:"permissions" form:"permissions"`
-	AllowFreezeClient *bool    `json:"allowFreezeClient" form:"allowFreezeClient"`
+	AdminRoleID         *int     `json:"adminRoleId" form:"adminRoleId"`
+	Id                  int      `json:"id" form:"id"`
+	Username            string   `json:"username" form:"username"`
+	Password            string   `json:"password" form:"password"`
+	Nickname            string   `json:"nickname" form:"nickname"`
+	Enable              bool     `json:"enable" form:"enable"`
+	IsSuperAdmin        bool     `json:"isSuperAdmin" form:"isSuperAdmin"`
+	Permissions         []string `json:"permissions" form:"permissions"`
+	AllowFreezeClient   *bool    `json:"allowFreezeClient" form:"allowFreezeClient"`
+	AllowClientActivity *bool    `json:"allowClientActivity" form:"allowClientActivity"`
 	// InboundIds is retained for legacy callers before the V3 group migration.
 	// GroupIDs uses a blank entry to revoke all; omission preserves existing grants.
 	InboundIds []string `json:"inboundIds" form:"inboundIds"`
@@ -49,16 +50,17 @@ func (f *adminForm) inboundIds() []int {
 // spec maps the wire form onto the service's shape.
 func (f *adminForm) spec() service.AdminSpec {
 	return service.AdminSpec{
-		AdminRoleID:       f.AdminRoleID,
-		Username:          f.Username,
-		Password:          f.Password,
-		Nickname:          f.Nickname,
-		Permissions:       model.PermissionsFromSlugs(f.Permissions),
-		AllowFreezeClient: f.AllowFreezeClient,
-		Enable:            f.Enable,
-		IsSuperAdmin:      f.IsSuperAdmin,
-		InboundIds:        f.inboundIds(),
-		GroupIDs:          (&resellerForm{GroupIDs: f.GroupIDs}).groupIDs(),
+		AdminRoleID:         f.AdminRoleID,
+		Username:            f.Username,
+		Password:            f.Password,
+		Nickname:            f.Nickname,
+		Permissions:         model.PermissionsFromSlugs(f.Permissions),
+		AllowFreezeClient:   f.AllowFreezeClient,
+		AllowClientActivity: f.AllowClientActivity,
+		Enable:              f.Enable,
+		IsSuperAdmin:        f.IsSuperAdmin,
+		InboundIds:          f.inboundIds(),
+		GroupIDs:            (&resellerForm{GroupIDs: f.GroupIDs}).groupIDs(),
 	}
 }
 
@@ -132,7 +134,7 @@ func (a *AdminController) add(c *gin.Context) {
 		jsonMsg(c, I18nWeb(c, "pages.admins.add"), err)
 		return
 	}
-	if form.AllowFreezeClient != nil && !session.GetLoginUser(c).IsPanelOwner {
+	if (form.AllowFreezeClient != nil || form.AllowClientActivity != nil) && !session.GetLoginUser(c).IsPanelOwner {
 		deny(c, http.StatusForbidden, "pages.admins.ownerOnly", landingPath(c))
 		return
 	}
@@ -155,7 +157,7 @@ func (a *AdminController) update(c *gin.Context) {
 		jsonMsg(c, I18nWeb(c, "pages.admins.edit"), err)
 		return
 	}
-	if form.AllowFreezeClient != nil && !session.GetLoginUser(c).IsPanelOwner {
+	if (form.AllowFreezeClient != nil || form.AllowClientActivity != nil) && !session.GetLoginUser(c).IsPanelOwner {
 		deny(c, http.StatusForbidden, "pages.admins.ownerOnly", landingPath(c))
 		return
 	}

@@ -295,7 +295,9 @@ func noticeEvents(user *model.User, kind string) *gorm.DB {
 
 func (ActivityService) Notifications(user *model.User, kind string) (ActivityNotice, error) {
 	result := ActivityNotice{Names: []string{}}
-	if kind == "renewals" && user.RenewalNoticesDisabled {
+	if kind == "renewals" && user.RenewalNoticesDisabled ||
+		kind == "changes" && !user.IsPanelOwner ||
+		kind == "payments" && (!user.PaymentReminders || !user.Can(model.PermAccessInbounds)) {
 		return result, nil
 	}
 	db := noticeEvents(user, kind).Where("id > "+noticeReadThroughSQL, user.Id, activityReadKind(user, kind))

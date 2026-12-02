@@ -72,6 +72,12 @@ func (a *ClientsController) initRouter(g *gin.RouterGroup) {
 func (a *ClientsController) list(c *gin.Context) {
 	page, _ := strconv.Atoi(c.Query("page"))
 	size, _ := strconv.Atoi(c.Query("size"))
+	if c.Query("view") == "updates" {
+		result, err := accountService.ListAccountUpdates(session.GetLoginUser(c), page, size,
+			c.Query("search"), c.Query("sort"), c.Query("scope") == "expired-own")
+		jsonObj(c, result, err)
+		return
+	}
 	list := accountService.ListAccounts
 	if c.Query("scope") == "expired-own" {
 		list = accountService.ListExpiredOwnedAccounts

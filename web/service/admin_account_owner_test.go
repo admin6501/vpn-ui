@@ -49,14 +49,16 @@ func TestLegacyUnattributedClientCanTransferToSecondSuperAdmin(t *testing.T) {
 		t.Fatal(err)
 	}
 	rows, err := svc.ListAccounts(&owner, 1, 50, "old-unknown", "")
-	if err != nil || len(rows.Rows) != 1 || rows.Rows[0].OwnerID != owner.Id || rows.Rows[0].OwnerUsername != "" {
+	if err != nil || len(rows.Rows) != 1 || rows.Rows[0].OwnerID != owner.Id ||
+		rows.Rows[0].OwnerUsername != owner.Username || !rows.Rows[0].OwnerIsFallback {
 		t.Fatalf("legacy fallback: %+v %v", rows, err)
 	}
 	if err := svc.TransferOwnership(&owner, a.Id, second.Id); err != nil {
 		t.Fatal(err)
 	}
 	rows, err = svc.ListAccounts(&owner, 1, 50, "old-unknown", "")
-	if err != nil || len(rows.Rows) != 1 || rows.Rows[0].OwnerID != second.Id {
+	if err != nil || len(rows.Rows) != 1 || rows.Rows[0].OwnerID != second.Id ||
+		rows.Rows[0].OwnerUsername != second.Username || rows.Rows[0].OwnerIsFallback {
 		t.Fatalf("new owner: %+v %v", rows, err)
 	}
 	a, err = svc.GetAccountByEmail("old-unknown")

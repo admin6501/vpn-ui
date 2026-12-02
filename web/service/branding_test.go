@@ -1,6 +1,7 @@
 package service
 
 import (
+	"github.com/mhsanaei/3x-ui/v2/database"
 	"strings"
 	"testing"
 )
@@ -53,5 +54,29 @@ func TestBrandingInvalidNameDoesNotChangeSettings(t *testing.T) {
 		if s.GetBrandName() != "Keep this brand" {
 			t.Fatal("invalid update changed the saved brand")
 		}
+	}
+}
+
+func TestSettingsSaveRollsBackOnWriteFailure(t *testing.T) {
+	newAccountsDB(t)
+	s := &SettingService{}
+	all, err := s.GetAllSetting()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UpdateAllSetting(all); err != nil {
+		t.Fatal(err)
+	}
+	if err := database.GetDB().Exec(`CREATE TRIGGER reject_test_setting BEFORE UPDATE ON settings
+		WHEN NEW.key='pageSize' BEGIN SELECT RAISE(FAIL, 'test write failure'); END`).Error; err != nil {
+		t.Fatal(err)
+	}
+	all.BrandName = "Should roll back"
+	all.PageSize++
+	if err := s.UpdateAllSetting(all); err == nil {
+		t.Fatal("expected a database write failure")
+	}
+	if got := s.GetBrandName(); got != "VPN-UI" {
+		t.Fatalf("failed save changed the brand to %q", got)
 	}
 }

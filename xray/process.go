@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -25,6 +26,18 @@ func GetBinaryName() string {
 // GetBinaryPath returns the full path to the Xray binary executable.
 func GetBinaryPath() string {
 	return config.GetBinFolderPath() + "/" + GetBinaryName()
+}
+
+var clientActivityDir atomic.Pointer[string]
+
+func SetClientActivityDir(dir string) {
+	clientActivityDir.Store(&dir)
+}
+
+func ClearClientActivityDir(dir string) {
+	if current := clientActivityDir.Load(); current != nil && *current == dir {
+		clientActivityDir.CompareAndSwap(current, nil)
+	}
 }
 
 // GetConfigPath returns the path to the Xray configuration file in the binary folder.
@@ -338,6 +351,11 @@ func (p *process) Start() (err error) {
 		speedLimitPath = abs
 	}
 	cmd.Env = append(os.Environ(), "XRAY_SPEEDLIMIT_FILE="+speedLimitPath)
+	activityDir := ""
+	if current := clientActivityDir.Load(); current != nil {
+		activityDir = *current
+	}
+	cmd.Env = append(cmd.Env, "XRAY_CLIENT_ACTIVITY_DIR="+activityDir)
 
 	cmd.Stdout = p.logWriter
 	cmd.Stderr = p.logWriter

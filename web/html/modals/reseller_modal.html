@@ -88,6 +88,11 @@
         <a-checkbox v-model="resellerModal.reseller.allowFreezeClient">{{ i18n "pages.admins.freezeClient" }}</a-checkbox>
       </div>
     </a-form-item>
+    <a-form-item v-if="resellerModal.panelOwner">
+      <div class="bo-freeze-permission" data-testid="allow-client-activity">
+        <a-checkbox v-model="resellerModal.reseller.allowClientActivity">{{ i18n "pages.activity.clientConnections" }}</a-checkbox>
+      </div>
+    </a-form-item>
 
     <a-form-item>
       <template slot="label">
@@ -187,7 +192,7 @@
     reseller: {
       id: 0, username: '', password: '', nickname: '', enable: true, representativeRoleId: undefined,
       unlimited: false, allowanceGb: 0, daysPerGb: 0, minCreateGb: 0, minAddGb: 0,
-      allowOverview: false, allowOverviewManage: false, allowFreezeClient: false, twoFactorRequired: false,
+      allowOverview: false, allowOverviewManage: false, allowClientActivity: false, allowFreezeClient: false, twoFactorRequired: false,
       groupIds: [],
     },
 
@@ -268,13 +273,14 @@
           allowOverview: !!reseller.allowOverview,
           allowOverviewManage: !!reseller.allowOverviewManage,
           allowFreezeClient: !!reseller.allowFreezeClient,
+          allowClientActivity: !!reseller.allowClientActivity,
           groupIds: (reseller.groupIds || []).slice(),
         };
       } else {
         this.reseller = {
           id: 0, username: '', password: '', nickname: '', enable: true, representativeRoleId: undefined,
           unlimited: false, allowanceGb: 0, daysPerGb: 0, minCreateGb: 0, minAddGb: 0,
-          allowOverview: false, allowOverviewManage: false, allowFreezeClient: false, twoFactorRequired: false,
+          allowOverview: false, allowOverviewManage: false, allowClientActivity: false, allowFreezeClient: false, twoFactorRequired: false,
           groupIds: [],
         };
       }
@@ -309,6 +315,7 @@
         allowOverview: reseller.allowOverview,
         allowOverviewManage: reseller.allowOverviewManage,
         ...(this.panelOwner ? { allowFreezeClient: !!reseller.allowFreezeClient } : {}),
+        ...(this.panelOwner ? { allowClientActivity: !!reseller.allowClientActivity } : {}),
         // A blank entry is how "none" is sent: an omitted key binds as nil server-side and
         // cannot be told apart from "leave the existing grants alone".
         groupIds: (reseller.groupIds || []).length ? reseller.groupIds : [''],

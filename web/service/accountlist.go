@@ -88,6 +88,7 @@ type AccountRow struct {
 	GroupIDs          []int        `json:"groupIds"`
 	OwnerID           int          `json:"ownerId"`
 	OwnerUsername     string       `json:"ownerUsername"`
+	OwnerIsFallback   bool         `json:"ownerIsFallback,omitempty"`
 	Id                int          `json:"id"`
 	Email             string       `json:"email"`
 	Enable            bool         `json:"enable"`
@@ -190,18 +191,22 @@ const (
 //   - an ordinary admin sees accounts with at least one membership on an inbound
 //     they hold, which is exactly what the Inbounds page already shows them.
 func (s *AccountService) ListAccounts(user *model.User, page, size int, search, sortKey string) (*AccountListResult, error) {
-	return s.listAccounts(user, page, size, search, sortKey, false, "")
+	return s.listAccounts(user, page, size, search, sortKey, false, "", false)
 }
 
 func (s *AccountService) ListExpiredOwnedAccounts(user *model.User, page, size int, search, sortKey string) (*AccountListResult, error) {
-	return s.listAccounts(user, page, size, search, sortKey, true, "")
+	return s.listAccounts(user, page, size, search, sortKey, true, "", false)
+}
+
+func (s *AccountService) ListAccountUpdates(user *model.User, page, size int, search, sortKey string, expiredOwned bool) (*AccountListResult, error) {
+	return s.listAccounts(user, page, size, search, sortKey, expiredOwned, "", true)
 }
 
 func (s *AccountService) AccountForEdit(user *model.User, email string) (*AccountRow, error) {
 	if accountKey(email) == "" {
 		return nil, gorm.ErrRecordNotFound
 	}
-	result, err := s.listAccounts(user, 1, 1, "", "", false, accountKey(email))
+	result, err := s.listAccounts(user, 1, 1, "", "", false, accountKey(email), false)
 	if err != nil {
 		return nil, err
 	}
@@ -211,7 +216,7 @@ func (s *AccountService) AccountForEdit(user *model.User, email string) (*Accoun
 	return &result.Rows[0], nil
 }
 
-func (s *AccountService) listAccounts(user *model.User, page, size int, search, sortKey string, expiredOwned bool, email string) (*AccountListResult, error) {
+func (s *AccountService) listAccounts(user *model.User, page, size int, search, sortKey string, expiredOwned bool, email string, liveOnly bool) (*AccountListResult, error) {
 	if user == nil {
 		// No identity, no rows. Never an unscoped list.
 		return &AccountListResult{Rows: []AccountRow{}, Sort: AccountSortNewest}, nil
@@ -324,10 +329,11 @@ func (s *AccountService) listAccounts(user *model.User, page, size int, search, 
 		if row.OwnerID == 0 && !account.OwnerConfirmed {
 			row.OwnerID = account.InferredOwnerID
 		}
-		row.OwnerUsername = names[row.OwnerID]
 		if row.OwnerID == 0 {
 			row.OwnerID = rootID
+			row.OwnerIsFallback = rootID > 0
 		}
+		row.OwnerUsername = names[row.OwnerID]
 		if len(mine) == 0 {
 			// Nothing serves it, so no settings blob carries its credentials and this
 			// row is the only place the edit form can read them from.
@@ -402,8 +408,24 @@ func (s *AccountService) listAccounts(user *model.User, page, size int, search, 
 			rows[i].LiveRate = &rate
 		}
 	}
-	if err := attachImportedSubscriptionTokens(db, rows[start:end]); err != nil {
-		return nil, err
+	if liveOnly {
+		for i := start; i < end; i++ {
+			row := rows[i]
+			rows[i] = AccountRow{
+				Id: row.Id, Email: row.Email, Enable: row.Enable, Up: row.Up, Down: row.Down,
+				TotalGB: row.TotalGB, ExpiryTime: row.ExpiryTime, RenewalDuration: row.RenewalDuration,
+				LastRenewedAt: row.LastRenewedAt, AutoRenew: row.AutoRenew, AutoRenewCount: row.AutoRenewCount,
+				AutoRenewLimit: row.AutoRenewLimit, AutoRenewQuota: row.AutoRenewQuota,
+				AutoRenewDuration: row.AutoRenewDuration, LiveRate: row.LiveRate,
+			}
+		}
+	} else {
+		if err := attachAccountMembershipIdentities(db, rows[start:end]); err != nil {
+			return nil, err
+		}
+		if err := attachImportedSubscriptionTokens(db, rows[start:end]); err != nil {
+			return nil, err
+		}
 	}
 	return &AccountListResult{
 		Rows: rows[start:end], Total: total, Page: page, Size: size,
@@ -558,43 +580,9 @@ func (s *AccountService) membershipViews() (map[int][]AccountMembershipView, err
 		byId[inbounds[i].Id] = &inbounds[i]
 	}
 
-	// The settings blob of each inbound, so the protocol-correct identity can be
-	// read off the stored entry rather than guessed.
-	var full []model.Inbound
-	if err := db.Model(&model.Inbound{}).Select("id", "protocol", "settings").Find(&full).Error; err != nil {
-		return nil, err
-	}
-	identityByInbound := make(map[int]map[string]string, len(full))
-	for i := range full {
-		clients, ok := parseSettingsClients(full[i].Settings)
-		if !ok {
-			continue
-		}
-		m := map[string]string{}
-		for _, entry := range clients {
-			email, _ := entry["email"].(string)
-			if accountKey(email) == "" {
-				continue
-			}
-			key := clientIdentityKey(full[i].Protocol)
-			if v, isStr := entry[key].(string); isStr {
-				m[accountKey(email)] = v
-			}
-		}
-		identityByInbound[full[i].Id] = m
-	}
-
 	var rows []model.AccountInbound
-	if err := db.Order("inbound_id ASC").Find(&rows).Error; err != nil {
+	if err := db.Select("account_id", "inbound_id", "slot").Order("inbound_id ASC").Find(&rows).Error; err != nil {
 		return nil, err
-	}
-	emailById := map[int]string{}
-	var accts []model.Account
-	if err := db.Select("id", "email").Find(&accts).Error; err != nil {
-		return nil, err
-	}
-	for i := range accts {
-		emailById[accts[i].Id] = accts[i].Email
 	}
 	out := make(map[int][]AccountMembershipView, len(rows))
 	for i := range rows {
@@ -611,12 +599,55 @@ func (s *AccountService) membershipViews() (map[int][]AccountMembershipView, err
 			Remark: inbound.Remark, Port: inbound.Port, Enable: inbound.Enable, NodeID: inbound.NodeID, NodeName: inbound.NodeName,
 			Slot: m.Slot,
 		}
-		if ids := identityByInbound[inbound.Id]; ids != nil {
-			view.ClientId = ids[accountKey(emailById[m.AccountId])]
-		}
 		out[m.AccountId] = append(out[m.AccountId], view)
 	}
 	return out, nil
+}
+
+// A protocol identity is only needed for accounts that will be returned to
+// the caller. Sorting and visibility use the lightweight membership records.
+func attachAccountMembershipIdentities(db *gorm.DB, rows []AccountRow) error {
+	byInbound := make(map[int]map[string][]*AccountMembershipView)
+	for i := range rows {
+		row := &rows[i]
+		key := accountKey(row.Email)
+		for j := range row.Memberships {
+			member := &row.Memberships[j]
+			if byInbound[member.InboundId] == nil {
+				byInbound[member.InboundId] = make(map[string][]*AccountMembershipView)
+			}
+			selected := byInbound[member.InboundId]
+			selected[key] = append(selected[key], member)
+		}
+	}
+	if len(byInbound) == 0 {
+		return nil
+	}
+	ids := make([]int, 0, len(byInbound))
+	for id := range byInbound {
+		ids = append(ids, id)
+	}
+	var inbounds []model.Inbound
+	if err := db.Select("id", "protocol", "settings").Where("id IN ?", ids).Find(&inbounds).Error; err != nil {
+		return err
+	}
+	for _, inbound := range inbounds {
+		selected := byInbound[inbound.Id]
+		entries, ok := parseSettingsClients(inbound.Settings)
+		if !ok {
+			continue
+		}
+		identityField := clientIdentityKey(inbound.Protocol)
+		for _, entry := range entries {
+			email, _ := entry["email"].(string)
+			if identity, ok := entry[identityField].(string); ok {
+				for _, membership := range selected[accountKey(email)] {
+					membership.ClientId = identity
+				}
+			}
+		}
+	}
+	return nil
 }
 
 // visibilityFilter returns the predicate deciding whether one account is the

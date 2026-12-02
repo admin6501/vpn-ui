@@ -3,7 +3,6 @@ package service
 import (
 	_ "embed"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net"
 	"net/url"
@@ -17,7 +16,6 @@ import (
 	"github.com/mhsanaei/3x-ui/v2/logger"
 	"github.com/mhsanaei/3x-ui/v2/util/common"
 	"github.com/mhsanaei/3x-ui/v2/util/random"
-	"github.com/mhsanaei/3x-ui/v2/util/reflect_util"
 	"github.com/mhsanaei/3x-ui/v2/web/entity"
 	"github.com/mhsanaei/3x-ui/v2/xray"
 	"gorm.io/gorm"
@@ -29,6 +27,7 @@ var xrayTemplateConfig string
 const defaultOutboundTestURL = "https://www.google.com/generate_204"
 
 var defaultValueMap = map[string]string{
+	clientActivityOnlineGeoKey:    "false",
 	"xrayTemplateConfig":          xrayTemplateConfig,
 	"webListen":                   "",
 	"webDomain":                   "",
@@ -174,79 +173,66 @@ func (s *SettingService) GetDefaultJSONConfig() (any, error) {
 	return jsonData, nil
 }
 
+var allSettingFields = reflect.TypeFor[entity.AllSetting]()
+
+var allSettingKeys = func() []string {
+	keys := make([]string, allSettingFields.NumField())
+	for i := range keys {
+		keys[i] = allSettingFields.Field(i).Tag.Get("json")
+	}
+	return keys
+}()
+
+func readSettings(db *gorm.DB, keys []string) (map[string]model.Setting, error) {
+	var rows []model.Setting
+	if err := db.Where("key IN ?", keys).Order("id ASC").Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	settings := make(map[string]model.Setting, len(rows))
+	for _, row := range rows {
+		// Older databases can contain duplicate keys. Match the single-key reader.
+		if _, exists := settings[row.Key]; !exists {
+			settings[row.Key] = row
+		}
+	}
+	return settings, nil
+}
+
 func (s *SettingService) GetAllSetting() (*entity.AllSetting, error) {
-	db := database.GetDB()
-	settings := make([]*model.Setting, 0)
-	err := db.Model(model.Setting{}).Not("key = ?", "xrayTemplateConfig").Find(&settings).Error
+	rows, err := readSettings(database.GetDB(), allSettingKeys)
 	if err != nil {
 		return nil, err
 	}
-	allSetting := &entity.AllSetting{}
-	t := reflect.TypeFor[entity.AllSetting]()
-	v := reflect.ValueOf(allSetting).Elem()
-	fields := reflect_util.GetFields(t)
+	return decodeAllSetting(rows)
+}
 
-	setSetting := func(key, value string) (err error) {
-		defer func() {
-			panicErr := recover()
-			if panicErr != nil {
-				err = errors.New(fmt.Sprint(panicErr))
-			}
-		}()
-
-		var found bool
-		var field reflect.StructField
-		for _, f := range fields {
-			if f.Tag.Get("json") == key {
-				field = f
-				found = true
-				break
-			}
-		}
-
-		if !found {
-			// Some settings are automatically generated, no need to return to the front end to modify the user
-			return nil
-		}
-
-		fieldV := v.FieldByName(field.Name)
-		switch t := fieldV.Interface().(type) {
-		case int:
-			n, err := strconv.ParseInt(value, 10, 64)
-			if err != nil {
-				return err
-			}
-			fieldV.SetInt(n)
-		case string:
-			fieldV.SetString(value)
-		case bool:
-			fieldV.SetBool(value == "true")
-		default:
-			return common.NewErrorf("unknown field %v type %v", key, t)
-		}
-		return
-	}
-
-	keyMap := map[string]bool{}
-	for _, setting := range settings {
-		err := setSetting(setting.Key, setting.Value)
-		if err != nil {
-			return nil, err
-		}
-		keyMap[setting.Key] = true
-	}
-
-	for key, value := range defaultValueMap {
-		if keyMap[key] {
+func decodeAllSetting(rows map[string]model.Setting) (*entity.AllSetting, error) {
+	all := &entity.AllSetting{}
+	fields := reflect.ValueOf(all).Elem()
+	for i, key := range allSettingKeys {
+		value, hasDefault := defaultValueMap[key]
+		if row, exists := rows[key]; exists {
+			value = row.Value
+		} else if !hasDefault {
 			continue
 		}
-		err := setSetting(key, value)
-		if err != nil {
-			return nil, err
+		field := fields.Field(i)
+		switch field.Kind() {
+		case reflect.Int:
+			n, err := strconv.Atoi(value)
+			if err != nil {
+				return nil, err
+			}
+			field.SetInt(int64(n))
+		case reflect.String:
+			field.SetString(value)
+		case reflect.Bool:
+			field.SetBool(value == "true")
+		default:
+			return nil, common.NewErrorf("unknown field %v type %v", key, field.Kind())
 		}
 	}
-
-	return allSetting, nil
+	return all, nil
 }
 
 func (s *SettingService) ResetSettings() error {
@@ -1004,24 +990,56 @@ func (s *SettingService) SetRadiusSecret(secret string) error {
 }
 
 func (s *SettingService) UpdateAllSetting(allSetting *entity.AllSetting) error {
-	if err := allSetting.CheckValid(); err != nil {
+	return database.SnapshotTransaction(database.GetDB(), func(tx *gorm.DB) error {
+		rows, err := readSettings(tx, allSettingKeys)
+		if err != nil {
+			return err
+		}
+		return writeAllSetting(tx, rows, allSetting)
+	})
+}
+
+// EditAllSetting applies a partial edit against the same snapshot used for the save.
+func (s *SettingService) EditAllSetting(edit func(*entity.AllSetting) error) (*entity.AllSetting, error) {
+	var all *entity.AllSetting
+	err := database.SnapshotTransaction(database.GetDB(), func(tx *gorm.DB) error {
+		rows, err := readSettings(tx, allSettingKeys)
+		if err != nil {
+			return err
+		}
+		all, err = decodeAllSetting(rows)
+		if err != nil {
+			return err
+		}
+		if err := edit(all); err != nil {
+			return err
+		}
+		return writeAllSetting(tx, rows, all)
+	})
+	return all, err
+}
+
+func writeAllSetting(tx *gorm.DB, rows map[string]model.Setting, all *entity.AllSetting) error {
+	if err := all.CheckValid(); err != nil {
 		return err
 	}
-
-	v := reflect.ValueOf(allSetting).Elem()
-	t := reflect.TypeFor[entity.AllSetting]()
-	fields := reflect_util.GetFields(t)
-	errs := make([]error, 0)
-	for _, field := range fields {
-		key := field.Tag.Get("json")
-		fieldV := v.FieldByName(field.Name)
-		value := fmt.Sprint(fieldV.Interface())
-		err := s.saveSetting(key, value)
-		if err != nil {
-			errs = append(errs, err)
+	fields := reflect.ValueOf(all).Elem()
+	var missing []model.Setting
+	for i, key := range allSettingKeys {
+		value := fmt.Sprint(fields.Field(i).Interface())
+		row, exists := rows[key]
+		if !exists {
+			missing = append(missing, model.Setting{Key: key, Value: value})
+		} else if row.Value != value {
+			if err := tx.Model(&model.Setting{}).Where("id = ?", row.Id).Update("value", value).Error; err != nil {
+				return err
+			}
 		}
 	}
-	return common.Combine(errs...)
+	if len(missing) > 0 {
+		return tx.Create(&missing).Error
+	}
+	return nil
 }
 
 func (s *SettingService) GetDefaultXrayConfig() (any, error) {
@@ -1055,89 +1073,68 @@ func extractHostname(host string) string {
 	return "[" + h + "]"
 }
 
-// panelSettingsOnlyDefaults are the GetDefaultSettings keys a caller without
-// PermPanelSettings does not get. They are inbound-authoring inputs (the panel's
-// TLS cert/key PATHS, pre-filled when an inbound enables TLS) and an admin who
-// cannot reach Panel Settings cannot create inbounds either, so withholding them
-// costs nothing and keeps filesystem paths out of a reseller's page source.
-var panelSettingsOnlyDefaults = []string{"defaultCert", "defaultKey", "sslCertificates"}
+var clientDefaultInts = []string{"expireDiff", "trafficDiff", "pageSize"}
+var clientDefaultBools = []string{"tgBotEnable", "subEnable", "subJsonEnable", "subClashEnable", "geofileAutoUpdate"}
+var clientDefaultStrings = []string{"subTitle", "subURI", "subJsonURI", "subClashURI", "remarkModel", "datepicker"}
+var subscriptionAddressKeys = []string{"subPort", "subPath", "subJsonPath", "subClashPath", "subDomain", "subKeyFile", "subCertFile"}
 
-// GetDefaultSettings returns the read-only defaults every client-rendering page
-// needs: the expiry/traffic warning thresholds, the subscription URIs, the date
-// picker locale, the page size, and the core-provisioning state.
-//
-// full=false trims panelSettingsOnlyDefaults for callers who hold no
-// PermPanelSettings. It is NOT a permission check by itself: the route is what
-// decides who may call this at all.
+// GetDefaultSettings returns the shared UI settings, with inbound-authoring
+// certificate paths available only to callers granted full panel settings.
 func (s *SettingService) GetDefaultSettings(host string, full bool) (map[string]any, error) {
-	type settingFunc func() (any, error)
-	settings := map[string]settingFunc{
-		"expireDiff":  func() (any, error) { return s.GetExpireDiff() },
-		"trafficDiff": func() (any, error) { return s.GetTrafficDiff() },
-		"pageSize":    func() (any, error) { return s.GetPageSize() },
-		"defaultCert": func() (any, error) { return s.GetCertFile() },
-		"defaultKey":  func() (any, error) { return s.GetKeyFile() },
-		// Every certificate the SSL manager holds, so an inbound turning TLS on can
-		// PICK one instead of being told to paste two filesystem paths. Rides the
-		// same gate as defaultCert/defaultKey above, which is exactly right: it is
-		// the same class of thing, a list of cert/key paths for inbound authoring.
-		"sslCertificates": func() (any, error) { return sslCertificateChoices(), nil },
-		"tgBotEnable":     func() (any, error) { return s.GetTgbotEnabled() },
-		"subEnable":       func() (any, error) { return s.GetSubEnable() },
-		"subJsonEnable":   func() (any, error) { return s.GetSubJsonEnable() },
-		"subClashEnable":  func() (any, error) { return s.GetSubClashEnable() },
-		"subTitle":        func() (any, error) { return s.GetSubTitle() },
-		"subURI":          func() (any, error) { return s.GetSubURI() },
-		"subJsonURI":      func() (any, error) { return s.GetSubJsonURI() },
-		"subClashURI":     func() (any, error) { return s.GetSubClashURI() },
-		"remarkModel":     func() (any, error) { return s.GetRemarkModel() },
-		"datepicker":      func() (any, error) { return s.GetDatepicker() },
-		"ipLimitEnable":   func() (any, error) { return s.GetIpLimitEnable() },
-		// Read here rather than through AllSetting: the switch lives in the overview's
-		// Geofiles dialog, and AllSetting is written wholesale by the Settings form.
-		"geofileAutoUpdate": func() (any, error) { return s.GetGeofileAutoUpdate() },
-		// The overview's access-log viewer reads Xray's access FILE, so this is what
-		// decides whether it has anything to show. It used to ride on ipLimitEnable,
-		// which meant the same thing until IP-limit enforcement moved into the core and
-		// that getter became an unconditional true.
-		"xrayAccessLogEnable": func() (any, error) { return xray.AccessLogEnabled(), nil },
-		"provisioned":         func() (any, error) { var cs CoreService; return cs.IsProvisioned(), nil },
-		"missingProtocols":    func() (any, error) { var cs CoreService; return cs.MissingProtocols(), nil },
+	keys := make([]string, 0, len(clientDefaultInts)+len(clientDefaultBools)+len(clientDefaultStrings)+len(subscriptionAddressKeys)+2)
+	keys = append(keys, clientDefaultInts...)
+	keys = append(keys, clientDefaultBools...)
+	keys = append(keys, clientDefaultStrings...)
+	keys = append(keys, subscriptionAddressKeys...)
+	if full {
+		keys = append(keys, "webCertFile", "webKeyFile")
 	}
-
-	result := make(map[string]any)
-
-	for key, fn := range settings {
-		value, err := fn()
+	rows, err := readSettings(database.GetDB(), keys)
+	if err != nil {
+		return nil, err
+	}
+	value := func(key string) string {
+		if row, exists := rows[key]; exists {
+			return row.Value
+		}
+		return defaultValueMap[key]
+	}
+	result := make(map[string]any, len(keys))
+	for _, key := range clientDefaultInts {
+		n, err := strconv.Atoi(value(key))
 		if err != nil {
 			return nil, err
 		}
-		result[key] = value
+		result[key] = n
 	}
+	for _, key := range clientDefaultBools {
+		flag, err := strconv.ParseBool(value(key))
+		if err != nil {
+			return nil, err
+		}
+		result[key] = flag
+	}
+	for _, key := range clientDefaultStrings {
+		result[key] = value(key)
+	}
+	if full {
+		result["defaultCert"] = value("webCertFile")
+		result["defaultKey"] = value("webKeyFile")
+		result["sslCertificates"] = sslCertificateChoices()
+	}
+	result["ipLimitEnable"], _ = s.GetIpLimitEnable()
+	result["xrayAccessLogEnable"] = xray.AccessLogEnabled()
+	var core CoreService
+	provisioned := core.IsProvisioned()
+	result["provisioned"] = provisioned
+	result["missingProtocols"] = core.missingProtocols(provisioned)
 
-	subEnable := result["subEnable"].(bool)
-	subJsonEnable := false
-	if v, ok := result["subJsonEnable"]; ok {
-		if b, ok2 := v.(bool); ok2 {
-			subJsonEnable = b
-		}
-	}
-	subClashEnable := false
-	if v, ok := result["subClashEnable"]; ok {
-		if b, ok2 := v.(bool); ok2 {
-			subClashEnable = b
-		}
-	}
+	subEnable, subJsonEnable, subClashEnable := result["subEnable"].(bool), result["subJsonEnable"].(bool), result["subClashEnable"].(bool)
 	if (subEnable && result["subURI"].(string) == "") || (subJsonEnable && result["subJsonURI"].(string) == "") || (subClashEnable && result["subClashURI"].(string) == "") {
 		subURI := ""
-		subTitle, _ := s.GetSubTitle()
-		subPort, _ := s.GetSubPort()
-		subPath, _ := s.GetSubPath()
-		subJsonPath, _ := s.GetSubJsonPath()
-		subClashPath, _ := s.GetSubClashPath()
-		subDomain, _ := s.GetSubDomain()
-		subKeyFile, _ := s.GetSubKeyFile()
-		subCertFile, _ := s.GetSubCertFile()
+		subPort, _ := strconv.Atoi(value("subPort"))
+		subDomain := value("subDomain")
+		subKeyFile, subCertFile := value("subKeyFile"), value("subCertFile")
 		subTLS := false
 		if subKeyFile != "" && subCertFile != "" {
 			subTLS = true
@@ -1156,23 +1153,13 @@ func (s *SettingService) GetDefaultSettings(host string, full bool) (map[string]
 			subURI += fmt.Sprintf("%s:%d", subDomain, subPort)
 		}
 		if subEnable && result["subURI"].(string) == "" {
-			result["subURI"] = subURI + subPath
-		}
-		if result["subTitle"].(string) == "" {
-			result["subTitle"] = subTitle
+			result["subURI"] = subURI + value("subPath")
 		}
 		if subJsonEnable && result["subJsonURI"].(string) == "" {
-			result["subJsonURI"] = subURI + subJsonPath
+			result["subJsonURI"] = subURI + value("subJsonPath")
 		}
 		if subClashEnable && result["subClashURI"].(string) == "" {
-			result["subClashURI"] = subURI + subClashPath
-		}
-	}
-
-	// Trimmed last, so the sub-URI synthesis above still runs off the full map.
-	if !full {
-		for _, k := range panelSettingsOnlyDefaults {
-			delete(result, k)
+			result["subClashURI"] = subURI + value("subClashPath")
 		}
 	}
 

@@ -223,6 +223,57 @@ func (s *Server) initRouter() (*gin.Engine, error) {
 	engine.Use(gzip.Gzip(gzip.DefaultCompression))
 	assetsBasePath := basePath + "assets/"
 
+	config.SetAssetVersion(assetFingerprint())
+	engine.Use(func(c *gin.Context) {
+		if !strings.HasPrefix(c.Request.URL.Path, assetsBasePath) {
+			return
+		}
+		switch {
+		case config.IsDebug():
+			c.Header("Cache-Control", "no-store")
+		case c.Request.URL.RawQuery == config.GetAssetVersion():
+			c.Header("Cache-Control", "public, max-age=31536000, immutable")
+		default:
+			c.Header("Cache-Control", "no-cache")
+		}
+	})
+
+	// init i18n
+	err = locale.InitLocalizer(i18nFS, &s.settingService)
+	if err != nil {
+		return nil, err
+	}
+
+	// Apply locale middleware for i18n
+	i18nWebFunc := func(key string, params ...string) string {
+		return locale.I18n(locale.Web, key, params...)
+	}
+	// Register template functions before loading templates
+	funcMap := template.FuncMap{
+		"i18n": i18nWebFunc,
+	}
+	engine.SetFuncMap(funcMap)
+
+	// set static files and template
+	if config.IsDebug() {
+		// for development
+		files, err := s.getHtmlFiles()
+		if err != nil {
+			return nil, err
+		}
+		// Use the registered func map with the loaded templates
+		engine.LoadHTMLFiles(files...)
+		engine.StaticFS(basePath+"assets", http.FS(os.DirFS("web/assets")))
+	} else {
+		// for production
+		template, err := s.getHtmlTemplate(funcMap)
+		if err != nil {
+			return nil, err
+		}
+		engine.SetHTMLTemplate(template)
+		engine.StaticFS(basePath+"assets", http.FS(&wrapAssetsFS{FS: assetsFS}))
+	}
+
 	store := cookie.NewStore(secret)
 	// Configure default session cookie options, including expiration (MaxAge)
 	sessionOptions := sessions.Options{
@@ -244,66 +295,7 @@ func (s *Server) initRouter() (*gin.Engine, error) {
 	engine.Use(func(c *gin.Context) {
 		c.Set("base_path", basePath)
 	})
-	// A year is only safe because the URL carries a token derived from the asset
-	// bytes (see assetFingerprint): a changed file means a changed URL, so nothing
-	// cached under the old one is ever wanted again.
-	//
-	// Debug mode is the exception. There the assets are read from the working tree
-	// on every request so an edit shows up without a restart, but the token is
-	// fixed at start and cannot follow those edits, so a long max-age would freeze
-	// the browser on whatever it loaded first. That is the shape of bug this whole
-	// mechanism exists to prevent, so debug does not cache at all.
-	assetCacheControl := "max-age=31536000"
-	if config.IsDebug() {
-		assetCacheControl = "no-store"
-	}
-	engine.Use(func(c *gin.Context) {
-		uri := c.Request.RequestURI
-		if strings.HasPrefix(uri, assetsBasePath) {
-			c.Header("Cache-Control", assetCacheControl)
-		}
-	})
-
-	// init i18n
-	err = locale.InitLocalizer(i18nFS, &s.settingService)
-	if err != nil {
-		return nil, err
-	}
-
-	// Apply locale middleware for i18n
-	i18nWebFunc := func(key string, params ...string) string {
-		return locale.I18n(locale.Web, key, params...)
-	}
-	// Register template functions before loading templates
-	funcMap := template.FuncMap{
-		"i18n": i18nWebFunc,
-	}
-	engine.SetFuncMap(funcMap)
 	engine.Use(locale.LocalizerMiddleware())
-
-	// Publish the token the templates stamp on every asset URL. Done before the
-	// templates are registered so the first page served already carries it.
-	config.SetAssetVersion(assetFingerprint())
-
-	// set static files and template
-	if config.IsDebug() {
-		// for development
-		files, err := s.getHtmlFiles()
-		if err != nil {
-			return nil, err
-		}
-		// Use the registered func map with the loaded templates
-		engine.LoadHTMLFiles(files...)
-		engine.StaticFS(basePath+"assets", http.FS(os.DirFS("web/assets")))
-	} else {
-		// for production
-		template, err := s.getHtmlTemplate(funcMap)
-		if err != nil {
-			return nil, err
-		}
-		engine.SetHTMLTemplate(template)
-		engine.StaticFS(basePath+"assets", http.FS(&wrapAssetsFS{FS: assetsFS}))
-	}
 
 	engine.HTMLRender, err = locale.NewHTMLRender(engine.HTMLRender)
 	if err != nil {
@@ -664,6 +656,9 @@ func (s *Server) Start() (err error) {
 		s.httpServer.Serve(listener)
 	}()
 
+	if err := service.StartClientActivity(s.ctx); err != nil {
+		logger.Warning("client activity unavailable:", err)
+	}
 	s.startTask()
 
 	isTgbotenabled, err := s.settingService.GetTgbotEnabled()
