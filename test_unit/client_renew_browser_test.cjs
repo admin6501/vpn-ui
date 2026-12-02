@@ -37,7 +37,7 @@ function method(name) {
           ${method('rowAction(key, row)')}
           ${method('openRenew(row)')}
           ${method('async renewAccount()')}
-          isServed(){return false},isAccountFrozen(){return false},sizeFormat(){return '10 GB'},
+          isServed(){return false},canFreezeAccount(){return false},isAccountFrozen(){return false},sizeFormat(){return '10 GB'},
           async getDBInbounds(){fixture.reloads++},async refreshResellerBalance(){fixture.balances++}
         }
       });
