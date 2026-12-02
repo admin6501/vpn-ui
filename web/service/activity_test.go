@@ -11,6 +11,71 @@ import (
 	"gorm.io/gorm"
 )
 
+func TestActivityHistoryPurgeRespectsDateActorAndLoginProtection(t *testing.T) {
+	newAccountsDB(t)
+	db := database.GetDB()
+	activity := ActivityService{}
+	owner := &model.User{Id: 1, IsPanelOwner: true}
+	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	cutoff := now.AddDate(0, 0, -4).Truncate(24 * time.Hour)
+	old := cutoff.Add(time.Hour).UnixMilli()
+	later := now.Add(-48 * time.Hour).UnixMilli()
+	auth := []model.PanelLoginEvent{
+		{UserID: 2, Username: "admin", At: old},
+		{UserID: 3, Username: "representative", At: old},
+		{UserID: 2, Username: "admin", At: later},
+		{UserID: 2, Username: "admin", At: now.Add(-time.Hour).UnixMilli()},
+	}
+	if err := db.Create(&auth).Error; err != nil {
+		t.Fatal(err)
+	}
+	var protected []model.PanelLoginEvent
+	for range 60 {
+		protected = append(protected, model.PanelLoginEvent{UserID: 2, Username: "admin", At: old})
+	}
+	if err := db.Create(&protected).Error; err != nil {
+		t.Fatal(err)
+	}
+	filter := ActivityHistoryFilter{UserID: 2, Through: cutoff}
+	if err := activity.PurgeLoginEvents(filter, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := activity.PurgeLoginEvents(ActivityHistoryFilter{UserID: 2}, now); err != nil {
+		t.Fatal(err)
+	}
+	var firstRows []model.PanelLoginEvent
+	if err := db.Where("id <= ?", auth[3].Id).Order("id").Find(&firstRows).Error; err != nil || len(firstRows) != 2 ||
+		firstRows[0].Id != auth[1].Id || firstRows[1].Id != auth[3].Id {
+		t.Fatalf("login purge changed another user's rows or today's entry: %+v, %v", firstRows, err)
+	}
+	var loginCount int64
+	if err := db.Model(&model.PanelLoginEvent{}).Count(&loginCount).Error; err != nil || loginCount != 62 {
+		t.Fatalf("the newest 60 login entries must be protected: %d, %v", loginCount, err)
+	}
+	rows := []model.PanelClientEvent{
+		{Kind: "autoRenewed", ActorID: 2, Actor: "admin", At: old},
+		{Kind: "autoRenewed", ActorID: 3, Actor: "representative", At: old},
+		{Kind: "autoRenewed", ActorID: 2, Actor: "admin", At: later},
+		{Kind: "updated", ActorID: 2, Actor: "admin", At: old},
+	}
+	if err := db.Create(&rows).Error; err != nil {
+		t.Fatal(err)
+	}
+	if matched, err := activity.RenewalEvents(owner, 0, filter); err != nil || len(matched) != 1 || matched[0].Id != rows[0].Id {
+		t.Fatalf("renewal filters must use both actor and UTC date: %+v, %v", matched, err)
+	}
+	if err := activity.PurgeRenewalEvents(ActivityHistoryFilter{}); err == nil {
+		t.Fatal("an unfiltered purge was allowed")
+	}
+	if err := activity.PurgeRenewalEvents(filter); err != nil {
+		t.Fatal(err)
+	}
+	var after []model.PanelClientEvent
+	if err := db.Order("id").Find(&after).Error; err != nil || len(after) != 3 || after[0].Id != rows[1].Id || after[1].Id != rows[2].Id || after[2].Id != rows[3].Id {
+		t.Fatalf("renewal purge affected nonmatching history: %+v, %v", after, err)
+	}
+}
+
 func TestPanelLoginProtectionAndScope(t *testing.T) {
 	newAccountsDB(t)
 	db := database.GetDB()
@@ -29,15 +94,15 @@ func TestPanelLoginProtectionAndScope(t *testing.T) {
 	if err := db.Create(&events).Error; err != nil {
 		t.Fatal(err)
 	}
-	first, err := activity.LoginEvents(owner, false, 0)
+	first, err := activity.LoginEvents(owner, false, 0, ActivityHistoryFilter{})
 	if err != nil || len(first) != ActivityPageSize+1 {
 		t.Fatalf("owner first page: %d, %v", len(first), err)
 	}
-	next, err := activity.LoginEvents(owner, false, first[ActivityPageSize-1].Id)
+	next, err := activity.LoginEvents(owner, false, first[ActivityPageSize-1].Id, ActivityHistoryFilter{})
 	if err != nil || len(next) != ActivityPageSize+1 || next[0].Id >= first[ActivityPageSize-1].Id {
 		t.Fatalf("owner next page: %+v, %v", next, err)
 	}
-	own, err := activity.LoginEvents(delegate, false, 0)
+	own, err := activity.LoginEvents(delegate, false, 0, ActivityHistoryFilter{})
 	if err != nil || len(own) != ActivityPageSize+1 {
 		t.Fatalf("delegate first page: %d, %v", len(own), err)
 	}
@@ -46,14 +111,14 @@ func TestPanelLoginProtectionAndScope(t *testing.T) {
 			t.Fatal("a super admin who is not the panel owner saw another login")
 		}
 	}
-	if err := activity.PurgeLoginEvents(now, now); err != nil {
+	if err := activity.PurgeLoginEvents(ActivityHistoryFilter{Through: now}, now); err != nil {
 		t.Fatal(err)
 	}
 	var count int64
 	if err := db.Model(&model.PanelLoginEvent{}).Count(&count).Error; err != nil || count != 70 {
 		t.Fatalf("recent records: %d, %v", count, err)
 	}
-	if err := activity.PurgeLoginEvents(now.Add(72*time.Hour), now.Add(72*time.Hour)); err != nil {
+	if err := activity.PurgeLoginEvents(ActivityHistoryFilter{Through: now.Add(72 * time.Hour)}, now.Add(72*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Model(&model.PanelLoginEvent{}).Count(&count).Error; err != nil || count != 60 {
@@ -154,7 +219,7 @@ func TestExpiryAndRenewalNoticesFollowOwnership(t *testing.T) {
 	}
 	check(&owner, "renewals", "")
 	check(&rep, "renewals", repAccount.Email)
-	rows, err := activity.RenewalEvents(&owner, 0)
+	rows, err := activity.RenewalEvents(&owner, 0, ActivityHistoryFilter{})
 	if err != nil || len(rows) != 1 || rows[0].Owner != rep.Username {
 		t.Fatalf("renewal owner: %+v, %v", rows, err)
 	}
@@ -399,7 +464,7 @@ func TestLegacyClientRenewalNoticesUseTheConfiguratorAndPanelOwner(t *testing.T)
 	if notice, err := activity.Notifications(&other, "renewals"); err != nil || notice.Count != 1 {
 		t.Fatalf("panel owner's dismissal hid the configurator's notice: %+v %v", notice, err)
 	}
-	logs, err := activity.RenewalEvents(&owner, 0)
+	logs, err := activity.RenewalEvents(&owner, 0, ActivityHistoryFilter{})
 	if err != nil || len(logs) != 1 || logs[0].Owner != manager.Username || logs[0].Actor != other.Username {
 		t.Fatalf("automatic renewal should record its owner and configurator: %+v %v", logs, err)
 	}
@@ -740,12 +805,12 @@ func TestActivityRecordsCommentChangesAndPerAccountLoginVisibility(t *testing.T)
 		if err := activity.RecordLogin(&users[i], "203.0.113.1", "Linux", "login"); err != nil {
 			t.Fatal(err)
 		}
-		own, err := activity.LoginEvents(&users[i], false, 0)
+		own, err := activity.LoginEvents(&users[i], false, 0, ActivityHistoryFilter{})
 		if err != nil || len(own) != map[bool]int{true: 0, false: 1}[i == 0] {
 			t.Fatalf("delegated login visibility for %s: %+v, %v", users[i].Username, own, err)
 		}
 	}
-	logins, err := activity.LoginEvents(&owner, false, 0)
+	logins, err := activity.LoginEvents(&owner, false, 0, ActivityHistoryFilter{})
 	if err != nil || len(logins) != 3 || logins[2].Username != users[0].Username {
 		t.Fatalf("owner audit lost recorded events: %+v, %v", logins, err)
 	}

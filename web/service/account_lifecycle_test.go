@@ -268,22 +268,78 @@ func TestLowQuotaNoticeUsesClientOwnerAndPositiveBalance(t *testing.T) {
 	}
 }
 
+func TestLowValidityNoticeOnlyIncludesActiveOwnedClientsWithinOneDay(t *testing.T) {
+	accounts := newAccountsDB(t)
+	db := database.GetDB()
+	var owner model.User
+	if err := db.Where("is_panel_owner").First(&owner).Error; err != nil {
+		t.Fatal(err)
+	}
+	manager := model.User{Username: "manager-with-clients", Enable: true, Permissions: model.PermAccessInbounds}
+	if err := db.Create(&manager).Error; err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	for _, entry := range []struct {
+		email   string
+		owner   int
+		hours   time.Duration
+		enabled bool
+		used    int64
+	}{
+		{"expires-soon", manager.Id, 12, true, 0},
+		{"other-owner", owner.Id, 12, true, 0},
+		{"already-expired", manager.Id, -1, true, 0},
+		{"expires-tomorrow", manager.Id, 25, true, 0},
+		{"disabled", manager.Id, 12, false, 0},
+		{"quota-exhausted", manager.Id, 12, true, gb},
+	} {
+		if _, err := accounts.SaveAccountWithoutInbound(map[string]any{"email": entry.email, "enable": entry.enabled, "comment": "Account note", "totalGB": float64(gb), "expiryTime": float64(now.Add(entry.hours * time.Hour).UnixMilli())}, entry.owner); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Model(&xray.ClientTraffic{}).Where("email = ?", entry.email).Update("up", entry.used).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	activity := ActivityService{}
+	if notice, err := activity.LowValidityNotice(&manager); err != nil || notice.Count != 1 || len(notice.Names) != 1 || notice.Names[0] != "expires-soon" {
+		t.Fatalf("unexpected validity notice: %+v, %v", notice, err)
+	}
+	if err := activity.SetLowValidityNotices(&manager, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.First(&manager, manager.Id).Error; err != nil || manager.LowQuotaNoticesDisabled || !manager.LowValidityNoticesDisabled {
+		t.Fatalf("expiry settings must be independent of quota settings: %+v, %v", manager, err)
+	}
+	if notice, err := activity.LowValidityNotice(&manager); err != nil || notice.Count != 0 {
+		t.Fatalf("disabled notice is still visible: %+v, %v", notice, err)
+	}
+	if rows, err := activity.LowValidityClients(&manager, 0); err != nil || len(rows) != 1 || rows[0].Email != "expires-soon" || rows[0].Comment != "Account note" || rows[0].ExpiryTime != now.Add(12*time.Hour).UnixMilli() {
+		t.Fatalf("unexpected expiry list: %+v, %v", rows, err)
+	}
+}
+
 func TestAutomaticRenewalPackageOverridesPersistAndInherit(t *testing.T) {
 	svc := newAccountsDB(t)
-	account := renewFixture(t, svc, 10*gb, 0, 0, true)
-	quota, duration := int64(15*gb), int64(14*dayMillis)
+	oldExpiry := time.Now().Add(14 * 24 * time.Hour).UnixMilli()
+	account := renewFixture(t, svc, 10*gb, oldExpiry, 30*dayMillis, true)
+	quota, duration := int64(20*gb), int64(30*dayMillis)
 	limit := 2
 	if err := svc.ConfigureAutoRenewPlan(account.Email, true, &limit, &AutoRenewPlan{Quota: &quota, Duration: &duration}); err != nil {
 		t.Fatal(err)
 	}
+	started := time.Now().UnixMilli()
 	if _, err := svc.RenewDueAccounts(); err != nil {
 		t.Fatal(err)
 	}
 	got, err := svc.GetAccountByEmail(account.Email)
 	traffic := accountTrafficOf(t, account.Email)
 	if err != nil || got.TotalGB != quota || got.RenewalDuration != duration || got.AutoRenewCount != 1 ||
-		traffic.Total != quota || traffic.Up != 0 || traffic.ExpiryTime != got.ExpiryTime || got.SubID != account.SubID {
+		traffic.Total != quota || traffic.Up != 0 || traffic.Down != 0 || traffic.ExpiryTime != got.ExpiryTime || got.SubID != account.SubID {
 		t.Fatalf("custom renewal: account=%+v traffic=%+v err=%v", got, traffic, err)
+	}
+	if got.LastRenewedAt < started || got.ExpiryTime != got.LastRenewedAt+duration {
+		t.Fatalf("replacement package must start a full 30 days from renewal: renewal time=%d, expiry=%d", got.LastRenewedAt, got.ExpiryTime)
 	}
 	if err := svc.ConfigureAutoRenewPlan(account.Email, true, &limit, &AutoRenewPlan{}); err != nil {
 		t.Fatal(err)

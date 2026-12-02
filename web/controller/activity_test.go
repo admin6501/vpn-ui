@@ -22,6 +22,7 @@ func TestPanelActivityPrivilegedRoutesRejectDelegatedAdmins(t *testing.T) {
 	for _, endpoint := range []struct{ method, path string }{
 		{http.MethodPost, "changes/settings"}, {http.MethodPost, "changes/retention"},
 		{http.MethodPost, "changes/purge"}, {http.MethodPost, "logins/purge"},
+		{http.MethodPost, "renewals/purge"},
 		{http.MethodGet, "apps"}, {http.MethodPost, "apps"},
 	} {
 		req := httptest.NewRequest(endpoint.method, "/panel/api/activity/"+endpoint.path, strings.NewReader("{}"))

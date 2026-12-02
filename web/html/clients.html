@@ -274,7 +274,6 @@
                         </svg>
                         <bdi :class="{ 'bo-renew-count--wide': autoRenewRemaining(row).length > 3 }">[[ autoRenewRemaining(row) ]]</bdi>
                       </span>
-                      <span class="bo-renew-pill" aria-hidden="true">[[ row.autoRenew ? '{{ i18n "enabled" }}' : '{{ i18n "disabled" }}' ]]</span>
                     </button>
                   </template>
 
@@ -1017,6 +1016,18 @@
               row.autoRenewLimit = status.autoRenewLimit;
               row.autoRenewQuota = status.autoRenewQuota;
               row.autoRenewDuration = status.autoRenewDuration;
+              if (status.lastRenewedAt > (row.lastRenewedAt || 0)) {
+                // Show the new package together, even with full table refresh off.
+                Object.assign(row, {
+                  lastRenewedAt: status.lastRenewedAt,
+                  renewalDuration: status.renewalDuration,
+                  expiryTime: status.expiryTime,
+                  totalGB: status.totalGB,
+                  up: status.up,
+                  down: status.down,
+                  enable: status.enable,
+                });
+              }
             }
           }
           return;

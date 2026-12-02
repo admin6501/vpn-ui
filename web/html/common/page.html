@@ -233,6 +233,11 @@
         :title="(notices.lowQuota.names || []).join('\n')">{{ i18n "pages.activity.lowQuota" }} <b v-text="notices.lowQuota.count"></b></a>
       <button type="button" @click="dismiss('lowQuota')" aria-label='{{ i18n "close" }}'><a-icon type="close"></a-icon></button>
     </div>
+    <div class="panel-activity-badge panel-activity-badge--low-validity" v-if="notices.lowValidity && notices.lowValidity.count">
+      <a :href="basePath + 'panel/activity/lowValidity'"
+        :title="(notices.lowValidity.names || []).join('\n')">{{ i18n "pages.activity.lowValidity" }} <b v-text="notices.lowValidity.count"></b></a>
+      <button type="button" @click="dismiss('lowValidity')" aria-label='{{ i18n "close" }}'><a-icon type="close"></a-icon></button>
+    </div>
     <div class="panel-activity-badge" v-if="notices.payments && notices.payments.count">
       <a :href="basePath + 'panel/activity/payments'"
         :title="(notices.payments.names || []).join('\n')">{{ i18n "pages.activity.payments" }} <b v-text="notices.payments.count"></b></a>
@@ -247,6 +252,7 @@
         <a-menu-item key="expired"><a :href="basePath + 'panel/activity/expired'">{{ i18n "pages.activity.expired" }}</a></a-menu-item>
         <a-menu-item key="payments"><a :href="basePath + 'panel/activity/payments'">{{ i18n "pages.activity.payments" }}</a></a-menu-item>
         <a-menu-item key="lowQuota"><a :href="basePath + 'panel/activity/lowQuota'">{{ i18n "pages.activity.lowQuota" }}</a></a-menu-item>
+        <a-menu-item key="lowValidity"><a :href="basePath + 'panel/activity/lowValidity'">{{ i18n "pages.activity.lowValidity" }}</a></a-menu-item>
         {{ end }}
         <a-menu-item key="renewals"><a :href="basePath + 'panel/activity/renewals'">{{ i18n "pages.activity.renewals" }}</a></a-menu-item>
         <a-menu-item key="trash"><a :href="basePath + 'panel/activity/trash'">{{ i18n "pages.activity.trash" }}</a></a-menu-item>

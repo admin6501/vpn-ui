@@ -45,12 +45,19 @@ func TestSecuritySessionsRevokeCopiedCookies(t *testing.T) {
 		}
 	})
 	r.POST("/read-low-quota", func(c *gin.Context) {
-		if err := MarkLowQuotaNoticeRead(c); err != nil {
+		if err := MarkThresholdNoticeRead(c, "lowQuota"); err != nil {
 			t.Fatal(err)
 		}
 		c.Status(204)
 	})
-	r.GET("/low-quota", func(c *gin.Context) { c.JSON(200, LowQuotaNoticeRead(c)) })
+	r.GET("/low-quota", func(c *gin.Context) { c.JSON(200, ThresholdNoticeRead(c, "lowQuota")) })
+	r.GET("/low-validity", func(c *gin.Context) { c.JSON(200, ThresholdNoticeRead(c, "lowValidity")) })
+	r.POST("/read-low-validity", func(c *gin.Context) {
+		if err := MarkThresholdNoticeRead(c, "lowValidity"); err != nil {
+			t.Fatal(err)
+		}
+		c.Status(204)
+	})
 	r.POST("/logout", func(c *gin.Context) { ClearSession(c); _ = sessions.Default(c).Save(); c.Status(200) })
 	request := func(method, path string, cookie *http.Cookie) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, path, nil)
@@ -86,6 +93,14 @@ func TestSecuritySessionsRevokeCopiedCookies(t *testing.T) {
 	}
 	if request("GET", "/low-quota", login()).Body.String() != "false" {
 		t.Fatal("a new login inherited a dismissed low-quota notice")
+	}
+	if request("GET", "/low-validity", dismissed[0]).Body.String() != "false" {
+		t.Fatal("a low-quota dismissal also hid the validity notice")
+	}
+	validityDismissed := request("POST", "/read-low-validity", dismissed[0]).Result().Cookies()
+	if len(validityDismissed) != 1 || request("GET", "/low-validity", validityDismissed[0]).Body.String() != "true" ||
+		request("GET", "/low-validity", login()).Body.String() != "false" {
+		t.Fatal("validity dismissal must persist only for the current login")
 	}
 	for _, updates := range []map[string]any{
 		{"password": "new-password-hash"},

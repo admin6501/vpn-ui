@@ -67,7 +67,11 @@ func registerActivityRoutes(api *gin.RouterGroup) {
 	})
 	g.GET("/logins", func(c *gin.Context) {
 		user := session.GetLoginUser(c)
-		rows, err := activityService.LoginEvents(user, c.Query("scope") == "own", activityBefore(c))
+		filter, ok := readActivityHistoryFilter(c, user)
+		if !ok {
+			return
+		}
+		rows, err := activityService.LoginEvents(user, c.Query("scope") == "own", activityBefore(c), filter)
 		more := len(rows) > service.ActivityPageSize
 		if more {
 			rows = rows[:service.ActivityPageSize]
@@ -77,6 +81,9 @@ func registerActivityRoutes(api *gin.RouterGroup) {
 			accounts, loadErr := activityService.LoginHistoryAccounts()
 			result["accounts"] = accounts
 			err = loadErr
+			if err == nil {
+				result["historyActors"], err = activityService.HistoryActors(false)
+			}
 		}
 		jsonObj(c, result, err)
 	})
@@ -94,27 +101,25 @@ func registerActivityRoutes(api *gin.RouterGroup) {
 		}
 		jsonMsg(c, "", activityService.SetLoginHistoryVisible(input.UserID, *input.Enabled))
 	})
-	g.POST("/logins/purge", requirePanelOwner(), func(c *gin.Context) {
-		var input struct{ Date string }
-		if !bindActivity(c, &input) {
-			return
-		}
-		date, err := time.Parse("2006-01-02", input.Date)
-		if err != nil {
-			jsonMsg(c, I18nWeb(c, "somethingWentWrong"), errors.New("invalid date"))
-			return
-		}
-		jsonMsg(c, "", activityService.PurgeLoginEvents(date, time.Now()))
-	})
+	g.POST("/logins/purge", requirePanelOwner(), purgeActivityHistory(false))
 	g.GET("/renewals", func(c *gin.Context) {
 		user := session.GetLoginUser(c)
-		rows, err := activityService.RenewalEvents(user, activityBefore(c))
+		filter, ok := readActivityHistoryFilter(c, user)
+		if !ok {
+			return
+		}
+		rows, err := activityService.RenewalEvents(user, activityBefore(c), filter)
 		more := len(rows) > service.ActivityPageSize
 		if more {
 			rows = rows[:service.ActivityPageSize]
 		}
-		jsonObj(c, gin.H{"rows": rows, "more": more, "enabled": !user.RenewalNoticesDisabled}, err)
+		result := gin.H{"rows": rows, "more": more, "enabled": !user.RenewalNoticesDisabled}
+		if err == nil && user.IsPanelOwner {
+			result["historyActors"], err = activityService.HistoryActors(true)
+		}
+		jsonObj(c, result, err)
 	})
+	g.POST("/renewals/purge", requirePanelOwner(), purgeActivityHistory(true))
 	g.POST("/renewals/settings", func(c *gin.Context) {
 		var input struct{ Enabled *bool }
 		if !bindActivity(c, &input) {
@@ -148,11 +153,14 @@ func registerActivityRoutes(api *gin.RouterGroup) {
 			return
 		}
 		payments, err := activityService.Notifications(user, "payments")
-		var lowQuota service.ActivityNotice
-		if err == nil && user.Can(model.PermAccessInbounds) && !session.LowQuotaNoticeRead(c) {
+		var lowQuota, lowValidity service.ActivityNotice
+		if err == nil && user.Can(model.PermAccessInbounds) && !session.ThresholdNoticeRead(c, "lowQuota") {
 			lowQuota, err = activityService.LowQuotaNotice(user)
 		}
-		jsonObj(c, gin.H{"expired": expired, "renewals": renewals, "payments": payments, "changes": changes, "lowQuota": lowQuota}, err)
+		if err == nil && user.Can(model.PermAccessInbounds) && !session.ThresholdNoticeRead(c, "lowValidity") {
+			lowValidity, err = activityService.LowValidityNotice(user)
+		}
+		jsonObj(c, gin.H{"expired": expired, "renewals": renewals, "payments": payments, "changes": changes, "lowQuota": lowQuota, "lowValidity": lowValidity}, err)
 	})
 	g.POST("/notices/dismiss", func(c *gin.Context) {
 		var input struct {
@@ -163,39 +171,22 @@ func registerActivityRoutes(api *gin.RouterGroup) {
 			return
 		}
 		user := session.GetLoginUser(c)
+		threshold := input.Kind == "lowQuota" || input.Kind == "lowValidity"
 		valid := input.Kind == "renewals" || input.Kind == "changes" && user.IsPanelOwner ||
 			input.Kind == "expired" && (user.IsPanelOwner || user.Can(model.PermAccessInbounds)) ||
-			(input.Kind == "payments" || input.Kind == "lowQuota") && user.Can(model.PermAccessInbounds)
+			(input.Kind == "payments" || threshold) && user.Can(model.PermAccessInbounds)
 		if input.Through <= 0 || !valid {
 			jsonMsg(c, I18nWeb(c, "somethingWentWrong"), errors.New("invalid notice"))
 			return
 		}
-		if input.Kind == "lowQuota" {
-			jsonMsg(c, "", session.MarkLowQuotaNoticeRead(c))
+		if threshold {
+			jsonMsg(c, "", session.MarkThresholdNoticeRead(c, input.Kind))
 			return
 		}
 		jsonMsg(c, "", activityService.DismissNotice(user, input.Kind, input.Through))
 	})
-	g.GET("/lowQuota", requirePerm(model.PermAccessInbounds), func(c *gin.Context) {
-		user := session.GetLoginUser(c)
-		rows, err := activityService.LowQuotaClients(user, activityBefore(c))
-		more := len(rows) > service.ActivityPageSize
-		if more {
-			rows = rows[:service.ActivityPageSize]
-		}
-		jsonObj(c, gin.H{"rows": rows, "more": more, "enabled": !user.LowQuotaNoticesDisabled}, err)
-	})
-	g.POST("/lowQuota/settings", requirePerm(model.PermAccessInbounds), func(c *gin.Context) {
-		var input struct{ Enabled *bool }
-		if !bindActivity(c, &input) {
-			return
-		}
-		if input.Enabled == nil {
-			jsonMsg(c, I18nWeb(c, "somethingWentWrong"), errors.New("missing low quota preference"))
-			return
-		}
-		jsonMsg(c, "", activityService.SetLowQuotaNotices(session.GetLoginUser(c), *input.Enabled))
-	})
+	registerClientThreshold(g.Group("/lowQuota", requirePerm(model.PermAccessInbounds)), false)
+	registerClientThreshold(g.Group("/lowValidity", requirePerm(model.PermAccessInbounds)), true)
 	registerPaymentReminderRoutes(g.Group("/payments", requirePerm(model.PermAccessInbounds)))
 	registerTrashRoutes(g.Group("/trash"))
 	owner := g.Group("", requirePanelOwner())
@@ -289,6 +280,90 @@ func registerActivityRoutes(api *gin.RouterGroup) {
 		jsonMsg(c, "", activityService.PurgeChangeEvents(month))
 	})
 	registerSubscriptionAppRoutes(owner)
+}
+
+func parseActivityHistoryFilter(userID int, date string) (service.ActivityHistoryFilter, error) {
+	filter := service.ActivityHistoryFilter{UserID: userID}
+	if userID < 0 {
+		return filter, errors.New("invalid history account")
+	}
+	var err error
+	if date != "" {
+		filter.Through, err = time.Parse(time.DateOnly, date)
+	}
+	return filter, err
+}
+
+func readActivityHistoryFilter(c *gin.Context, user *model.User) (service.ActivityHistoryFilter, bool) {
+	if !user.IsPanelOwner {
+		return service.ActivityHistoryFilter{}, true
+	}
+	id, err := strconv.Atoi(c.DefaultQuery("userId", "0"))
+	if err == nil {
+		var filter service.ActivityHistoryFilter
+		filter, err = parseActivityHistoryFilter(id, c.Query("date"))
+		if err == nil {
+			return filter, true
+		}
+	}
+	jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
+	return service.ActivityHistoryFilter{}, false
+}
+
+func purgeActivityHistory(renewals bool) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		var input struct {
+			UserID int `json:"userId"`
+			Date   string
+			Scope  string
+		}
+		if !bindActivity(c, &input) {
+			return
+		}
+		if !renewals && input.Scope == "own" {
+			input.UserID = session.GetLoginUser(c).Id
+		}
+		filter, err := parseActivityHistoryFilter(input.UserID, input.Date)
+		if err == nil {
+			if renewals {
+				err = activityService.PurgeRenewalEvents(filter)
+			} else {
+				err = activityService.PurgeLoginEvents(filter, time.Now())
+			}
+		}
+		jsonMsg(c, "", err)
+	}
+}
+
+func registerClientThreshold(g *gin.RouterGroup, validity bool) {
+	g.GET("", func(c *gin.Context) {
+		user := session.GetLoginUser(c)
+		load, disabled := activityService.LowQuotaClients, user.LowQuotaNoticesDisabled
+		if validity {
+			load, disabled = activityService.LowValidityClients, user.LowValidityNoticesDisabled
+		}
+		rows, err := load(user, activityBefore(c))
+		more := len(rows) > service.ActivityPageSize
+		if more {
+			rows = rows[:service.ActivityPageSize]
+		}
+		jsonObj(c, gin.H{"rows": rows, "more": more, "enabled": !disabled}, err)
+	})
+	g.POST("/settings", func(c *gin.Context) {
+		var input struct{ Enabled *bool }
+		if !bindActivity(c, &input) {
+			return
+		}
+		if input.Enabled == nil {
+			jsonMsg(c, I18nWeb(c, "somethingWentWrong"), errors.New("missing notification preference"))
+			return
+		}
+		save := activityService.SetLowQuotaNotices
+		if validity {
+			save = activityService.SetLowValidityNotices
+		}
+		jsonMsg(c, "", save(session.GetLoginUser(c), *input.Enabled))
+	})
 }
 
 func registerPaymentReminderRoutes(g *gin.RouterGroup) {

@@ -128,6 +128,7 @@ func (s *AccountService) renewAccountTx(tx *gorm.DB, user *model.User, account *
 	}
 	expiry := int64(0)
 	if period > 0 {
+		// A renewal starts a new package even if the old quota ran out early.
 		expiry = now + period
 	}
 	if err := chargeAccountRenewal(tx, user, account, traffic, quota, expiry, now); err != nil {

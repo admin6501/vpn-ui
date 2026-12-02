@@ -3,19 +3,25 @@
 {{ template "page/body_start" . }}
 {{ template "page/shell_start" . }}
   <a-card class="panel-activity-card">
-    <div class="panel-activity-controls" v-if="mode === 'logins' && owner">
-      <a-select v-model="scope" @change="resetPage" style="min-width: 160px" aria-label='{{ i18n "username" }}'>
+    <div class="panel-activity-controls" v-if="historyFilters">
+      <a-select v-if="mode === 'logins'" v-model="scope" @change="selectHistoryScope" style="min-width: 160px" aria-label='{{ i18n "username" }}'>
         <a-select-option value="all">{{ i18n "all" }}</a-select-option>
         <a-select-option value="own">{{ i18n "pages.activity.myAccount" }}</a-select-option>
       </a-select>
-      <label>{{ i18n "pages.activity.deleteThrough" }}
-        <input class="ant-input" type="date" v-model="date" />
+      <label v-if="scope !== 'own'">{{ i18n "pages.activity.historyAccount" }}
+        <select class="ant-input" v-model.number="historyUserID" :disabled="busy" @change="resetPage">
+          <option :value="0">{{ i18n "all" }}</option>
+          <option v-for="actor in historyActors" :key="actor.id" :value="actor.id" v-text="actor.username || ('#' + actor.id)"></option>
+        </select>
       </label>
-      <a-popconfirm @confirm="purge" title='{{ i18n "pages.activity.loginProtection" }}'
+      <label>{{ i18n "pages.activity.deleteThrough" }}
+        <input class="ant-input" type="date" v-model="date" :disabled="busy" @change="resetPage" />
+      </label>
+      <a-popconfirm @confirm="purge" title='{{ i18n "pages.activity.deleteHistoryPrompt" }}'
         ok-text='{{ i18n "delete" }}' cancel-text='{{ i18n "cancel" }}'>
-        <a-button type="danger" :disabled="!date || busy">{{ i18n "delete" }}</a-button>
+        <a-button type="danger" :disabled="busy || !canPurgeHistory">{{ i18n "delete" }}</a-button>
       </a-popconfirm>
-      <p class="panel-activity-note">{{ i18n "pages.activity.loginProtection" }}</p>
+      <p v-if="mode === 'logins'" class="panel-activity-note">{{ i18n "pages.activity.loginProtection" }}</p>
     </div>
     <div class="panel-activity-controls" v-if="mode === 'logins' && owner && loginAccounts.length">
       <a-select v-model="loginAccountID" show-search option-filter-prop="title" style="min-width: 180px"
@@ -90,9 +96,9 @@
         <p class="panel-activity-note">{{ i18n "pages.activity.paymentReminderHelp" }}</p>
       </div>
     </template>
-    <div class="panel-activity-controls" v-if="mode === 'lowQuota'">
-      <label class="panel-activity-inline">{{ i18n "pages.activity.lowQuotaNotices" }}
-        <a-switch :checked="lowQuotaNotices" :disabled="busy" @change="setLowQuotaNotices"></a-switch>
+    <div class="panel-activity-controls" v-if="clientThreshold">
+      <label class="panel-activity-inline">[[ thresholdLabel ]]
+        <a-switch :checked="thresholdNotices" :disabled="busy" :aria-label="thresholdLabel" @change="setThresholdNotices"></a-switch>
       </label>
     </div>
     <template v-if="mode === 'apps'">
@@ -187,14 +193,18 @@
             <th v-if="['changes', 'renewals', 'payments'].includes(mode)">{{ i18n "pages.activity.clientOwner" }}</th>
             <th v-if="['changes', 'renewals', 'payments'].includes(mode)">{{ i18n "pages.activity.changedBy" }}</th>
             <th v-if="mode === 'lowQuota'">{{ i18n "pages.activity.remainingQuota" }}</th>
+            <th v-else-if="mode === 'lowValidity'">{{ i18n "pages.clients.expiry" }}</th>
             <th v-else-if="mode !== 'trash'">{{ i18n "pages.activity.event" }}</th>
             <th v-if="mode === 'changes' || mode === 'renewals'">{{ i18n "pages.activity.fields" }}</th>
             <th v-if="mode === 'trash' && scope === 'manager'">{{ i18n "pages.clients.title" }}</th>
-            <th v-if="mode !== 'lowQuota'">{{ i18n "pages.activity.date" }}</th>
+            <th v-if="!clientThreshold">{{ i18n "pages.activity.date" }}</th>
             <th v-if="mode === 'changes' && !owner">{{ i18n "pages.activity.hideEvent" }}</th>
             <th v-if="mode === 'payments'">{{ i18n "pages.activity.confirmPayment" }}</th>
             <th v-if="mode === 'trash'"></th>
-            {{ if .perms.editClient }}<th v-if="mode === 'lowQuota'">{{ i18n "edit" }}</th>{{ end }}
+            {{ if .perms.editClient }}
+            <th v-if="clientThreshold">{{ i18n "edit" }}</th>
+            <th v-if="mode === 'payments'">{{ i18n "enabled" }} / {{ i18n "disabled" }}</th>
+            {{ end }}
           </tr></thead>
           <tbody>
             <tr v-for="row in rows" :key="row.id">
@@ -207,6 +217,7 @@
               <td v-if="['changes', 'renewals', 'payments'].includes(mode)" dir="auto" v-text="row.owner || unknownClientOwner"></td>
               <td v-if="['changes', 'renewals', 'payments'].includes(mode)" dir="auto" v-text="row.actor || '—'"></td>
               <td v-if="mode === 'lowQuota'" v-text="quotaValue(row.remaining)"></td>
+              <td v-else-if="mode === 'lowValidity'" :title="formatTime(row.expiryTime)" v-text="expiryRelative(row.expiryTime)"></td>
               <td v-else-if="mode !== 'trash'" v-text="mode === 'payments' && row.kind === 'updated' ? paymentExtension : (kinds[row.kind] || row.kind)"></td>
               <td v-if="mode === 'changes' || mode === 'renewals'">
                 <details v-if="changeLines(row).length" class="panel-activity-detail-box">
@@ -218,7 +229,7 @@
                 <span v-else>—</span>
               </td>
               <td v-if="mode === 'trash' && scope === 'manager'" v-text="row.clientCount"></td>
-              <td v-if="mode !== 'lowQuota'" class="panel-activity-date" v-text="formatTime(mode === 'trash' ? row.deletedAt : row.at)"></td>
+              <td v-if="!clientThreshold" class="panel-activity-date" v-text="formatTime(mode === 'trash' ? row.deletedAt : row.at)"></td>
               <td v-if="mode === 'changes' && !owner">
                 <a-button size="small" :disabled="busy" @click="hideEvent(row.id)">{{ i18n "pages.activity.hideEvent" }}</a-button>
               </td>
@@ -229,8 +240,12 @@
                 </a-popconfirm>
               </td>
               {{ if .perms.editClient }}
-              <td v-if="mode === 'lowQuota'">
-                <a-button size="small" icon="edit" :disabled="busy" @click="editLowQuota(row)">{{ i18n "edit" }}</a-button>
+              <td v-if="clientThreshold">
+                <a-button size="small" icon="edit" :disabled="busy" @click="editThresholdClient(row)">{{ i18n "edit" }}</a-button>
+              </td>
+              <td v-if="mode === 'payments'">
+                <a-switch size="small" :checked="row.enable" :disabled="busy"
+                  :aria-label="paymentClientStatus(row)" @change="enabled => setPaymentClientStatus(row, enabled)"></a-switch>
               </td>
               {{ end }}
               <td v-if="mode === 'trash'">
@@ -285,7 +300,7 @@
 {{ template "component/clientAudit" . }}
 {{ template "component/aThemeSwitch" . }}
 {{ template "component/aSidebar" . }}
-{{ if and (eq .activityMode "lowQuota") .perms.editClient }}
+{{ if and (or (eq .activityMode "lowQuota") (eq .activityMode "lowValidity")) .perms.editClient }}
 <script src="{{ .base_path }}assets/js/model/reality_targets.js?{{ .asset_ver }}"></script>
 <script src="{{ .base_path }}assets/js/model/inbound.js?{{ .asset_ver }}"></script>
 <script src="{{ .base_path }}assets/js/model/dbinbound.js?{{ .asset_ver }}"></script>
@@ -298,7 +313,8 @@
     data: {
       basePath, themeSwitcher, pageClass: 'activity-page', pageTitle: '{{ i18n .title }}',
       mode: {{ .activityMode }}, owner: {{ .perms.panelOwner }}, busy: false,
-      loginAccounts: [], loginAccountID: undefined, loginSettingsBusy: false, lowQuotaNotices: true, lowQuotaRead: false,
+      loginAccounts: [], loginAccountID: undefined, loginSettingsBusy: false, thresholdNotices: true, thresholdRead: false,
+      historyActors: [], historyUserID: 0,
       balancerStatus: { rows: [], selectionsAvailable: false }, balancerPolling: false,
       strategyLabels: {
         gateway: '{{ i18n "pages.xray.balancer.gateway" }}',
@@ -324,6 +340,12 @@
 
     },
     computed: {
+      clientThreshold() { return this.mode === 'lowQuota' || this.mode === 'lowValidity'; },
+      thresholdLabel() {
+        return this.mode === 'lowValidity' ? '{{ i18n "pages.activity.lowValidityNotices" }}' : '{{ i18n "pages.activity.lowQuotaNotices" }}';
+      },
+      historyFilters() { return this.owner && ['logins', 'renewals'].includes(this.mode); },
+      canPurgeHistory() { return this.date || this.historyUserID || this.scope === 'own'; },
       loginAccount() { return this.loginAccounts.find(account => account.id === this.loginAccountID); },
       validRetention() {
         return Number.isInteger(this.retentionDays) && this.retentionDays > 0 && this.retentionDays <= 3650;
@@ -343,6 +365,7 @@
     methods: {
       formatTime: clientAudit.formatTime,
       quotaValue(value) { return clientAudit.quotaValue(value); },
+      expiryRelative(deadline) { return IntlUtil.formatRelativeTime(deadline); },
       isGateway(balancer) { return balancer.strategy === 'gateway'; },
       activeBalancerOutbound(balancer) {
         if (this.isGateway(balancer)) {
@@ -420,6 +443,7 @@
           const latestHistory = this.mode === 'changes' && this.owner && this.month === this.months[0] && !this.clientOwner;
           const result = await this.get(path, {
             before, scope: this.scope, month: this.month, owner: this.clientOwner,
+            ...(this.historyFilters ? { userId: this.historyUserID, date: this.date } : {}),
           });
           if (!result) return;
           this.rows = result.rows || [];
@@ -427,18 +451,20 @@
           if (this.mode === 'payments') this.paymentsEnabled = result.enabled;
           if (this.mode === 'renewals') this.renewalNotices = result.enabled;
           if (this.mode === 'changes') this.owners = (result.owners || []).filter(Boolean);
+          if (this.historyFilters) this.historyActors = result.historyActors || [];
           if (this.mode === 'logins' && this.owner) {
             this.loginAccounts = result.accounts || [];
             if (!this.loginAccount) this.loginAccountID = this.loginAccounts[0]?.id;
           }
-          if (this.mode === 'lowQuota') {
-            this.lowQuotaNotices = result.enabled;
-            if (!this.lowQuotaRead && result.enabled && this.rows.length) {
-              this.lowQuotaRead = await panelActivityWrite('notices/dismiss', { kind: 'lowQuota', through: 1 });
-              if (this.lowQuotaRead) window.dispatchEvent(new Event('panel-activity-refresh'));
+          if (this.clientThreshold) {
+            this.thresholdNotices = result.enabled;
+            if (!this.thresholdRead && result.enabled && this.rows.length) {
+              this.thresholdRead = await panelActivityWrite('notices/dismiss', { kind: this.mode, through: 1 });
+              if (this.thresholdRead) window.dispatchEvent(new Event('panel-activity-refresh'));
             }
           }
-          if (!before && this.rows.length && (latestHistory || this.mode === 'renewals' && this.renewalNotices)) {
+          const latestRenewals = this.mode === 'renewals' && this.renewalNotices && !this.date && !this.historyUserID;
+          if (!before && this.rows.length && (latestHistory || latestRenewals)) {
             if (await panelActivityWrite('notices/dismiss', { kind: this.mode, through: this.rows[0].id })) {
               window.dispatchEvent(new Event('panel-activity-refresh'));
             }
@@ -451,6 +477,10 @@
         this.clientOwner = '';
         await this.resetPage();
       },
+      async selectHistoryScope() {
+        this.historyUserID = 0;
+        await this.resetPage();
+      },
       async setLoginLogging(enabled) {
         const account = this.loginAccount;
         if (!account || this.loginSettingsBusy) return;
@@ -459,8 +489,8 @@
           if (await panelActivityWrite('logins/settings', { userId: account.id, enabled })) account.enabled = enabled;
         } finally { this.loginSettingsBusy = false; }
       },
-      {{ if and (eq .activityMode "lowQuota") .perms.editClient }}
-      async editLowQuota(item) {
+      {{ if and (or (eq .activityMode "lowQuota") (eq .activityMode "lowValidity")) .perms.editClient }}
+      async editThresholdClient(item) {
         this.busy = true;
         try {
           const [result, assignable] = await Promise.all([
@@ -485,9 +515,9 @@
         } finally { this.busy = false; }
       },
       {{ end }}
-      async setLowQuotaNotices(enabled) {
-        if (await panelActivityWrite('lowQuota/settings', { enabled })) {
-          this.lowQuotaNotices = enabled;
+      async setThresholdNotices(enabled) {
+        if (await panelActivityWrite(this.mode + '/settings', { enabled })) {
+          this.thresholdNotices = enabled;
           window.dispatchEvent(new Event('panel-activity-refresh'));
         }
       },
@@ -516,6 +546,17 @@
         } finally {
           this.busy = false;
         }
+      },
+      paymentClientStatus(row) {
+        return (row.enable ? '{{ i18n "enabled" }}' : '{{ i18n "disabled" }}') + ' · ' + row.email;
+      },
+      async setPaymentClientStatus(row, enabled) {
+        if (this.busy) return;
+        this.busy = true;
+        try {
+          const result = await HttpUtil.post('/panel/api/inbounds/setAccountStatus', { email: row.email, op: enabled ? 'enable' : 'disable' });
+          if (result?.success) await this.load();
+        } finally { this.busy = false; }
       },
       async setRenewalNotices(enabled) {
         this.busy = true;
@@ -593,14 +634,14 @@
       },
       async purge() {
         this.busy = true;
-        const ok = this.mode === 'logins'
-          ? await panelActivityWrite('logins/purge', { date: this.date })
-          : await panelActivityWrite('changes/purge', { month: this.month });
-        if (ok) {
-          if (this.mode === 'changes') await this.loadSettings();
-          await this.resetPage();
-        }
-        this.busy = false;
+        try {
+          const filters = this.historyFilters ? { date: this.date, userId: this.historyUserID, scope: this.scope } : { month: this.month };
+          if (await panelActivityWrite(this.mode + '/purge', filters)) {
+            if (this.mode === 'changes') await this.loadSettings();
+            await this.resetPage();
+            if (this.mode === 'renewals') window.dispatchEvent(new Event('panel-activity-refresh'));
+          }
+        } finally { this.busy = false; }
       },
       async saveApps() {
         this.busy = true;

@@ -16,6 +16,7 @@ type PaymentReminder struct {
 	At      int64  `json:"at"`
 	Owner   string `json:"owner,omitempty"`
 	Actor   string `json:"actor,omitempty"`
+	Enable  bool   `json:"enable"`
 }
 
 func pendingPayments(user *model.User) *gorm.DB {
@@ -29,8 +30,10 @@ func (ActivityService) PendingPayments(user *model.User, before int64) ([]Paymen
 	if !user.Can(model.PermAccessInbounds) || !user.PaymentReminders {
 		return rows, nil
 	}
-	query := pendingPayments(user).Select("p.revision AS id, a.email, a.comment, p.kind, p.at, " + database.AccountOwnerNameSQL +
-		" AS owner, (SELECT username FROM users WHERE id=p.actor_id) AS actor")
+	query := pendingPayments(user).
+		Joins("LEFT JOIN client_traffics t ON LOWER(TRIM(t.email))=LOWER(TRIM(a.email))").
+		Select("p.revision AS id, a.email, a.comment, p.kind, p.at, (COALESCE(t.enable,a.enable) AND NOT a.representative_blocked) AS enable, " +
+			database.AccountOwnerNameSQL + " AS owner, (SELECT username FROM users WHERE id=p.actor_id) AS actor")
 	if before > 0 {
 		query = query.Where("p.revision < ?", before)
 	}

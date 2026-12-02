@@ -71,6 +71,15 @@ func TestPaymentReminderLifecycle(t *testing.T) {
 	pending("")
 	setReminders(true)
 	created := pending("created")
+	for _, op := range []string{"disable", "enable"} {
+		if _, err := accounts.SetAccountStatus(&owner, account.Email, op, database.AccountAudit{ActorID: owner.Id}); err != nil {
+			t.Fatal(err)
+		}
+		rows, err := activity.PendingPayments(&owner, 0)
+		if err != nil || len(rows) != 1 || rows[0].ID != created || rows[0].Enable != (op == "enable") {
+			t.Fatalf("changing client status must preserve the same payment reminder: %+v, %v", rows, err)
+		}
+	}
 	setReminders(false)
 	pending("")
 	if err := activity.ConfirmPayment(&owner, created); !errors.Is(err, gorm.ErrRecordNotFound) {

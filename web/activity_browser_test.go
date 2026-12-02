@@ -41,14 +41,18 @@ func TestPanelActivityBrowserRuntime(t *testing.T) {
 		t.Fatal(err)
 	}
 	pages := map[string][]byte{}
-	for _, mode := range []string{"logins", "renewals", "changes", "apps", "expired", "payments", "trash", "lowQuota", "balancers"} {
+	for _, mode := range []string{"logins", "renewals", "changes", "apps", "expired", "payments", "trash", "lowQuota", "lowValidity", "balancers", "clients"} {
 		var out bytes.Buffer
 		name := "activity.html"
-		if mode == "expired" {
+		title := "pages.activity." + mode
+		if mode == "expired" || mode == "clients" {
 			name = "clients.html"
 		}
+		if mode == "clients" {
+			title = "pages.clients.title"
+		}
 		if err := tpl.ExecuteTemplate(&out, name, map[string]any{
-			"lang": "en-US", "base_path": "/test/", "title": "pages.activity." + mode, "me": 1,
+			"lang": "en-US", "base_path": "/test/", "title": title, "me": 1,
 			"activityMode": mode, "expiredOwned": mode == "expired",
 			"perms": map[string]bool{"panelOwner": true, "superAdmin": true, "accessInbounds": true, "createClient": true, "editClient": true, "autoRenewClient": true},
 		}); err != nil {
@@ -61,7 +65,11 @@ func TestPanelActivityBrowserRuntime(t *testing.T) {
 			http.StripPrefix("/test/", http.FileServer(http.FS(assetsFS))).ServeHTTP(w, r)
 			return
 		}
-		if body := pages[strings.TrimPrefix(r.URL.Path, "/test/panel/activity/")]; body != nil {
+		mode := strings.TrimPrefix(r.URL.Path, "/test/panel/activity/")
+		if r.URL.Path == "/test/panel/clients" {
+			mode = "clients"
+		}
+		if body := pages[mode]; body != nil {
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			w.Write(body)
 			return

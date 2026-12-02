@@ -48,6 +48,7 @@ func (a *XUIController) initRouter(g *gin.RouterGroup) {
 	g.GET("/activity/balancers", requirePanelOwner(), activityPage("balancers"))
 	g.GET("/activity/payments", requirePerm(model.PermAccessInbounds), activityPage("payments"))
 	g.GET("/activity/lowQuota", requirePerm(model.PermAccessInbounds), activityPage("lowQuota"))
+	g.GET("/activity/lowValidity", requirePerm(model.PermAccessInbounds), activityPage("lowValidity"))
 	g.GET("/activity/apps", requirePanelOwner(), activityPage("apps"))
 	g.GET("/activity/expired", requirePerm(model.PermAccessInbounds), func(c *gin.Context) {
 		html(c, "clients.html", "pages.activity.expired", gin.H{"expiredOwned": true})

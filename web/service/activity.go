@@ -83,7 +83,7 @@ func (ActivityService) SetLoginHistoryVisible(id int, enabled bool) error {
 	return nil
 }
 
-func (ActivityService) LoginEvents(user *model.User, own bool, before int64) ([]model.PanelLoginEvent, error) {
+func (ActivityService) LoginEvents(user *model.User, own bool, before int64, filter ActivityHistoryFilter) ([]model.PanelLoginEvent, error) {
 	if !user.IsPanelOwner {
 		admins, representatives := true, true
 		if user.LoginHistoryVisible == nil {
@@ -101,18 +101,12 @@ func (ActivityService) LoginEvents(user *model.User, own bool, before int64) ([]
 	if !user.IsPanelOwner || own {
 		db = db.Where("user_id = ?", user.Id)
 	}
+	if user.IsPanelOwner {
+		db = filter.apply(db, "user_id")
+	}
 	var rows []model.PanelLoginEvent
 	err := eventPage(db, before).Find(&rows).Error
 	return rows, err
-}
-
-func (ActivityService) PurgeLoginEvents(cutoff, now time.Time) error {
-	cutoff = cutoff.AddDate(0, 0, 1)
-	if protected := now.Add(-24 * time.Hour); protected.Before(cutoff) {
-		cutoff = protected
-	}
-	return database.GetDB().Where("at < ? AND id < (SELECT id FROM panel_login_events ORDER BY id DESC LIMIT 1 OFFSET 59)",
-		cutoff.UnixMilli()).Delete(&model.PanelLoginEvent{}).Error
 }
 
 func eventPage(db *gorm.DB, before int64) *gorm.DB {
@@ -130,9 +124,13 @@ func renewalEvents(user *model.User) *gorm.DB {
 	return db
 }
 
-func (ActivityService) RenewalEvents(user *model.User, before int64) ([]model.PanelClientEvent, error) {
+func (ActivityService) RenewalEvents(user *model.User, before int64, filter ActivityHistoryFilter) ([]model.PanelClientEvent, error) {
 	var rows []model.PanelClientEvent
-	err := eventPage(renewalEvents(user), before).Find(&rows).Error
+	db := renewalEvents(user)
+	if user.IsPanelOwner {
+		db = filter.apply(db, "actor_id")
+	}
+	err := eventPage(db, before).Find(&rows).Error
 	return rows, err
 }
 

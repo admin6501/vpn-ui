@@ -28,15 +28,22 @@ const (
 	loginUserCtxKey = "LOGIN_USER_ROW"
 )
 
-// LowQuotaNoticeRead is scoped to one login cookie.
-func LowQuotaNoticeRead(c *gin.Context) bool {
-	read, _ := sessions.Default(c).Get("LOW_QUOTA_NOTICE_READ").(bool)
+func thresholdNoticeKey(kind string) string {
+	if kind == "lowValidity" {
+		return "LOW_VALIDITY_NOTICE_READ"
+	}
+	return "LOW_QUOTA_NOTICE_READ"
+}
+
+// ThresholdNoticeRead is scoped to one login cookie.
+func ThresholdNoticeRead(c *gin.Context, kind string) bool {
+	read, _ := sessions.Default(c).Get(thresholdNoticeKey(kind)).(bool)
 	return read
 }
 
-func MarkLowQuotaNoticeRead(c *gin.Context) error {
+func MarkThresholdNoticeRead(c *gin.Context, kind string) error {
 	s := sessions.Default(c)
-	s.Set("LOW_QUOTA_NOTICE_READ", true)
+	s.Set(thresholdNoticeKey(kind), true)
 	return s.Save()
 }
 

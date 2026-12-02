@@ -1681,26 +1681,22 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
 .bo-lg-acts { display:inline-flex; align-items:center; gap:6px; justify-content:flex-end; flex-wrap:nowrap; }
 
 .bo-renew-status {
-  display:inline-grid; justify-items:center; gap:3px; max-inline-size:100%;
-  vertical-align:middle; color:var(--text-2); --renew-pill-bg:var(--surface-2);
+  display:inline-grid; place-items:center; max-inline-size:100%;
+  vertical-align:middle; color:var(--text-2);
 }
-.bo-renew-status--enabled { color:var(--ok); --renew-pill-bg:var(--ok-weak); }
+.bo-renew-status--enabled { color:var(--ok); }
 button.bo-renew-status {
   border:0; border-radius:6px; padding:2px; background:transparent; font:inherit; cursor:pointer;
 }
 button.bo-renew-status:disabled { cursor:default; }
-button.bo-renew-status:not(:disabled):hover .bo-renew-pill { text-decoration:underline; }
+button.bo-renew-status:not(:disabled):hover { background:var(--surface-2); }
 button.bo-renew-status:focus-visible { outline:2px solid currentColor; outline-offset:2px; }
 .bo-renew-ring {
-  position:relative; display:grid; place-items:center; inline-size:36px; block-size:36px;
+  position:relative; display:grid; place-items:center; inline-size:30px; block-size:30px;
 }
 .bo-renew-ring svg { position:absolute; inset:0; inline-size:100%; block-size:100%; }
 .bo-renew-ring bdi { font-size:12px; font-weight:700; font-variant-numeric:tabular-nums; }
 .bo-renew-ring .bo-renew-count--wide { font-size:8px; }
-.bo-renew-pill {
-  padding:0 6px; border-radius:999px; background:var(--renew-pill-bg);
-  font-size:var(--fs-xs); overflow-wrap:anywhere; max-inline-size:100%;
-}
 
 /* Denser rows for a big fleet. The two lines that go are the two that repeat
    what is already visible elsewhere: the comment (searchable) and the absolute
@@ -2885,6 +2881,7 @@ button.bo-renew-status:focus-visible { outline:2px solid currentColor; outline-o
 }
 .panel-activity-badge--renewal { background: var(--ok-weak); color: var(--ok); }
 .panel-activity-badge--low-quota { background: var(--info-weak); color: var(--info); }
+.panel-activity-badge--low-validity { background: var(--error-weak); color: var(--error); }
 .panel-activity-client-comment { display:block; color:var(--text-2); font-size:var(--fs-xs); overflow-wrap:anywhere; }
 .panel-gateway-group-title { color:var(--text-2); }
 .panel-gateway-routes { display:grid; gap:8px; margin:12px 0; padding:0; list-style:none; }
