@@ -49,23 +49,33 @@
                       <span class="bo-status-pill bo-status-pill--ok num">[[ accountSummary ? accountSummary.total : total.clients ]]</span>
                       <a-popover title='{{ i18n "disabled" }}' :overlay-class-name="themeSwitcher.currentTheme">
                         <template slot="content">
-                          <div v-for="clientEmail in total.deactive"><span>[[ clientEmail ]]</span></div>
+                          <div v-for="email in total.deactive" :key="email"><bdi v-text="email"></bdi>
+                            <small v-if="clientComment(email)" class="panel-activity-client-comment" v-text="clientComment(email)"></small>
+                          </div>
                         </template>
                         <span class="bo-status-pill num" v-if="total.deactive.length">[[ total.deactive.length ]]</span>
                       </a-popover>
                       <a-popover title='{{ i18n "pages.clients.summaryExpired" }}' :overlay-class-name="themeSwitcher.currentTheme">
-                        <template slot="content"><div v-for="email in (accountSummary && accountSummary.expiredEmails) || []" :key="email">[[ email ]]</div></template>
+                        <template slot="content">
+                          <div v-for="email in (accountSummary && accountSummary.expiredEmails) || []" :key="email"><bdi v-text="email"></bdi>
+                            <small v-if="clientComment(email)" class="panel-activity-client-comment" v-text="clientComment(email)"></small>
+                          </div>
+                        </template>
                         <span class="bo-status-pill bo-status-pill--error num" v-if="accountSummary && accountSummary.expired">[[ accountSummary.expired ]]</span>
                       </a-popover>
                       <a-popover title='{{ i18n "depletingSoon" }}' :overlay-class-name="themeSwitcher.currentTheme">
                         <template slot="content">
-                          <div v-for="clientEmail in total.expiring"><span>[[ clientEmail ]]</span></div>
+                          <div v-for="email in total.expiring" :key="email"><bdi v-text="email"></bdi>
+                            <small v-if="clientComment(email)" class="panel-activity-client-comment" v-text="clientComment(email)"></small>
+                          </div>
                         </template>
                         <span class="bo-status-pill bo-status-pill--warn num" v-if="total.expiring.length">[[ total.expiring.length ]]</span>
                       </a-popover>
                       <a-popover title='{{ i18n "online" }}' :overlay-class-name="themeSwitcher.currentTheme">
                         <template slot="content">
-                          <div v-for="clientEmail in onlineClients"><span>[[ clientEmail ]]</span></div>
+                          <div v-for="email in onlineClients" :key="email"><bdi v-text="email"></bdi>
+                            <small v-if="clientComment(email)" class="panel-activity-client-comment" v-text="clientComment(email)"></small>
+                          </div>
                         </template>
                         <span class="bo-status-pill num" :style="{ background: 'var(--info-weak)', color: 'var(--info)' }" v-if="onlineClients.length">[[ onlineClients.length ]]</span>
                       </a-popover>
@@ -820,6 +830,7 @@
       loading(spinning = true) {
         this.loadingStates.spinning = spinning;
       },
+      clientComment(email) { return this.total.comments.get(accountKeyOf(email)) || ''; },
       async refreshAccountSummary() {
         if (this.accountSummaryLoading) return;
         this.accountSummaryLoading = true;
@@ -2046,6 +2057,7 @@
       total() {
         let down = 0, up = 0, allTime = 0;
         const identities = new Set();
+        const comments = new Map();
         let deactive = [], depleted = [], expiring = [];
         this.dbInbounds.forEach(dbInbound => {
           down += dbInbound.down;
@@ -2053,7 +2065,11 @@
           allTime += (dbInbound.allTime || (dbInbound.up + dbInbound.down));
           if (this.clientCount[dbInbound.id]) {
             const inbound = dbInbound.toInbound();
-            (inbound.clients || []).forEach(client => identities.add(String(client.email || '').trim().toLowerCase()));
+            (inbound.clients || []).forEach(client => {
+              const email = accountKeyOf(client.email);
+              identities.add(email);
+              if (client.comment) comments.set(email, client.comment);
+            });
             deactive = deactive.concat(this.clientCount[dbInbound.id].deactive);
             depleted = depleted.concat(this.clientCount[dbInbound.id].depleted);
             expiring = expiring.concat(this.clientCount[dbInbound.id].expiring);
@@ -2064,6 +2080,7 @@
           up: up,
           allTime: allTime,
           clients: identities.size,
+          comments,
           deactive: Array.from(new Map(deactive.map(email => [email.trim().toLowerCase(), email])).values()),
           depleted: Array.from(new Map(depleted.map(email => [email.trim().toLowerCase(), email])).values()),
           expiring: Array.from(new Map(expiring.map(email => [email.trim().toLowerCase(), email])).values()),

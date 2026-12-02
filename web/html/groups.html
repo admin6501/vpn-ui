@@ -5,9 +5,9 @@
   <a-button {{if not .perms.createGroup}}disabled{{end}} type="primary" icon="plus" @click="edit(null)">{{ i18n "pages.groups.add" }}</a-button>
   <a-button icon="reload" @click="load()"></a-button>
   <a-empty v-if="!groups.length" description='{{ i18n "pages.groups.noGroups" }}'></a-empty>
-  <a-list :data-source="groups">
+  <a-list class="bo-group-list" :data-source="groups">
     <a-list-item slot="renderItem" slot-scope="group">
-      <div><b>[[ group.name ]]</b> <a-tag v-if="group.pasarGuardId">PasarGuard #[[ group.pasarGuardId ]]</a-tag> <a-tag v-if="group.disabled" color="orange">{{ i18n "disabled" }}</a-tag><div>{{ i18n "pages.groups.members" }}: [[ group.members ]]</div>
+      <div class="bo-group-details"><b>[[ group.name ]]</b> <a-tag v-if="group.pasarGuardId">PasarGuard #[[ group.pasarGuardId ]]</a-tag> <a-tag v-if="group.disabled" color="orange">{{ i18n "disabled" }}</a-tag><div>{{ i18n "pages.groups.members" }}: [[ group.members ]]</div>
         <a-tag v-for="id in group.inboundIds" :key="id">[[ inboundName(id) ]]</a-tag>
       </div>
       <a-button {{if not .perms.editGroup}}disabled{{end}} slot="actions" @click="edit(group)">{{ i18n "edit" }}</a-button>

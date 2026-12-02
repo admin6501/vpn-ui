@@ -30,18 +30,19 @@ type ResellerService struct{}
 const oneGB = int64(1024 * 1024 * 1024)
 
 var (
-	ErrNotAReseller         = errors.New("that account is not a reseller")
-	ErrResellerNotFound     = errors.New("reseller not found")
-	ErrResellerNameTaken    = errors.New("that username is already taken")
-	ErrInsufficientBalance  = errors.New("not enough traffic left on your balance")
-	ErrResetNotOwned        = errors.New("you can only reset accounts you created")
-	ErrBelowMinCreate       = errors.New("below the minimum traffic you may create an account with")
-	ErrBelowMinAdd          = errors.New("below the minimum traffic you may add in one edit")
-	ErrUnlimitedAccount     = errors.New("you cannot create an account with unlimited traffic")
-	ErrInvalidQuota         = errors.New("that traffic quota is not a number of bytes an account can hold")
-	ErrClientNotOwned       = errors.New("not found")
-	ErrResellerHasClients   = errors.New("this reseller still owns accounts; delete them first")
-	ErrInboundNotAssignable = errors.New("you can only assign inbounds you have access to")
+	ErrNotAReseller            = errors.New("that account is not a reseller")
+	ErrResellerNotFound        = errors.New("reseller not found")
+	ErrResellerFreezeOwnerOnly = errors.New("only the panel owner can change a representative's freeze permission")
+	ErrResellerNameTaken       = errors.New("that username is already taken")
+	ErrInsufficientBalance     = errors.New("not enough traffic left on your balance")
+	ErrResetNotOwned           = errors.New("you can only reset accounts you created")
+	ErrBelowMinCreate          = errors.New("below the minimum traffic you may create an account with")
+	ErrBelowMinAdd             = errors.New("below the minimum traffic you may add in one edit")
+	ErrUnlimitedAccount        = errors.New("you cannot create an account with unlimited traffic")
+	ErrInvalidQuota            = errors.New("that traffic quota is not a number of bytes an account can hold")
+	ErrClientNotOwned          = errors.New("not found")
+	ErrResellerHasClients      = errors.New("this reseller still owns accounts; delete them first")
+	ErrInboundNotAssignable    = errors.New("you can only assign inbounds you have access to")
 )
 
 // gbToBytes converts a whole-GB operator setting. The levers an admin types are
@@ -1101,6 +1102,7 @@ type ResellerView struct {
 	MinAddGB            int  `json:"minAddGb"`
 	AllowOverview       bool `json:"allowOverview"`
 	AllowOverviewManage bool `json:"allowOverviewManage"`
+	AllowFreezeClient   bool `json:"allowFreezeClient"`
 
 	InboundIds  []int `json:"inboundIds"`
 	GroupIDs    []int `json:"groupIds"`
@@ -1132,6 +1134,7 @@ type ResellerSpec struct {
 	MinAddGB            int
 	AllowOverview       bool
 	AllowOverviewManage bool
+	AllowFreezeClient   *bool
 
 	// InboundIds is the exact set this reseller may sell on. Replaces whatever
 	// they had; empty means none, which is a legitimate state.
@@ -1243,6 +1246,7 @@ func (s *ResellerService) GetResellers(caller *model.User) ([]ResellerView, erro
 			MinAddGB:             p.MinAddGB,
 			AllowOverview:        p.AllowOverview,
 			AllowOverviewManage:  p.AllowOverviewManage,
+			AllowFreezeClient:    u.AllowFreezeClient,
 			InboundIds:           gs,
 			GroupIDs:             groupIDs,
 			ClientCount:          countBy[u.Id],
@@ -1310,6 +1314,9 @@ func (s *ResellerService) AssignableInbounds(caller *model.User) ([]InboundBrief
 
 // AddReseller creates a reseller and its profile.
 func (s *ResellerService) AddReseller(caller *model.User, spec ResellerSpec) (*model.User, error) {
+	if spec.AllowFreezeClient != nil && (caller == nil || !caller.IsPanelOwner) {
+		return nil, ErrResellerFreezeOwnerOnly
+	}
 	if err := s.validateGroupSpec(caller, nil, &spec); err != nil {
 		return nil, err
 	}
@@ -1367,6 +1374,7 @@ func (s *ResellerService) AddReseller(caller *model.User, spec ResellerSpec) (*m
 		IsReseller:           true,
 		RepresentativeRoleID: spec.RepresentativeRoleID,
 		Permissions:          0,
+		AllowFreezeClient:    spec.AllowFreezeClient != nil && *spec.AllowFreezeClient,
 	}
 	if spec.TwoFactorRequired != nil {
 		user.TwoFactorRequired = *spec.TwoFactorRequired
@@ -1452,6 +1460,9 @@ func (s *ResellerService) manageable(caller *model.User, id int) (*model.User, *
 // UpdateReseller edits a reseller. An empty password leaves the existing one
 // alone. AllowanceGB is ignored here; see Recharge.
 func (s *ResellerService) UpdateReseller(caller *model.User, id int, spec ResellerSpec) error {
+	if spec.AllowFreezeClient != nil && (caller == nil || !caller.IsPanelOwner) {
+		return ErrResellerFreezeOwnerOnly
+	}
 	user, profile, err := s.manageable(caller, id)
 	if err != nil {
 		return err
@@ -1532,6 +1543,9 @@ func (s *ResellerService) UpdateReseller(caller *model.User, id int, spec Resell
 	}
 	if spec.TwoFactorRequired != nil {
 		updates["two_factor_required"] = *spec.TwoFactorRequired
+	}
+	if spec.AllowFreezeClient != nil {
+		updates["allow_freeze_client"] = *spec.AllowFreezeClient
 	}
 	if !spec.Enable {
 		updates["session_version"] = gorm.Expr("session_version + 1")

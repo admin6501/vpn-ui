@@ -119,6 +119,22 @@ func TestSortAccountRowsByEnableState(t *testing.T) {
 	}
 }
 
+func TestSortAccountRowsByAutomaticRenewal(t *testing.T) {
+	rows := []AccountRow{
+		{Id: 1, Email: "off", AutoRenewCount: 6},
+		{Id: 2, Email: "two", AutoRenew: true, AutoRenewCount: 2},
+		{Id: 3, Email: "five", AutoRenew: true, AutoRenewCount: 5},
+	}
+	sortAccountRows(rows, nil, nil, AccountSortAutoRenewDesc)
+	if got := names(rows); !equal(got, []string{"five", "two", "off"}) {
+		t.Errorf("enabled first, then most renewals: %v", got)
+	}
+	sortAccountRows(rows, nil, nil, AccountSortAutoRenewAsc)
+	if got := names(rows); !equal(got, []string{"off", "two", "five"}) {
+		t.Errorf("disabled first, then fewest renewals: %v", got)
+	}
+}
+
 // Email comparison goes through accountKey, the case-insensitive trimmed form the
 // rest of the accounts layer identifies an account by. Sorting on the raw string
 // would put every capitalised address in a block of its own.

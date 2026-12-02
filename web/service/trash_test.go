@@ -59,7 +59,7 @@ func TestTrashClientPrivacyAndRestoreWithNewAllowance(t *testing.T) {
 		t.Fatalf("delete account: %v %v", ids, err)
 	}
 	rows, err := trash.List(&admin, TrashClient, 0)
-	if err != nil || len(rows) != 1 || rows[0].Name != account.Email || rows[0].Payload != "" {
+	if err != nil || len(rows) != 1 || rows[0].Name != account.Email || rows[0].Comment != account.Comment || rows[0].Payload != "" {
 		t.Fatalf("owner metadata: %+v %v", rows, err)
 	}
 	quota, days := int64(5<<30), int64(30)

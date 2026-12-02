@@ -109,6 +109,8 @@ body.dark #clients-table .ant-table-thead > tr > th.ant-table-column-has-sorters
 body.dark #clients-table .ant-table-thead > tr > th.ant-table-column-sort:hover {
   background-color:var(--dark-color-table-column-sorted-bg);
 }
+body.dark .bo-group-list .bo-group-details,
+body.dark #group-modal .ant-form-item-label > label { color:var(--text-2); }
 
 :is(.bo-shell,.login-app,.ant-modal,.ant-drawer,.ant-select-dropdown,.ant-dropdown,.ant-popover) .ant-table-tbody > tr > td {
   border-bottom:1px solid var(--border);
@@ -306,7 +308,8 @@ body.dark #balancer-modal .ant-form-extra {
 }
 
 /* Ant sets a separate text color on the label beside a locked checkbox. */
-body.dark #admin-modal :is(.ant-checkbox-wrapper, .ant-checkbox + span, .ant-form-item p) {
+body.dark #admin-modal :is(.ant-checkbox-wrapper, .ant-checkbox + span, .ant-form-item p),
+body.dark #reseller-modal .bo-freeze-permission .ant-checkbox-wrapper {
   color:var(--text-2);
 }
 :is(.bo-shell,.login-app,.ant-modal,.ant-drawer,.ant-select-dropdown,.ant-dropdown,.ant-popover) .ant-radio-checked .ant-radio-inner { border-color:var(--accent); }

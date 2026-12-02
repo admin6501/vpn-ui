@@ -21,7 +21,7 @@
       </tr>
       <tr v-for="(client, index) in inbound.settings.vlesses"
         :class="index % 2 == 1 ? ' client-table-odd-row' : ''">
-        <td>[[ client.email ]]</td>
+        <td><bdi v-text="client.email"></bdi><small v-if="client.comment" class="panel-activity-client-comment" v-text="client.comment"></small></td>
         <td>[[ client.id ]]</td>
       </tr>
     </table>

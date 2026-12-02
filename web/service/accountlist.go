@@ -173,6 +173,8 @@ const (
 	AccountSortOwnerReverse    = "owner-desc"
 	AccountSortInbounds        = "inbounds"
 	AccountSortInboundsReverse = "inbounds-desc"
+	AccountSortAutoRenewAsc    = "auto-renew-asc"
+	AccountSortAutoRenewDesc   = "auto-renew-desc"
 )
 
 // ListAccounts returns the accounts the caller may see, filtered and paged.
@@ -430,7 +432,8 @@ func sortAccountRows(rows []AccountRow, createdAt map[int]int64, online map[stri
 	case AccountSortName, AccountSortNameReverse, AccountSortNewest, AccountSortOldest,
 		AccountSortOnline, AccountSortOffline, AccountSortEnabled, AccountSortDisabled,
 		AccountSortTraffic, AccountSortTrafficLow, AccountSortDays, AccountSortDaysLongest,
-		AccountSortOwner, AccountSortOwnerReverse, AccountSortInbounds, AccountSortInboundsReverse:
+		AccountSortOwner, AccountSortOwnerReverse, AccountSortInbounds, AccountSortInboundsReverse,
+		AccountSortAutoRenewAsc, AccountSortAutoRenewDesc:
 	default:
 		sortKey = AccountSortNewest
 	}
@@ -511,6 +514,14 @@ func sortAccountRows(rows []AccountRow, createdAt map[int]int64, online map[stri
 		case AccountSortInbounds, AccountSortInboundsReverse:
 			order = cmp.Compare(len(a.Memberships), len(b.Memberships))
 			if sortKey == AccountSortInboundsReverse {
+				order = -order
+			}
+		case AccountSortAutoRenewAsc, AccountSortAutoRenewDesc:
+			if a.AutoRenew != b.AutoRenew {
+				return a.AutoRenew == (sortKey == AccountSortAutoRenewDesc)
+			}
+			order = cmp.Compare(a.AutoRenewCount, b.AutoRenewCount)
+			if sortKey == AccountSortAutoRenewDesc {
 				order = -order
 			}
 		}

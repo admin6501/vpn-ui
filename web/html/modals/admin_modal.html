@@ -93,6 +93,11 @@
         </a-row>
       </a-checkbox-group>
     </a-form-item>
+    <a-form-item v-if="adminModal.panelOwner && !adminModal.admin.isSuperAdmin && !adminModal.admin.isPanelOwner">
+      <div data-testid="allow-client-freeze">
+        <a-checkbox v-model="adminModal.admin.allowFreezeClient">{{ i18n "pages.admins.freezeClient" }}</a-checkbox>
+      </div>
+    </a-form-item>
   </a-form>
 </a-modal>
 
@@ -123,6 +128,7 @@
   };
 
   const adminModal = {
+    panelOwner: !!PERMS.panelOwner,
     title: '',
     visible: false,
     confirmLoading: false,
@@ -134,7 +140,7 @@
     allGroups: [],
     allRoles: [],
     canDemote: true,
-    admin: { id: 0, username: '', password: '', nickname: '', enable: true, isSuperAdmin: false, permissions: [], groupIds: [] },
+    admin: { id: 0, username: '', password: '', nickname: '', enable: true, isSuperAdmin: false, allowFreezeClient: false, permissions: [], groupIds: [] },
 
     permLabel(slug) {
       return PERMISSION_LABELS[slug] || slug;
@@ -173,11 +179,12 @@
           nickname: admin.nickname || '',
           enable: admin.enable,
           isSuperAdmin: admin.isSuperAdmin,
+          allowFreezeClient: !!admin.allowFreezeClient,
           permissions: admin.isSuperAdmin ? allPermissions.slice() : (admin.permissions || []).slice(),
           groupIds: admin.isSuperAdmin ? allGroups.map(ib=>ib.id) : (admin.groupIds || []).slice(),
         };
       } else {
-        this.admin = { adminRoleId: 0, isPanelOwner:false, id: 0, username: '', password: '', nickname: '', enable: true, isSuperAdmin: false, permissions: [], groupIds: [] };
+        this.admin = { adminRoleId: 0, isPanelOwner:false, id: 0, username: '', password: '', nickname: '', enable: true, isSuperAdmin: false, allowFreezeClient: false, permissions: [], groupIds: [] };
       }
       this.canDemote = !admin || admin.canDemote !== false;
       this.isSelf = isEdit && admin && admin.id === app.currentAdminId;
@@ -203,6 +210,7 @@
         isSuperAdmin: admin.isSuperAdmin,
         adminRoleId: admin.isSuperAdmin ? 0 : (Number(admin.adminRoleId) || 0),
         permissions: admin.isSuperAdmin ? [] : (admin.permissions.length ? admin.permissions : ['']),
+        ...(this.panelOwner && !admin.isSuperAdmin && !admin.isPanelOwner ? { allowFreezeClient: !!admin.allowFreezeClient } : {}),
         // A blank entry is how "none" is sent: an omitted key binds as nil server-side
         // and cannot be told apart from "leave the existing grants alone".
         groupIds: admin.isSuperAdmin ? [''] : (admin.groupIds.length ? admin.groupIds : ['']),

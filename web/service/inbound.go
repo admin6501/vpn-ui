@@ -3092,8 +3092,31 @@ type BulkClientUpdateRequest struct {
 	// It is deliberately NOT a second way to name targets. BulkUpdateClients does
 	// not read it at all; only the membership handler does, and that one applies
 	// its change through the accounts layer rather than through this applier.
-	InboundIds []int              `json:"inboundIds"`
-	Targets    []BulkClientTarget `json:"targets"`
+	InboundIds    []int              `json:"inboundIds"`
+	Targets       []BulkClientTarget `json:"targets"`
+	FreezeOwnerID int                `json:"-"`
+}
+
+func (req BulkClientUpdateRequest) CheckFreezeOwnership(db *gorm.DB) error {
+	if req.FreezeOwnerID == 0 || len(req.Targets) == 0 {
+		return nil
+	}
+	emails := make([]string, 0, len(req.Targets))
+	seen := make(map[string]bool, len(req.Targets))
+	for _, target := range req.Targets {
+		email := strings.ToLower(strings.TrimSpace(target.Email))
+		if !seen[email] {
+			seen[email] = true
+			emails = append(emails, email)
+		}
+	}
+	var matched int64
+	err := db.Table("accounts a").Where("LOWER(TRIM(a.email)) IN ?", emails).
+		Where(database.ActivityOwnerSQL+" = ?", req.FreezeOwnerID).Count(&matched).Error
+	if err == nil && matched != int64(len(emails)) {
+		return gorm.ErrRecordNotFound
+	}
+	return err
 }
 
 // BulkClientUpdateResult reports how many targeted clients were changed vs skipped
@@ -3159,6 +3182,9 @@ func (s *InboundService) BulkUpdateClients(req BulkClientUpdateRequest, audit ..
 			err = tx.Commit().Error
 		}
 	}()
+	if err = req.CheckFreezeOwnership(tx); err != nil {
+		return result, touched, err
+	}
 	release, err := database.HoldAccountAudit(tx, audit...)
 	if err != nil {
 		return result, touched, err

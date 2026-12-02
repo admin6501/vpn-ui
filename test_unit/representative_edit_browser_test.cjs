@@ -6,10 +6,12 @@ const {chromium}=require('playwright');
  try{
   const page=await browser.newPage({viewport:{width:1280,height:900}});page.setDefaultTimeout(10000);
   const errors=[];page.on('pageerror',e=>errors.push(String(e)));
+  const panelOwner=!process.env.REPRESENTATIVE_EDIT_KIND.includes('delegated');
   await page.goto(process.env.REPRESENTATIVE_EDIT_URL,{waitUntil:'networkidle'});
   await page.waitForFunction(()=>typeof app!=='undefined'&&Array.isArray(app.resellers)&&app.resellers.length===1);
   await page.evaluate(()=>app.openEdit(app.resellers[0]));
   await page.locator('#reseller-modal .ant-modal').waitFor();
+  if(panelOwner) await page.getByTestId('allow-client-freeze').locator('input').check();
   if(process.env.REPRESENTATIVE_EDIT_KIND==='owner'){
    await page.waitForFunction(()=>resellerModal.availableGroups.length===2);
    await page.locator('#reseller-modal .ant-checkbox-wrapper').filter({hasText:'Additional group'}).locator('input[type=checkbox]').check();
@@ -31,12 +33,14 @@ const {chromium}=require('playwright');
   await page.locator('#reseller-modal .ant-modal-footer button.ant-btn-primary').click();
   const savedResponse=await response;
   const payload=new URLSearchParams(savedResponse.request().postData());
+  assert.equal(payload.get('allowFreezeClient'),panelOwner?'true':null);
   assert.equal(payload.has('inboundIds'),false);assert.equal(payload.has('groupIds'),true);
   const result=await savedResponse.json();
   assert.equal(result.success,true,JSON.stringify({result,errors}));
   await page.waitForFunction(()=>!resellerModal.visible&&app.resellers[0].nickname==='Edited in browser'&&app.resellers[0].twoFactorRequired);
   await page.reload({waitUntil:'networkidle'});
   await page.waitForFunction(()=>Array.isArray(app.resellers)&&app.resellers[0]&&app.resellers[0].nickname==='Edited in browser'&&app.resellers[0].twoFactorRequired);
+  assert.equal(await page.evaluate(()=>app.resellers[0].allowFreezeClient),panelOwner);
   if(process.env.REPRESENTATIVE_EDIT_KIND==='owner'){
    const groups=await page.evaluate(()=>app.allGroups);
    assert.equal(groups.length,2);

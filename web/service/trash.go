@@ -426,13 +426,22 @@ func trashScope(db *gorm.DB, user *model.User, kind string) *gorm.DB {
 	}
 }
 
-func (TrashService) List(user *model.User, kind string, before int64) ([]model.PanelTrash, error) {
-	rows := []model.PanelTrash{}
+type TrashListEntry struct {
+	model.PanelTrash
+	Comment string `json:"comment,omitempty"`
+}
+
+func (TrashService) List(user *model.User, kind string, before int64) ([]TrashListEntry, error) {
+	rows := []TrashListEntry{}
 	q := trashScope(database.GetDB(), user, kind)
 	if before > 0 {
 		q = q.Where("id < ?", before)
 	}
-	err := q.Select("id, kind, name, client_count, deleted_at").Order("id DESC").Limit(ActivityPageSize + 1).Find(&rows).Error
+	err := q.Select(`id, kind, name, client_count, deleted_at,
+		CASE WHEN kind='client' AND json_valid(payload)
+			THEN COALESCE(json_extract(payload, '$.Clients[0].Account.comment'), '')
+			ELSE '' END AS comment`).
+		Order("id DESC").Limit(ActivityPageSize + 1).Scan(&rows).Error
 	return rows, err
 }
 

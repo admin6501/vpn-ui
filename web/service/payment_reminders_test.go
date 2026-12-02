@@ -28,6 +28,7 @@ func TestPaymentReminderLifecycle(t *testing.T) {
 			t.Fatalf("stored reminder preference: %t, %v", owner.PaymentReminders, err)
 		}
 	}
+	entry := map[string]any{"email": "customer", "comment": "Payment contact", "enable": true, "totalGB": float64(5 * gb), "expiryTime": float64(-7 * dayMillis)}
 	pending := func(kind string) int64 {
 		t.Helper()
 		rows, err := activity.PendingPayments(&owner, 0)
@@ -41,7 +42,7 @@ func TestPaymentReminderLifecycle(t *testing.T) {
 		if kind == "" && len(rows) == 0 {
 			return 0
 		}
-		if kind == "" || len(rows) != 1 || rows[0].Kind != kind || rows[0].Email != "customer" ||
+		if kind == "" || len(rows) != 1 || rows[0].Kind != kind || rows[0].Email != "customer" || rows[0].Comment != entry["comment"] ||
 			len(notice.Names) != 1 || notice.Names[0] != "customer" {
 			t.Fatalf("expected pending %q, got %+v and %+v", kind, rows, notice)
 		}
@@ -63,7 +64,6 @@ func TestPaymentReminderLifecycle(t *testing.T) {
 	if err := activity.SetChangeLogging(false); err != nil {
 		t.Fatal(err)
 	}
-	entry := map[string]any{"email": "customer", "enable": true, "totalGB": float64(5 * gb), "expiryTime": float64(-7 * dayMillis)}
 	account, err := accounts.SaveAccountWithoutInbound(entry, owner.Id)
 	if err != nil {
 		t.Fatal(err)

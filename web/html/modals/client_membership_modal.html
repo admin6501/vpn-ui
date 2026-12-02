@@ -104,7 +104,7 @@
           </a-input>
         </div>
         <a-row :gutter="12">
-          <a-col :span="12">
+          <a-col :xs="24" :sm="12">
             <div class="bo-cf-field">
               <label>{{ i18n "pages.clients.telegramId" }}</label>
               <a-input-number v-model="clientMembershipModal.client.tgId" :min="0"
@@ -112,7 +112,7 @@
                 :style="{ width: '100%' }"></a-input-number>
             </div>
           </a-col>
-          <a-col :span="12">
+          <a-col :xs="24" :sm="12">
             <div class="bo-cf-field">
               <label>{{ i18n "subscription.subId" }}</label>
               <a-input v-model.trim="clientMembershipModal.client.subId">
@@ -192,6 +192,13 @@
                   :disabled-date="d => clientMembershipModal.isPastDate(d)"
                   @change="d => clientMembershipModal.setExpiryDate(d)"
                   :style="{ width: '100%' }"></a-date-picker>
+                <a-select v-if="!clientMembershipModal.dateMode" class="bo-cf-duration-unit"
+                  :value="clientMembershipModal.durationUnit" @change="v => clientMembershipModal.setDurationUnit(v)"
+                  aria-label='{{ i18n "pages.client.expireDays" }}' :dropdown-class-name="themeSwitcher.currentTheme">
+                  <a-select-option value="days">{{ i18n "pages.clients.summaryDays" }}</a-select-option>
+                  <a-select-option value="months">{{ i18n "pages.clients.summaryMonths" }}</a-select-option>
+                  <a-select-option value="years">{{ i18n "pages.clients.summaryYears" }}</a-select-option>
+                </a-select>
                 <!-- Hidden while the deadline is a delay rather than a date: with
                      Start After First Use on, the stored value counts from a
                      connection that has not happened yet, so no calendar day names
@@ -467,6 +474,7 @@
     },
     quotaUnit: 'GB',
     days: 0,
+    durationUnit: 'days',
     client: {},
     row: null,
     tab: 'identity',
@@ -640,6 +648,7 @@
       this.okText = row ? '{{ i18n "sure" }}' : '{{ i18n "pages.clients.add" }}';
       this.tab = 'identity';
       this.pickDate = false;
+      this.durationUnit = 'days';
       this.daysTouched = false;
       this.storedExpiry = row ? (Number(row.expiryTime) || 0) : 0;
       if (row) {
@@ -766,6 +775,9 @@
     },
     // The calendar is only offered while the deadline IS a date.
     get dateMode() { return this.pickDate && !this.delayedStart; },
+    get durationDays() {
+      return this.days * ({ days: 1, months: 30, years: 365 }[this.durationUnit] || 1);
+    },
     // The deadline as a moment, for the picker. A NEGATIVE expiry is a delayed
     // start and has no date yet, so the picker shows nothing rather than 1970. An
     // untouched deadline shows the stored date exactly, not the rounded day count
@@ -774,11 +786,15 @@
       if (this.delayedStart) return null;
       if (!this.daysTouched && this.storedExpiry > 0) return moment(this.storedExpiry);
       if (!this.days) return null;
-      return moment(Date.now() + this.days * 86400000);
+      return moment(Date.now() + this.durationDays * 86400000);
     },
     setDays(v) {
       this.days = Math.max(0, Number(v) || 0);
       this.daysTouched = true;
+    },
+    setDurationUnit(unit) {
+      this.durationUnit = unit;
+      if (this.days) this.daysTouched = true;
     },
     setDelayedStart(v) {
       this.delayedStart = v;
@@ -814,6 +830,7 @@
     // shows back (now + N days) lands on the day that was clicked.
     setExpiryDate(d) {
       this.daysTouched = true;
+      this.durationUnit = 'days';
       if (!d) { this.days = 0; return; }
       const days = d.clone().startOf('day').diff(moment().startOf('day'), 'days');
       this.days = Math.max(0, days);
@@ -821,7 +838,7 @@
     get expiresText() {
       if (this.expiredAlready && !this.daysTouched) return '{{ i18n "pages.clients.summaryExpired" }}';
       if (!this.days) return '{{ i18n "pages.clients.summaryNever" }}';
-      return this.days + ' {{ i18n "pages.clients.summaryDays" }}';
+      return this.durationDays + ' {{ i18n "pages.clients.summaryDays" }}';
     },
     // What to store for the deadline. Untouched, that is whatever was already
     // there, byte for byte: a form that only DISPLAYS a value must not rewrite it
@@ -830,7 +847,8 @@
     postedExpiry() {
       if (!this.daysTouched && this.isEdit) return this.storedExpiry;
       if (!this.days) return 0;
-      return this.delayedStart ? -(this.days * 86400000) : Date.now() + this.days * 86400000;
+      const duration = Math.round(this.durationDays * 86400000);
+      return this.delayedStart ? -duration : Date.now() + duration;
     },
 
     // The account's own credential columns, and which protocols read each one.
@@ -1196,7 +1214,7 @@
         // Store the full package period, never the remaining days displayed on
         // an untouched edit. It survives first use, freezing and expiry.
         ...((!this.isEdit || this.daysTouched)
-          ? { renewalDuration: Math.round((Number(this.days) || 0) * 86400000) }
+          ? { renewalDuration: Math.round(this.durationDays * 86400000) }
           : {}),
         // Read by the accounts layer, ignored by every daemon. `id` cannot carry
         // the VPN login name here because this entry may be a vmess one, where it

@@ -112,8 +112,8 @@ func (a *InboundController) initRouter(g *gin.RouterGroup) {
 	// cannot be told apart. Same guards as any other client edit, plus `owns` because
 	// the inbound being changed is the one in the path.
 	g.POST("/:id/setMembershipEnable/:email", requirePerm(model.PermEditClient), owns, ownsClient, a.setMembershipEnable)
-	g.POST("/bulkUpdateClients", requirePerm(model.PermBulkOperation), a.bulkUpdateClients)
-	g.POST("/bulkPreview", requirePerm(model.PermBulkOperation), a.bulkPreview)
+	g.POST("/bulkUpdateClients", a.bulkUpdateClients)
+	g.POST("/bulkPreview", a.bulkPreview)
 	// Adding or removing MEMBERSHIPS in bulk. Deliberately its own route rather
 	// than two more ops on bulkUpdateClients: that applier rewrites
 	// settings.clients in place and leaves the accounts layer to be re-synced
@@ -1659,6 +1659,24 @@ func (a *InboundController) validateMembershipSet(inboundIds []int) error {
 // Writes nothing, reserves nothing. What it returns is advice: the confirmed run
 // goes through bulkUpdateClients as normal and is priced again from scratch
 // there, so a stale or tampered preview cannot buy anything.
+func authorizeClientBulk(c *gin.Context, req *service.BulkClientUpdateRequest) bool {
+	if req.Op != "freeze" && req.Op != "unfreeze" {
+		return authorizePermission(c, model.PermBulkOperation)
+	}
+	user := session.GetLoginUser(c)
+	if !canFreezeClients(user) {
+		deny(c, http.StatusForbidden, "pages.admins.forbidden", landingPath(c))
+		return false
+	}
+	if !user.IsSuperAdmin && !user.IsPanelOwner {
+		req.FreezeOwnerID = user.Id
+	}
+	if isRepresentative(user) {
+		user.IsReseller = true
+	}
+	return true
+}
+
 func (a *InboundController) bulkPreview(c *gin.Context) {
 	var body struct {
 		Data string `form:"data" json:"data"`
@@ -1670,6 +1688,13 @@ func (a *InboundController) bulkPreview(c *gin.Context) {
 	var req service.BulkClientUpdateRequest
 	if err := json.Unmarshal([]byte(body.Data), &req); err != nil {
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
+		return
+	}
+	if !authorizeClientBulk(c, &req) {
+		return
+	}
+	if err := req.CheckFreezeOwnership(database.GetDB()); err != nil {
+		denyNotFound(c)
 		return
 	}
 	ids := make([]int, 0, len(req.Targets))
@@ -1699,6 +1724,13 @@ func (a *InboundController) bulkUpdateClients(c *gin.Context) {
 	var req service.BulkClientUpdateRequest
 	if err := json.Unmarshal([]byte(body.Data), &req); err != nil {
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
+		return
+	}
+	if !authorizeClientBulk(c, &req) {
+		return
+	}
+	if err := req.CheckFreezeOwnership(database.GetDB()); err != nil {
+		denyNotFound(c)
 		return
 	}
 	// Targets are a JSON array in the body. Reject the whole batch unless the caller

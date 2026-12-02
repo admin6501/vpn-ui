@@ -60,6 +60,7 @@
   // them the same way.
   // Presentation only, as always: the server re-checks all four.
   function isBulkOpAllowed(op) {
+    if (op === 'freeze' || op === 'unfreeze') return !!PERMS.freezeClient;
     if (op === 'subDays' && RESELLER.isReseller) return false;
     if (op === 'addDays' && (Number(RESELLER.daysPerGb) || 0) > 0) return false;
     if (BULK_MEMBERSHIP_OPS.includes(op) && RESELLER.isReseller) return false;
@@ -758,7 +759,7 @@
         // Freeze/unfreeze reuse the bulk endpoint (single target) so the time-lock math
         // lives in one place (the backend). Freeze disables + locks remaining days;
         // unfreeze re-enables + resumes them.
-        if (!client || !client.email) return;
+        if (!PERMS.freezeClient || !client || !client.email) return;
         const op = this.isFrozen(client) ? 'unfreeze' : 'freeze';
         this.loading();
         try {

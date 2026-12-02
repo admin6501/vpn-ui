@@ -260,6 +260,25 @@
                     </div>
                   </template>
 
+                  <template slot="autoRenewCol" slot-scope="text, row">
+                    <a-tooltip :overlay-class-name="themeSwitcher.currentTheme">
+                      <template slot="title">[[ autoRenewStatus(row) ]]</template>
+                      <span class="bo-renew-status" :class="{ 'bo-renew-status--enabled': row.autoRenew }"
+                        role="img" :aria-label="autoRenewStatus(row)">
+                        <span class="bo-renew-ring" aria-hidden="true">
+                          <svg viewBox="0 0 48 48" focusable="false">
+                            <g v-for="arrow in 3" :key="arrow" :transform="'rotate(' + ((arrow - 1) * 120) + ' 24 24)'">
+                              <path d="M6.5 20 A18 18 0 0 1 24 6" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"></path>
+                              <path d="M23 1.5 L31 6 L23 10.5 Z" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round"></path>
+                            </g>
+                          </svg>
+                          <bdi :class="{ 'bo-renew-count--wide': row.autoRenewCount > 999 }">[[ row.autoRenewCount || 0 ]]</bdi>
+                        </span>
+                        <span class="bo-renew-pill" aria-hidden="true">[[ row.autoRenew ? '{{ i18n "enabled" }}' : '{{ i18n "disabled" }}' ]]</span>
+                      </span>
+                    </a-tooltip>
+                  </template>
+
                   <!-- Account-level only, and two controls rather than five. Enable
                        stays out because it is the one an operator reaches for
                        without reading, and because its state has to be VISIBLE from
@@ -324,7 +343,7 @@
                           <!-- Freeze locks the remaining days instead of letting them
                                tick away while the account is off, so a customer who
                                pauses for a month keeps the month. -->
-                          <a-menu-item key="freeze" v-if="isServed(row)">
+                          <a-menu-item key="freeze" v-if="isServed(row) && canFreezeAccount(row)">
                             <a-icon type="pause-circle"></a-icon>
                             [[ isAccountFrozen(row) ? '{{ i18n "pages.client.unfreeze" }}'
                                                     : '{{ i18n "pages.client.freeze" }}' ]]
@@ -607,6 +626,7 @@
       columnSorts() {
         return {
           email: ['name', 'name-desc', 'ascend'],
+          autoRenew: ['auto-renew-asc', 'auto-renew-desc', 'descend'],
           owner: ['owner', 'owner-desc', 'ascend'],
           used: ['traffic-low', 'traffic', 'descend'],
           expiry: ['days', 'days-longest', 'descend'],
@@ -626,16 +646,24 @@
         };
         return [
           col('email', '{{ i18n "pages.clients.email" }}', 'accountCol'),
-          col('owner', '{{ i18n "pages.client.owner" }}', 'ownerCol', { width: '15%' }),
-          col('used', '{{ i18n "pages.clients.quota" }}', 'dataCol', { width: '13%' }),
-          col('expiry', '{{ i18n "pages.clients.expiry" }}', 'expiresCol', { width: '12%' }),
-          col('inbounds', '{{ i18n "pages.clients.inbounds" }}', 'servingCol', { width: '11%' }),
-          col('lastOnline', '{{ i18n "lastOnline" }}', 'seenCol', { width: '14%' }),
+          col('autoRenew', '{{ i18n "pages.clients.autoRenew" }}', 'autoRenewCol', { width: '10%', align: 'center' }),
+          col('owner', '{{ i18n "pages.client.owner" }}', 'ownerCol', { width: '14%' }),
+          col('used', '{{ i18n "pages.clients.quota" }}', 'dataCol', { width: '12%' }),
+          col('expiry', '{{ i18n "pages.clients.expiry" }}', 'expiresCol', { width: '10%' }),
+          col('inbounds', '{{ i18n "pages.clients.inbounds" }}', 'servingCol', { width: '10%' }),
+          col('lastOnline', '{{ i18n "lastOnline" }}', 'seenCol', { width: '12%' }),
           col('actions', '{{ i18n "enabled" }} / {{ i18n "disabled" }}', 'rowCol', { width: 150, align: 'right' }),
         ];
       },
     },
     methods: {
+      autoRenewStatus(row) {
+        const status = row.autoRenew ? '{{ i18n "enabled" }}' : '{{ i18n "disabled" }}';
+        return status + ' · {{ i18n "pages.clients.autoRenewUsed" }}: ' + (row.autoRenewCount || 0);
+      },
+      canFreezeAccount(row) {
+        return !!PERMS.freezeClient && (!!PERMS.panelOwner || !!PERMS.superAdmin || row.ownerId === {{ .me }});
+      },
       rateText(row, direction) {
         const email = String(row.email || '').trim().toLowerCase();
         const live = this.liveRates[email];
@@ -1274,6 +1302,7 @@
       // One bulk call carrying every membership as a target, so the time-lock maths
       // stays server-side and the whole account freezes or thaws in one write.
       async toggleAccountFreeze(row) {
+        if (!this.canFreezeAccount(row)) return;
         const targets = this.accountTargets(row);
         if (!targets.length) return;
         const op = this.isAccountFrozen(row) ? 'unfreeze' : 'freeze';

@@ -26,11 +26,13 @@ const {chromium}=require('playwright');
   await page.locator('.ant-select-dropdown:visible .ant-select-dropdown-menu-item').filter({hasText:'Location operator'}).click();
   if(!await page.evaluate(()=>adminModal.admin.permissions.includes('manageNodes')))throw Error('role selection did not inherit permissions');
   await page.locator('#admin-modal .ant-checkbox-wrapper').filter({hasText:'Admin group A'}).locator('input').check();
+  await page.getByTestId('allow-client-freeze').locator('input').check();
   const saved=page.waitForResponse(r=>r.url().endsWith('/admins/add'));
 
   await page.locator('#admin-modal .ant-modal-footer button.ant-btn-primary').click();
   const response=await saved;const payload=new URLSearchParams(response.request().postData());
   if(payload.has('inboundIds')||!payload.has('groupIds'))throw Error('admin form submitted individual inbounds');
+  if(payload.get('allowFreezeClient')!=='true')throw Error('per-admin freeze grant missing');
   await page.waitForFunction(()=>app.admins.some(u=>u.username==='operator' && u.adminRoleName==='Location operator' && u.groupIds.length===1 && u.permissions.includes('accessGroups')));
 
   await page.evaluate(async()=>{await app.loadRoles()});
@@ -43,6 +45,7 @@ const {chromium}=require('playwright');
   await page.evaluate(()=>app.openEdit(app.admins.find(u=>u.username==='operator')));
   const adminModalDialog=page.locator('#admin-modal .ant-modal');
   await adminModalDialog.waitFor();
+  if (!await adminModalDialog.getByTestId('allow-client-freeze').locator('input').isChecked()) throw Error('freeze grant was not restored for the role-based admin');
   for(const ultra of [false,true]){
    const colors=await adminModalDialog.evaluate((dialog,ultra)=>{
     if(themeSwitcher.isUltra!==ultra)themeSwitcher.toggleUltra();

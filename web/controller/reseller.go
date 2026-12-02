@@ -2,6 +2,7 @@ package controller
 
 import (
 	"errors"
+	"net/http"
 	"strconv"
 
 	"github.com/mhsanaei/3x-ui/v2/database/model"
@@ -48,7 +49,8 @@ type resellerForm struct {
 	AllowOverview bool `json:"allowOverview" form:"allowOverview"`
 	// AllowOverviewManage turns that overview from a showcase into a page that can
 	// act. No effect unless AllowOverview is on.
-	AllowOverviewManage bool `json:"allowOverviewManage" form:"allowOverviewManage"`
+	AllowOverviewManage bool  `json:"allowOverviewManage" form:"allowOverviewManage"`
+	AllowFreezeClient   *bool `json:"allowFreezeClient" form:"allowFreezeClient"`
 
 	// InboundIds arrives as repeated `inboundIds` keys (Qs arrayFormat:'repeat').
 	// A blank entry is how the UI sends "none": an omitted field would bind as nil
@@ -107,6 +109,7 @@ func (f *resellerForm) spec() service.ResellerSpec {
 		MinAddGB:             f.MinAddGB,
 		AllowOverview:        f.AllowOverview,
 		AllowOverviewManage:  f.AllowOverviewManage,
+		AllowFreezeClient:    f.AllowFreezeClient,
 		InboundIds:           f.inboundIds(),
 		GroupIDs:             f.groupIDs(),
 	}
@@ -204,6 +207,10 @@ func (a *ResellerController) add(c *gin.Context) {
 		return
 	}
 	_, err := a.resellerService.AddReseller(session.GetLoginUser(c), form.spec())
+	if errors.Is(err, service.ErrResellerFreezeOwnerOnly) {
+		deny(c, http.StatusForbidden, "pages.admins.ownerOnly", landingPath(c))
+		return
+	}
 	if err != nil {
 		jsonMsg(c, I18nWeb(c, "pages.resellers.add"), err)
 		return
@@ -223,6 +230,10 @@ func (a *ResellerController) update(c *gin.Context) {
 		return
 	}
 	err = a.resellerService.UpdateReseller(session.GetLoginUser(c), id, form.spec())
+	if errors.Is(err, service.ErrResellerFreezeOwnerOnly) {
+		deny(c, http.StatusForbidden, "pages.admins.ownerOnly", landingPath(c))
+		return
+	}
 	if err != nil {
 		jsonMsg(c, I18nWeb(c, "pages.resellers.edit"), err)
 		return

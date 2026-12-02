@@ -10,6 +10,12 @@ const {chromium}=require('playwright');
   await page.waitForFunction(()=>typeof app!=='undefined'&&Array.isArray(app.groups)&&app.groups.length===3);
   await page.getByText('Original backup group',{exact:true}).waitFor();
   await page.getByText('PasarGuard #27',{exact:true}).waitFor();
+  await page.evaluate(()=>{if(!document.body.classList.contains('dark')) themeSwitcher.toggleTheme();});
+  await page.waitForFunction(()=>document.body.classList.contains('dark'));
+  assert.ok(await page.locator('.bo-group-details').first().evaluate(details=>{
+   const reference=document.createElement('span');reference.style.color='var(--text-2)';details.append(reference);
+   return getComputedStyle(details.querySelector('b')).color===getComputedStyle(reference).color;
+  }),'group details use the theme gray in dark mode');
   await page.evaluate(()=>app.edit(app.groups[0]));
   await page.locator('.ant-modal:visible input').first().fill('Shared group');
   // Use the real Ant Select to include the second inbound.
@@ -30,6 +36,14 @@ const {chromium}=require('playwright');
   await page.evaluate(()=>app.openAdd());
   await page.locator('#client-membership-modal .ant-modal').waitFor();
   await page.locator('#client-membership-modal input').first().fill('new-group-user');
+  const durationUnit=page.locator('#client-membership-modal .bo-cf-duration-unit');
+  assert.equal(await page.evaluate(()=>clientMembershipModal.durationUnit),'days');
+  await page.evaluate(()=>clientMembershipModal.setDays(2));
+  for (const [index, unit, days] of [[2,'years',730],[1,'months',60]]) {
+   await durationUnit.locator('.ant-select-selection').click();
+   await page.locator('.ant-select-dropdown:visible .ant-select-dropdown-menu-item').nth(index).click();
+   assert.deepEqual(await page.evaluate(()=>[clientMembershipModal.durationUnit,clientMembershipModal.durationDays]),[unit,days]);
+  }
   await page.evaluate(()=>clientMembershipModal.tab='inbounds');
   const choice=page.locator('#client-membership-modal .bo-cf-ib').filter({hasText:'Shared group'});
   await choice.locator('input[type=checkbox]').check();
@@ -41,6 +55,7 @@ const {chromium}=require('playwright');
   await page.waitForFunction(()=>!clientMembershipModal.visible);
   await page.reload({waitUntil:'networkidle'});
   await page.waitForFunction(()=>Array.isArray(app.clients)&&app.clients.some(x=>x.email==='new-group-user'&&x.memberships.length===2&&x.groupIds.length===1));
+  assert.equal(await page.evaluate(()=>app.clients.find(x=>x.email==='new-group-user').renewalDuration),60*86400000);
   for (const enable of [false,true]) {
    const saved=page.waitForResponse(r=>r.url().endsWith('/inbounds/saveAccount'));
    await page.evaluate(enable=>app.toggleEnable(app.clients.find(x=>x.email==='new-group-user'),enable),enable);
@@ -55,6 +70,14 @@ const {chromium}=require('playwright');
   const edit=page.locator('#client-membership-modal .ant-modal');await edit.waitFor();
   const bounds=await edit.boundingBox(), button=await edit.getByTestId('client-edit-reset-traffic').boundingBox();
   assert.ok(button&&button.x>=bounds.x&&button.x+button.width<=bounds.x+bounds.width,'reset button fits the mobile edit form');
+  assert.ok(await durationUnit.evaluate(unit=>{
+   const row=unit.parentElement;
+   const bounds=row.getBoundingClientRect();
+   return [...row.querySelectorAll('.ant-input-number, .bo-cf-duration-unit, .bo-cf-iconbtn')].every(element=>{
+    const box=element.getBoundingClientRect();
+    return box.left>=bounds.left-1&&box.right<=bounds.right+1;
+   });
+  }),'duration input, unit and calendar fit the mobile form');
   await page.evaluate(()=>{clientMembershipModal.totalGb=17;clientMembershipModal.client.email='unsaved-name';});
   let resets=0;page.on('request',r=>{if(r.url().includes('/resetClientTraffic/'))resets++;});
   await edit.getByTestId('client-edit-reset-traffic').click();

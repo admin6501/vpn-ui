@@ -272,54 +272,64 @@ func wantsHTML(c *gin.Context) bool {
 // requirePerm gates a route on a single permission. Super admins always pass.
 func requirePerm(perm model.Permission) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		user := session.GetLoginUser(c)
-		if user == nil {
-			// Logged out, deleted mid-session, or disabled.
-			deny(c, http.StatusUnauthorized, "pages.login.loginAgain", c.GetString("base_path"))
-			return
+		if authorizePermission(c, perm) {
+			c.Next()
 		}
-		resetAction := strings.Contains(c.FullPath(), "resetClientTraffic") || strings.Contains(c.FullPath(), "resetAll")
-		allowed := user.Can(perm)
-		if resetAction && user.RepresentativeRoleID > 0 && isRepresentative(user) {
-			allowed = user.RepresentativeRole != nil && user.RepresentativeRole.Policy().Allows("users", "reset_usage", user.RepresentativeLimited, user.Id, user.Id)
-		}
-		if !allowed {
-			// Authenticated but not allowed: send a page navigation to a page this
-			// caller can actually open rather than to a dead end. It used to be the
-			// overview unconditionally, which only worked while the overview was
-			// ungated.
-			deny(c, http.StatusForbidden, "pages.admins.forbidden", landingPath(c))
-			return
-		}
-		if user.RepresentativeRoleID > 0 && isRepresentative(user) {
-			action := ""
-			if strings.Contains(c.FullPath(), "resetClientTraffic") || strings.Contains(c.FullPath(), "resetAll") {
-				action = "reset_usage"
-			}
-			if action != "" && (user.RepresentativeRole == nil || !user.RepresentativeRole.Policy().Allows("users", action, user.RepresentativeLimited, user.Id, user.Id)) {
-				deny(c, http.StatusForbidden, "pages.admins.forbidden", landingPath(c))
-				return
-			}
-			// IsReseller selects the native ownership envelope. Resolve it per
-			// request so a role may read ALL users but update only OWN users.
-			if action == "" {
-				switch perm {
-				case model.PermAccessInbounds:
-					action = "read"
-				case model.PermCreateClient:
-					action = "create"
-				case model.PermEditClient, model.PermBulkOperation:
-					action = "update"
-				case model.PermDeleteClient:
-					action = "delete"
-				}
-			}
-			if action != "" {
-				user.IsReseller = action == "create" || user.RepresentativeRole.Policy().Scope("users", action) != 2
-			}
-		}
-		c.Next()
 	}
+}
+
+func authorizePermission(c *gin.Context, perm model.Permission) bool {
+	user := session.GetLoginUser(c)
+	if user == nil {
+		// Logged out, deleted mid-session, or disabled.
+		deny(c, http.StatusUnauthorized, "pages.login.loginAgain", c.GetString("base_path"))
+		return false
+	}
+	resetAction := strings.Contains(c.FullPath(), "resetClientTraffic") || strings.Contains(c.FullPath(), "resetAll")
+	allowed := user.Can(perm)
+	if resetAction && user.RepresentativeRoleID > 0 && isRepresentative(user) {
+		allowed = user.RepresentativeRole != nil && user.RepresentativeRole.Policy().Allows("users", "reset_usage", user.RepresentativeLimited, user.Id, user.Id)
+	}
+	if !allowed {
+		// Authenticated but not allowed: send a page navigation to a page this
+		// caller can actually open rather than to a dead end. It used to be the
+		// overview unconditionally, which only worked while the overview was
+		// ungated.
+		deny(c, http.StatusForbidden, "pages.admins.forbidden", landingPath(c))
+		return false
+	}
+	if user.RepresentativeRoleID > 0 && isRepresentative(user) {
+		action := ""
+		if strings.Contains(c.FullPath(), "resetClientTraffic") || strings.Contains(c.FullPath(), "resetAll") {
+			action = "reset_usage"
+		}
+		if action != "" && (user.RepresentativeRole == nil || !user.RepresentativeRole.Policy().Allows("users", action, user.RepresentativeLimited, user.Id, user.Id)) {
+			deny(c, http.StatusForbidden, "pages.admins.forbidden", landingPath(c))
+			return false
+		}
+		// IsReseller selects the native ownership envelope. Resolve it per
+		// request so a role may read ALL users but update only OWN users.
+		if action == "" {
+			switch perm {
+			case model.PermAccessInbounds:
+				action = "read"
+			case model.PermCreateClient:
+				action = "create"
+			case model.PermEditClient, model.PermBulkOperation:
+				action = "update"
+			case model.PermDeleteClient:
+				action = "delete"
+			}
+		}
+		if action != "" {
+			user.IsReseller = action == "create" || user.RepresentativeRole.Policy().Scope("users", action) != 2
+		}
+	}
+	return true
+}
+
+func canFreezeClients(user *model.User) bool {
+	return user != nil && user.Enable && (user.IsPanelOwner || user.IsSuperAdmin || user.AllowFreezeClient)
 }
 
 // requireSuperAdmin gates the escalation-class routes that no permission bit can

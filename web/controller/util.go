@@ -173,6 +173,7 @@ func templatePerms(c *gin.Context) map[string]bool {
 	// entry, and would get it wrong once.
 	perms["accessOverview"] = overviewAccess(user)
 	perms["manageOverview"] = overviewManage(user)
+	perms["freezeClient"] = canFreezeClients(user)
 	return perms
 }
 

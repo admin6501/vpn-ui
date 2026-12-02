@@ -29,18 +29,19 @@ var (
 // returning model.User: it carries the permission slugs, and it keeps the password
 // hash and TOTP secret from ever being serialized.
 type AdminView struct {
-	IsPanelOwner    bool     `json:"isPanelOwner"`
-	AdminRoleID     int      `json:"adminRoleId"`
-	AdminRoleName   string   `json:"adminRoleName"`
-	CanDemote       bool     `json:"canDemote"`
-	Id              int      `json:"id"`
-	Username        string   `json:"username"`
-	Nickname        string   `json:"nickname"`
-	IsSuperAdmin    bool     `json:"isSuperAdmin"`
-	Enable          bool     `json:"enable"`
-	TwoFactorEnable bool     `json:"twoFactorEnable"`
-	Permissions     []string `json:"permissions"`
-	InboundCount    int64    `json:"inboundCount"`
+	IsPanelOwner      bool     `json:"isPanelOwner"`
+	AdminRoleID       int      `json:"adminRoleId"`
+	AdminRoleName     string   `json:"adminRoleName"`
+	CanDemote         bool     `json:"canDemote"`
+	Id                int      `json:"id"`
+	Username          string   `json:"username"`
+	Nickname          string   `json:"nickname"`
+	IsSuperAdmin      bool     `json:"isSuperAdmin"`
+	Enable            bool     `json:"enable"`
+	TwoFactorEnable   bool     `json:"twoFactorEnable"`
+	Permissions       []string `json:"permissions"`
+	AllowFreezeClient bool     `json:"allowFreezeClient"`
+	InboundCount      int64    `json:"inboundCount"`
 	// InboundIds is retained for API compatibility. GroupIDs drives the grant
 	// checklist; super administrators see all groups independently of these grants.
 	InboundIds []int `json:"inboundIds"`
@@ -54,15 +55,16 @@ func toAdminView(u *model.User, inbounds int64, inboundIds []int) AdminView {
 	}
 	return AdminView{
 		IsPanelOwner: u.IsPanelOwner, AdminRoleID: u.AdminRoleID, AdminRoleName: roleName,
-		Id:              u.Id,
-		Username:        u.Username,
-		Nickname:        u.Nickname,
-		IsSuperAdmin:    u.IsSuperAdmin,
-		Enable:          u.Enable,
-		TwoFactorEnable: u.TwoFactorEnable,
-		Permissions:     u.EffectivePermissions().Slugs(),
-		InboundCount:    inbounds,
-		InboundIds:      inboundIds,
+		Id:                u.Id,
+		Username:          u.Username,
+		Nickname:          u.Nickname,
+		IsSuperAdmin:      u.IsSuperAdmin,
+		Enable:            u.Enable,
+		TwoFactorEnable:   u.TwoFactorEnable,
+		Permissions:       u.EffectivePermissions().Slugs(),
+		AllowFreezeClient: u.AllowFreezeClient,
+		InboundCount:      inbounds,
+		InboundIds:        inboundIds,
 	}
 }
 
@@ -188,6 +190,7 @@ type AdminSpec struct {
 	ResetTwoFactorOnPasswordChange bool
 	Nickname                       string
 	Permissions                    model.Permission
+	AllowFreezeClient              *bool
 	Enable                         bool
 	IsSuperAdmin                   bool
 	// InboundIds is the exact set of inbounds this admin may see. Replaces whatever
@@ -223,12 +226,13 @@ func (s *AdminService) AddAdmin(spec AdminSpec) (*model.User, error) {
 		return nil, err
 	}
 	user := &model.User{
-		Username:     username,
-		Password:     hash,
-		Nickname:     strings.TrimSpace(spec.Nickname),
-		Permissions:  spec.Permissions,
-		Enable:       spec.Enable,
-		IsSuperAdmin: spec.IsSuperAdmin,
+		Username:          username,
+		Password:          hash,
+		Nickname:          strings.TrimSpace(spec.Nickname),
+		Permissions:       spec.Permissions,
+		AllowFreezeClient: spec.AllowFreezeClient != nil && *spec.AllowFreezeClient,
+		Enable:            spec.Enable,
+		IsSuperAdmin:      spec.IsSuperAdmin,
 	}
 	// Enable carries gorm:"default:1" so rows predating the column read back enabled.
 	// The cost is that GORM omits a zero-valued field that has a default from the
@@ -315,6 +319,9 @@ func (s *AdminService) UpdateAdmin(id int, spec AdminSpec) error {
 		"permissions":    spec.Permissions,
 		"enable":         spec.Enable,
 		"is_super_admin": spec.IsSuperAdmin,
+	}
+	if spec.AllowFreezeClient != nil {
+		updates["allow_freeze_client"] = *spec.AllowFreezeClient
 	}
 	if !spec.Enable {
 		updates["session_version"] = gorm.Expr("session_version + 1")

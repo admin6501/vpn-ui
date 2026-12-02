@@ -46,7 +46,8 @@ const { chromium } = require('playwright');
                 ],
                 comment: { before: 'Old client note', after: 'New client note' }, usageReset: true },
         }];
-        pendingPayment = { id: 15, kind: 'created', at, email: 'payment-client', owner: 'payment-owner', actor: 'payment-operator' };
+        pendingPayment = { id: 15, kind: 'created', at, email: 'payment-client',
+            comment: 'Payment client note', owner: 'payment-owner', actor: 'payment-operator' };
         await page.route('**/test/panel/api/**', async route => {
             const url = new URL(route.request().url());
             const method = route.request().method();
@@ -143,6 +144,7 @@ const { chromium } = require('playwright');
                 expiryScoped = url.searchParams.get('scope') === 'expired-own';
                 obj = { rows: [{
                     id: 1, email: 'test-expired', groupIds: [], enable: false, expiryTime: at - 86400000,
+                    autoRenew: true, autoRenewCount: 5,
                     up: 0, down: 0, totalGB: 100, liveRate: { at, down: 137027403, up: 923 }, memberships: [{ inboundId: 1, port: 443, protocol: 'vless', remark: 'Test inbound' }],
                 }], total: 1 };
             }
@@ -171,6 +173,22 @@ const { chromium } = require('playwright');
         assert.equal(expiryUnread, false, 'viewing the expiry list marks the badge as read');
         await page.locator('.bo-info-button').last().waitFor();
         await page.locator('.bo-lg-rates').waitFor();
+        const renewStatus = page.locator('.bo-renew-status');
+        await renewStatus.getByText('Enabled', { exact: true }).waitFor();
+        const headers = await renewStatus.evaluate(node => {
+            const cell = node.closest('td');
+            return Array.from(cell.closest('table').tHead.rows[0].cells)
+                .slice(cell.cellIndex - 1, cell.cellIndex + 2)
+                .map(header => header.textContent.trim());
+        });
+        assert.deepEqual(headers, ['Email', 'Automatic renewal', 'Owner / reseller']);
+        assert.equal(await renewStatus.locator('svg g').count(), 3);
+        assert.equal(await renewStatus.locator('bdi').innerText(), '5');
+        const enabledColor = await renewStatus.evaluate(node => getComputedStyle(node).color);
+        await page.evaluate(() => { app.clients[0].autoRenew = false; });
+        await renewStatus.getByText('Disabled', { exact: true }).waitFor();
+        assert.equal(await renewStatus.locator('bdi').innerText(), '5');
+        assert.notEqual(await renewStatus.evaluate(node => getComputedStyle(node).color), enabledColor);
         for (const width of [390, 1440]) {
             await page.setViewportSize({ width, height: 844 });
             for (const zoom of [0.9, 1, 1.25, 1.5]) {
@@ -187,6 +205,11 @@ const { chromium } = require('playwright');
                 });
                 assert.ok(presence.stacked && presence.contained && presence.separated,
                     `presence has its own cell at width ${width}, zoom ${zoom}: ${JSON.stringify(presence)}`);
+                assert.ok(await renewStatus.evaluate(el => {
+                    const box = el.getBoundingClientRect();
+                    const cell = el.closest('td').getBoundingClientRect();
+                    return box.left >= cell.left - 1 && box.right <= cell.right + 1;
+                }), 'renewal badge stays within its column');
             }
         }
         await page.setViewportSize({ width: 390, height: 844 });
@@ -210,6 +233,13 @@ const { chromium } = require('playwright');
         await page.evaluate(() => { document.documentElement.style.zoom = 1; });
         await page.setViewportSize({ width: 1440, height: 900 });
         const emailHeader = page.getByRole('columnheader', { name: 'Email' });
+        const renewHeader = page.getByRole('columnheader', { name: 'Automatic renewal' });
+        for (const sort of ['auto-renew-desc', 'auto-renew-asc']) {
+            const sorted = page.waitForRequest(request => new URL(request.url()).searchParams.get('sort') === sort);
+            await renewHeader.locator('.ant-table-column-sorters').click();
+            await sorted;
+        }
+        await page.evaluate(() => app.pickSort('newest'));
         const emailSorter = emailHeader.locator('.ant-table-column-sorters');
         const headerColors = () => emailHeader.evaluate(async header => {
             await Promise.all(header.getAnimations().map(animation => animation.finished));
@@ -334,6 +364,7 @@ const { chromium } = require('playwright');
         await customer.waitFor();
         await page.getByRole('columnheader', { name: 'Client owner' }).waitFor();
         await page.getByRole('cell', { name: 'payment-owner' }).waitFor();
+        assert.equal(await customer.locator('.panel-activity-client-comment').innerText(), 'Payment client note');
         await payments.waitFor();
         assert.equal(await payments.getAttribute('title'), 'payment-client');
         await page.locator('.panel-activity-badge').filter({ has: payments }).getByRole('button', { name: 'Close' }).click();

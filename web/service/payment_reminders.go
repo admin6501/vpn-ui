@@ -9,12 +9,13 @@ import (
 )
 
 type PaymentReminder struct {
-	ID    int64  `json:"id"`
-	Email string `json:"email"`
-	Kind  string `json:"kind"`
-	At    int64  `json:"at"`
-	Owner string `json:"owner,omitempty"`
-	Actor string `json:"actor,omitempty"`
+	ID      int64  `json:"id"`
+	Email   string `json:"email"`
+	Comment string `json:"comment,omitempty"`
+	Kind    string `json:"kind"`
+	At      int64  `json:"at"`
+	Owner   string `json:"owner,omitempty"`
+	Actor   string `json:"actor,omitempty"`
 }
 
 func pendingPayments(user *model.User) *gorm.DB {
@@ -28,7 +29,7 @@ func (ActivityService) PendingPayments(user *model.User, before int64) ([]Paymen
 	if !user.Can(model.PermAccessInbounds) || !user.PaymentReminders {
 		return rows, nil
 	}
-	query := pendingPayments(user).Select("p.revision AS id, a.email, p.kind, p.at, " + database.AccountOwnerNameSQL +
+	query := pendingPayments(user).Select("p.revision AS id, a.email, a.comment, p.kind, p.at, " + database.AccountOwnerNameSQL +
 		" AS owner, (SELECT username FROM users WHERE id=p.actor_id) AS actor")
 	if before > 0 {
 		query = query.Where("p.revision < ?", before)
