@@ -47,12 +47,20 @@ console.log('Speed units preserve limits, inheritance and unlimited state');
 // Saving a 30-day package must carry its full period; displaying seven days
 // remaining on an ordinary edit must not overwrite it with seven.
 const entryFor = method('entryFor(protocol, email, inboundId)').entryFor;
+const durationDays = Object.getOwnPropertyDescriptor(method('get durationDays()'), 'durationDays');
 const renewalForm = {
   client:{id:'keep-uuid',password:'keep-password',enable:true}, storedBy:{},
-  isEdit:false,daysTouched:false,days:30,quotaBytes:10737418240,
+  isEdit:false,daysTouched:false,days:30,durationUnit:'days',quotaBytes:10737418240,
   postedExpiry:()=>Date.now()+30*86400000,postedSpeed:()=>null,postedLimit:()=>null,
 };
+Object.defineProperty(renewalForm, 'durationDays', durationDays);
 assert.equal(entryFor.call(renewalForm,'vless','customer',1).renewalDuration,30*86400000);
+for (const [unit, days] of [['months', 60], ['years', 730]]) {
+  renewalForm.days = 2;
+  renewalForm.durationUnit = unit;
+  assert.equal(entryFor.call(renewalForm,'vless','customer',1).renewalDuration,days*86400000);
+}
+renewalForm.durationUnit = 'days';
 renewalForm.isEdit=true;renewalForm.days=7;
 assert.equal(entryFor.call(renewalForm,'vless','customer',1).renewalDuration,undefined);
 renewalForm.daysTouched=true;
