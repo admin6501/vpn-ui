@@ -612,6 +612,7 @@ kernelRuntime = "OS kernel"
 "renewDesc" = "Auto-renewal after expiration. (0 = disable)(unit: day)"
 
 [pages.clients]
+autoRenewResetCount = "Reset the successful renewal counter"
 telegramConnection = "Telegram Connection"
 telegramRefresh = "Refresh Telegram status"
 telegramConnected = "Connected"
@@ -1467,7 +1468,6 @@ gatewayInUse = "Remove this outbound from its gateway before deleting it."
 
 [tgbot.messages]
 connectionSucceeded = "Telegram successfully connected."
-connectionAlreadyUsed = "Your Telegram account is already connected to another client."
 connectionInvalid = "This link is invalid, expired or already used. Request a new link."
 advertisementUnavailable = "Service information is currently unavailable."
 "cpuThreshold" = "🔴 CPU Load {{ .Percent }}% exceeds the threshold of {{ .Threshold }}%"

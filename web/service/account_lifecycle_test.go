@@ -3,9 +3,11 @@ package service
 import (
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/mhsanaei/3x-ui/v2/config"
 	"github.com/mhsanaei/3x-ui/v2/database"
 	"github.com/mhsanaei/3x-ui/v2/database/model"
 	"github.com/mhsanaei/3x-ui/v2/xray"
@@ -196,8 +198,14 @@ func TestAutomaticRenewalLimitCountsQuotaAndTimeOnce(t *testing.T) {
 		}
 	}
 	limit = 1
+	if err := accounts.ConfigureAutoRenew(account.Email, true, &limit); err != nil {
+		t.Fatal(err)
+	}
+	if current, err := accounts.GetAccountByEmail(account.Email); err != nil || current.AutoRenew || current.AutoRenewCount != 2 {
+		t.Fatalf("editing the limit must not reset successful renewals: %+v, %v", current, err)
+	}
 	for i := 0; i < 2; i++ {
-		if err := accounts.ConfigureAutoRenew(account.Email, true, &limit); err != nil {
+		if err := accounts.ConfigureAutoRenewPlan(account.Email, true, &limit, &AutoRenewPlan{ResetCount: true}); err != nil {
 			t.Fatal(err)
 		}
 		current, err := accounts.GetAccountByEmail(account.Email)
@@ -368,4 +376,81 @@ func TestAutomaticRenewalPackageOverridesPersistAndInherit(t *testing.T) {
 	if err != nil || got.TotalGB != quota || got.RenewalDuration != duration || got.AutoRenewCount != 2 {
 		t.Fatalf("blank overrides reuse the current package: %+v, %v", got, err)
 	}
+}
+
+func TestAutomaticRenewalConcurrentLimitsPersist(t *testing.T) {
+	accounts := newAccountsDB(t)
+	db := database.GetDB()
+	expiry := time.Now().Add(time.Hour).UnixMilli()
+	names := []string{"limit-one", "limit-two", "limit-three"}
+	for i, email := range names {
+		_, err := accounts.SaveAccountWithoutInbound(map[string]any{
+			"email": email, "enable": true, "totalGB": float64(5 * gb),
+			"expiryTime": float64(expiry), "renewalDuration": float64(dayMillis),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		limit, quota := i+1, int64((i+2)*gb)
+		if err := accounts.ConfigureAutoRenewPlan(email, true, &limit, &AutoRenewPlan{Quota: &quota}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	restart := func() {
+		t.Helper()
+		if err := database.CloseDB(); err != nil {
+			t.Fatal(err)
+		}
+		if err := database.InitDB(config.GetDBPath()); err != nil {
+			t.Fatal(err)
+		}
+		db = database.GetDB()
+	}
+	assertRound := func(round int) {
+		t.Helper()
+		for i, email := range names {
+			account, err := accounts.GetAccountByEmail(email)
+			if err != nil || account.AutoRenewLimit != i+1 || account.AutoRenewCount != min(round, i+1) ||
+				account.AutoRenew != (round < i+1) || account.AutoRenewQuota == nil || *account.AutoRenewQuota != int64((i+2)*gb) {
+				t.Fatalf("round %d %s: %+v, %v", round, email, account, err)
+			}
+			if round > 0 && account.TotalGB != int64((i+2)*gb) {
+				t.Fatalf("round %d %s: the configured renewal quota was not applied", round, email)
+			}
+		}
+	}
+	restart()
+	assertRound(0)
+	if err := db.Exec(`CREATE TRIGGER test_fail_renew BEFORE UPDATE OF auto_renew_count ON accounts
+		WHEN NEW.email='limit-one' AND NEW.auto_renew_count>OLD.auto_renew_count BEGIN
+		SELECT RAISE(ABORT,'simulated renewal failure'); END`).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Model(&xray.ClientTraffic{}).Where("email=?", names[0]).Update("expiry_time", 1).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := accounts.RenewDueAccounts(); err != nil {
+		t.Fatal(err)
+	}
+	assertRound(0)
+	if err := db.Exec("DROP TRIGGER test_fail_renew").Error; err != nil {
+		t.Fatal(err)
+	}
+	for round := 1; round <= 4; round++ {
+		if err := db.Model(&xray.ClientTraffic{}).Where("email IN ?", names).Update("expiry_time", 1).Error; err != nil {
+			t.Fatal(err)
+		}
+		var workers sync.WaitGroup
+		for range 6 {
+			workers.Go(func() {
+				if _, err := accounts.RenewDueAccounts(); err != nil {
+					t.Error(err)
+				}
+			})
+		}
+		workers.Wait()
+		assertRound(round)
+	}
+	restart()
+	assertRound(4)
 }

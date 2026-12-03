@@ -84,6 +84,18 @@ const {chromium}=require('playwright');
   await page.setViewportSize({width:390,height:844});
   await page.evaluate(()=>app.openEdit(app.clients.find(x=>x.email==='new-group-user')));
   const edit=page.locator('#client-membership-modal .ant-modal');await edit.waitFor();
+  assert.deepEqual(await page.evaluate(()=>[clientAutoRenew.enabled,clientAutoRenew.limit,clientAutoRenew.quotaGB]),[true,1,'1.5']);
+  await edit.locator('.bo-cf-renew-plan input').nth(2).fill('3');
+  const mainEditRenewal=page.waitForResponse(r=>r.url().endsWith('/inbounds/autoRenewClient/new-group-user'));
+  await edit.locator('.ant-modal-footer .ant-btn-primary').click();
+  const savedRenewal=await(await mainEditRenewal).json();
+  assert.equal(savedRenewal.obj.autoRenewLimit,3);
+  assert.equal(savedRenewal.obj.autoRenewCount,0);
+  await edit.waitFor({state:'hidden'});
+  await page.reload({waitUntil:'networkidle'});
+  await page.waitForFunction(()=>app.clients.some(x=>x.email==='new-group-user'&&x.autoRenew&&x.autoRenewLimit===3));
+  await page.evaluate(()=>app.openEdit(app.clients.find(x=>x.email==='new-group-user')));
+  await edit.waitFor();
   const bounds=await edit.boundingBox(), button=await edit.getByTestId('client-edit-reset-traffic').boundingBox();
   assert.ok(button&&button.x>=bounds.x&&button.x+button.width<=bounds.x+bounds.width,'reset button fits the mobile edit form');
   assert.ok(await durationUnit.evaluate(unit=>{

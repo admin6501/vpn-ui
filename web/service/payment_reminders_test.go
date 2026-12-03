@@ -64,12 +64,15 @@ func TestPaymentReminderLifecycle(t *testing.T) {
 	if err := activity.SetChangeLogging(false); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := accounts.SaveAccountWithoutInbound(map[string]any{"email": "before-first-activation"}, owner.Id); err != nil {
+		t.Fatal(err)
+	}
+	setReminders(true)
+	pending("")
 	account, err := accounts.SaveAccountWithoutInbound(entry, owner.Id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	pending("")
-	setReminders(true)
 	created := pending("created")
 	for _, op := range []string{"disable", "enable"} {
 		if _, err := accounts.SetAccountStatus(&owner, account.Email, op, database.AccountAudit{ActorID: owner.Id}); err != nil {

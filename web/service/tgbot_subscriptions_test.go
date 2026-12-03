@@ -125,4 +125,25 @@ func TestTelegramSubscriptionNoticesTargetLinkedClientAndDoNotRepeat(t *testing.
 	setUsage(8*gb, now.Add(36*time.Hour).UnixMilli())
 	service.SendSubscriptionNotices()
 	expect("هشدار وضعیت سرویس", "2.00GB", "1 روز", "@vpnui_support")
+	other, err := accounts.SaveAccountWithoutInbound(map[string]any{
+		"email": "same-telegram-other-client", "enable": true, "totalGB": float64(8 * gb),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Table("accounts").Where("id=?", other.Id).UpdateColumns(map[string]any{
+		"tg_id": account.TgID, "telegram_connected_at": now.UnixMilli(),
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Model(&xray.ClientTraffic{}).Where("email=?", other.Email).Update("up", 7*gb).Error; err != nil {
+		t.Fatal(err)
+	}
+	service.SendSubscriptionNotices()
+	expect("هشدار وضعیت سرویس", "1.00GB", other.Email)
+	service.SendSubscriptionNotices()
+	if len(messages) != 0 {
+		t.Fatal("each shared-recipient warning should have its own persisted delivery state")
+	}
+
 }

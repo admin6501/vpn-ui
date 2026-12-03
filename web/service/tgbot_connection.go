@@ -21,7 +21,6 @@ const telegramLinkLifetime = 24 * time.Hour
 
 var (
 	errTelegramLinkInvalid    = errors.New("invalid or expired Telegram connection link")
-	errTelegramIDInUse        = errors.New("Telegram account is already connected to another client")
 	errTelegramBotUnavailable = errors.New("Telegram bot is unavailable")
 )
 
@@ -104,10 +103,9 @@ func consumeTelegramLink(db *gorm.DB, payload string, userID int64, username str
 		username = ""
 	}
 	return database.SnapshotTransaction(db, func(tx *gorm.DB) error {
-		// The guarded write checks the token, its lifetime and both sides of the
+		// The guarded write checks the token, its lifetime and the client side of the
 		// binding in the same statement. Only the winning writer consumes it.
 		result := tx.Table("accounts").Where("telegram_link_hash=? AND telegram_link_expires>? AND telegram_connected_at<=0", hash, now.UnixMilli()).
-			Where("NOT EXISTS (SELECT 1 FROM accounts AS other WHERE other.tg_id=? AND other.id<>accounts.id)", userID).
 			UpdateColumns(map[string]any{
 				"tg_id": userID, "telegram_username": username, "telegram_connected_at": now.UnixMilli(),
 				"telegram_link_hash": nil, "telegram_link_expires": 0,
@@ -115,13 +113,6 @@ func consumeTelegramLink(db *gorm.DB, payload string, userID int64, username str
 			})
 		if result.Error != nil || result.RowsAffected == 1 {
 			return result.Error
-		}
-		var available int64
-		if err := tx.Table("accounts").Where("telegram_link_hash=? AND telegram_link_expires>? AND telegram_connected_at<=0", hash, now.UnixMilli()).Count(&available).Error; err != nil {
-			return err
-		}
-		if available != 0 {
-			return errTelegramIDInUse
 		}
 		return errTelegramLinkInvalid
 	})

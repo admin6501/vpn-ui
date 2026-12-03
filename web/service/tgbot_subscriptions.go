@@ -92,6 +92,10 @@ func (t *Tgbot) supportUsername() string {
 	return "@" + html.EscapeString(username)
 }
 
+func telegramClientLabel(email string) string {
+	return "\n\nاشتراک: " + html.EscapeString(email)
+}
+
 const telegramServiceWarning = `🔔 هشدار وضعیت سرویس
 سلام، کاربر گرامی 🌹
 سرویس شما به حد هشدار نزدیک شده است:
@@ -164,7 +168,7 @@ func (t *Tgbot) SendSubscriptionNotices() {
 	if err := db.Where("attempt_at < ?", retryBefore).Order("id").Limit(10).Find(&renewals).Error; err == nil {
 		for _, notice := range renewals {
 			var account model.Account
-			if err := db.Select("id,tg_id,telegram_connected_at").First(&account, notice.AccountID).Error; err != nil {
+			if err := db.Select("id,email,tg_id,telegram_connected_at").First(&account, notice.AccountID).Error; err != nil {
 				if errors.Is(err, gorm.ErrRecordNotFound) {
 					db.Delete(&notice)
 				}
@@ -193,7 +197,7 @@ func (t *Tgbot) SendSubscriptionNotices() {
 			if username := t.supportUsername(); username != "" {
 				support = "\n👤 پشتیبانی: " + username
 			}
-			message := fmt.Sprintf(template, telegramTraffic(quota), telegramValidity(period), support) + t.telegramBrandSignature()
+			message := fmt.Sprintf(template, telegramTraffic(quota), telegramValidity(period), support) + telegramClientLabel(account.Email) + t.telegramBrandSignature()
 			if t.sendTelegramMessage(account.TgID, message, t.withMainMenu(nil)) {
 				db.Delete(&notice)
 			} else {
@@ -238,10 +242,11 @@ func (t *Tgbot) sendServiceWarnings(db *gorm.DB, now, retryBefore int64) {
 	var warnings []struct {
 		ID                     int
 		TgID, Volume, Validity int64
+		Email                  string
 		LowQuota, LowTime      bool
 	}
 	err := db.Raw(`WITH current AS (
-		SELECT a.id, a.tg_id, a.telegram_low_quota_sent_to, a.telegram_low_time_sent_to,
+		SELECT a.id, a.email, a.tg_id, a.telegram_low_quota_sent_to, a.telegram_low_time_sent_to,
 			CASE WHEN t.total<=0 THEN -1 ELSE MAX(0,t.total-COALESCE(t.up,0)-COALESCE(t.down,0)) END AS volume,
 			CASE WHEN t.expiry_time=0 THEN -1 WHEN t.expiry_time<0 THEN -t.expiry_time ELSE MAX(0,t.expiry_time-?) END AS validity
 		FROM accounts a JOIN client_traffics t ON LOWER(TRIM(t.email))=LOWER(TRIM(a.email))
@@ -250,7 +255,7 @@ func (t *Tgbot) sendServiceWarnings(db *gorm.DB, now, retryBefore int64) {
 	), flagged AS (
 		SELECT *, volume BETWEEN 0 AND ? AS low_quota, validity BETWEEN 0 AND ? AS low_time FROM current
 	)
-	SELECT id,tg_id,volume,validity,low_quota,low_time FROM flagged
+	SELECT id,email,tg_id,volume,validity,low_quota,low_time FROM flagged
 	WHERE (low_quota AND telegram_low_quota_sent_to<>tg_id) OR (low_time AND telegram_low_time_sent_to<>tg_id)
 	ORDER BY id LIMIT 10`, now, retryBefore, quotaThreshold, timeThreshold).Scan(&warnings).Error
 	if err != nil {
@@ -267,7 +272,7 @@ func (t *Tgbot) sendServiceWarnings(db *gorm.DB, now, retryBefore int64) {
 		if account.UpdateColumn("telegram_low_quota_attempt_at", now).RowsAffected != 1 {
 			continue
 		}
-		message := fmt.Sprintf(telegramServiceWarning, telegramTraffic(row.Volume), telegramValidity(row.Validity), support) + brand
+		message := fmt.Sprintf(telegramServiceWarning, telegramTraffic(row.Volume), telegramValidity(row.Validity), support) + telegramClientLabel(row.Email) + brand
 		if t.sendTelegramMessage(row.TgID, message, t.withMainMenu(nil)) {
 			sent := map[string]any{"telegram_low_quota_attempt_at": 0}
 			if row.LowQuota {

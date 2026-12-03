@@ -700,8 +700,6 @@ func (t *Tgbot) answerCommand(message *telego.Message, chatId int64, isAdmin boo
 			case err == nil:
 				msg += t.I18nBot("tgbot.messages.connectionSucceeded") + "\n\n"
 				websocket.BroadcastInvalidate(websocket.MessageTypeInbounds)
-			case errors.Is(err, errTelegramIDInUse):
-				msg += t.I18nBot("tgbot.messages.connectionAlreadyUsed") + "\n\n"
 			case errors.Is(err, errTelegramLinkInvalid):
 				msg += t.I18nBot("tgbot.messages.connectionInvalid") + "\n\n"
 			default:

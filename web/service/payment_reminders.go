@@ -22,7 +22,7 @@ type PaymentReminder struct {
 func pendingPayments(user *model.User) *gorm.DB {
 	return database.GetDB().Table("panel_payment_reminders p").
 		Joins("JOIN accounts a ON a.id=p.account_id").
-		Where("p.confirmed_at=0 AND p.actor_id=?", user.Id)
+		Where("p.confirmed_at=0 AND p.actor_id=? AND p.revision >= (SELECT payment_reminder_start_revision FROM users WHERE id=?)", user.Id, user.Id)
 }
 
 func (ActivityService) PendingPayments(user *model.User, before int64) ([]PaymentReminder, error) {
@@ -45,7 +45,10 @@ func (ActivityService) SetPaymentReminders(user *model.User, enabled bool) error
 	if !user.Can(model.PermAccessInbounds) {
 		return gorm.ErrRecordNotFound
 	}
-	return database.GetDB().Model(&model.User{}).Where("id=?", user.Id).UpdateColumn("payment_reminders", enabled).Error
+	return database.GetDB().Exec(`UPDATE users SET payment_reminders=?,
+		payment_reminder_start_revision=CASE WHEN ? AND payment_reminder_start_revision=0
+			THEN MAX((SELECT COALESCE(MAX(id),0) FROM account_events), (SELECT COALESCE(MAX(revision),0) FROM panel_payment_reminders))+1 ELSE payment_reminder_start_revision END
+		WHERE id=?`, enabled, enabled, user.Id).Error
 }
 
 func (ActivityService) ConfirmPayment(user *model.User, revision int64) error {
@@ -56,8 +59,8 @@ func (ActivityService) ConfirmPayment(user *model.User, revision int64) error {
 	// newer billable change cannot be approved from a stale tab.
 	result := database.GetDB().Exec(`UPDATE panel_payment_reminders
 		SET confirmed_at=?, confirmed_by=? WHERE revision=? AND confirmed_at=0 AND actor_id=?
-		AND EXISTS (SELECT 1 FROM users WHERE id=? AND enable AND payment_reminders)`,
-		time.Now().UnixMilli(), user.Id, revision, user.Id, user.Id)
+		AND EXISTS (SELECT 1 FROM users WHERE id=? AND enable AND payment_reminders AND ? >= payment_reminder_start_revision)`,
+		time.Now().UnixMilli(), user.Id, revision, user.Id, user.Id, revision)
 	if result.Error != nil {
 		return result.Error
 	}

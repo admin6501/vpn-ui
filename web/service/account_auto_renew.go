@@ -30,6 +30,7 @@ func (s *AccountService) ConfigureAutoRenew(email string, enabled bool, limit *i
 
 type AutoRenewPlan struct {
 	Quota, Duration *int64
+	ResetCount      bool
 }
 
 func (s *AccountService) ConfigureAutoRenewPlan(email string, enabled bool, limit *int, plan *AutoRenewPlan, audit ...database.AccountAudit) error {
@@ -52,11 +53,12 @@ func (s *AccountService) ConfigureAutoRenewPlan(email string, enabled bool, limi
 			return gorm.ErrRecordNotFound
 		}
 		confirmReservation := enabled && plan != nil
-		if plan == nil {
-			plan = &AutoRenewPlan{Quota: account.AutoRenewQuota, Duration: account.AutoRenewDuration}
+		effectivePlan := plan
+		if effectivePlan == nil {
+			effectivePlan = &AutoRenewPlan{Quota: account.AutoRenewQuota, Duration: account.AutoRenewDuration}
 		}
 		if enabled {
-			if _, _, err := plan.PackageFor(account); err != nil {
+			if _, _, err := effectivePlan.PackageFor(account); err != nil {
 				return err
 			}
 			if account.TotalGB <= 0 && account.ExpiryTime == 0 {
@@ -67,18 +69,21 @@ func (s *AccountService) ConfigureAutoRenewPlan(email string, enabled bool, limi
 		if limit != nil {
 			newLimit = *limit
 		}
-		result := tx.Exec(`UPDATE accounts SET auto_renew=?,auto_renew_limit=?,
-			auto_renew_count=CASE WHEN auto_renew_limit<>? OR (NOT auto_renew AND ?) THEN 0 ELSE auto_renew_count END,
-			auto_renew_actor_id=
-			CASE WHEN ? THEN COALESCE(NULLIF(?,0), auto_renew_actor_id) ELSE 0 END,
+		count := account.AutoRenewCount
+		if effectivePlan.ResetCount {
+			count = 0
+		}
+		active := enabled && (newLimit == 0 || count < newLimit)
+		result := tx.Exec(`UPDATE accounts SET auto_renew=?,auto_renew_limit=?,auto_renew_count=?,
+			auto_renew_actor_id=CASE WHEN ? THEN COALESCE(NULLIF(?,0), auto_renew_actor_id) ELSE 0 END,
 			auto_renew_quota=?, auto_renew_duration=?
-			WHERE id=? AND (auto_renew<>? OR auto_renew_limit<>? OR auto_renew_quota IS NOT ? OR auto_renew_duration IS NOT ?)`,
-			enabled, newLimit, newLimit, enabled, enabled, actorID, plan.Quota, plan.Duration,
-			account.Id, enabled, newLimit, plan.Quota, plan.Duration)
-		if result.Error != nil || result.RowsAffected == 0 || !confirmReservation || account.TgID <= 0 || account.TelegramConnectedAt <= 0 {
+			WHERE id=? AND (auto_renew<>? OR auto_renew_limit<>? OR auto_renew_count<>? OR auto_renew_quota IS NOT ? OR auto_renew_duration IS NOT ?)`,
+			active, newLimit, count, active, actorID, effectivePlan.Quota, effectivePlan.Duration,
+			account.Id, active, newLimit, count, effectivePlan.Quota, effectivePlan.Duration)
+		if result.Error != nil || result.RowsAffected == 0 || !confirmReservation || !active || account.TgID <= 0 || account.TelegramConnectedAt <= 0 {
 			return result.Error
 		}
-		quota, period, err := plan.PackageFor(account)
+		quota, period, err := effectivePlan.PackageFor(account)
 		if err != nil {
 			return err
 		}
@@ -112,7 +117,7 @@ func (s *AccountService) RenewDueAccounts() ([]int, error) {
 	touched := map[int]bool{}
 	for _, id := range ids {
 		var inbounds []int
-		err := db.Transaction(func(tx *gorm.DB) error {
+		err := database.SnapshotTransaction(db, func(tx *gorm.DB) error {
 			var account model.Account
 			if err := tx.First(&account, id).Error; err != nil {
 				return err

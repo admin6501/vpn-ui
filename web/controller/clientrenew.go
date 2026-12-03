@@ -30,11 +30,12 @@ func (a *InboundController) renewClient(c *gin.Context) {
 
 func (a *InboundController) setClientAutoRenew(c *gin.Context) {
 	var body struct {
-		Enabled  *bool  `form:"enabled" json:"enabled" binding:"required"`
-		Limit    *int   `form:"limit" json:"limit"`
-		SetPlan  bool   `form:"setPlan" json:"setPlan"`
-		Quota    *int64 `form:"quota" json:"quota"`
-		Duration *int64 `form:"duration" json:"duration"`
+		Enabled    *bool  `form:"enabled" json:"enabled" binding:"required"`
+		Limit      *int   `form:"limit" json:"limit"`
+		ResetCount bool   `form:"resetCount" json:"resetCount"`
+		SetPlan    bool   `form:"setPlan" json:"setPlan"`
+		Quota      *int64 `form:"quota" json:"quota"`
+		Duration   *int64 `form:"duration" json:"duration"`
 	}
 	if err := c.ShouldBind(&body); err != nil {
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
@@ -42,8 +43,21 @@ func (a *InboundController) setClientAutoRenew(c *gin.Context) {
 	}
 	var plan *service.AutoRenewPlan
 	if body.SetPlan {
-		plan = &service.AutoRenewPlan{Quota: body.Quota, Duration: body.Duration}
+		plan = &service.AutoRenewPlan{Quota: body.Quota, Duration: body.Duration, ResetCount: body.ResetCount}
 	}
 	err := accountService.ConfigureAutoRenewPlan(c.Param("email"), *body.Enabled, body.Limit, plan, clientAuditOperation(c))
-	jsonMsg(c, I18nWeb(c, "pages.clients.autoRenew"), err)
+	if err != nil {
+		jsonMsg(c, I18nWeb(c, "pages.clients.autoRenew"), err)
+		return
+	}
+	account, err := accountService.GetAccountByEmail(c.Param("email"))
+	if err != nil || account == nil {
+		jsonObj(c, nil, err)
+		return
+	}
+	jsonMsgObj(c, I18nWeb(c, "pages.clients.autoRenew"), gin.H{
+		"autoRenew": account.AutoRenew, "autoRenewLimit": account.AutoRenewLimit,
+		"autoRenewCount": account.AutoRenewCount, "autoRenewQuota": account.AutoRenewQuota,
+		"autoRenewDuration": account.AutoRenewDuration,
+	}, nil)
 }

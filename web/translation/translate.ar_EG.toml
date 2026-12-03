@@ -613,6 +613,7 @@ unfreeze = "إلغاء التجميد"
 frozen = "مجمد"
 
 [pages.clients]
+autoRenewResetCount = "Reset the successful renewal counter"
 telegramConnection = "Telegram Connection"
 telegramRefresh = "Refresh Telegram status"
 telegramConnected = "Connected"
@@ -1662,7 +1663,6 @@ allUsers = "كافة المستخدمين"
 
 [tgbot.messages]
 connectionSucceeded = "Telegram successfully connected."
-connectionAlreadyUsed = "Your Telegram account is already connected to another client."
 connectionInvalid = "This link is invalid, expired or already used. Request a new link."
 advertisementUnavailable = "Service information is currently unavailable."
 "cpuThreshold" = "🔴 حمل المعالج {{ .Percent }}% عدى الحد المسموح ({{ .Threshold }}%)"

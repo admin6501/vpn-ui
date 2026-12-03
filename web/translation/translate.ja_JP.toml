@@ -612,6 +612,7 @@ unfreeze = "凍結解除"
 frozen = "冷凍"
 
 [pages.clients]
+autoRenewResetCount = "Reset the successful renewal counter"
 telegramConnection = "Telegram Connection"
 telegramRefresh = "Refresh Telegram status"
 telegramConnected = "Connected"
@@ -1661,7 +1662,6 @@ allUsers = "すべてのユーザー"
 
 [tgbot.messages]
 connectionSucceeded = "Telegram successfully connected."
-connectionAlreadyUsed = "Your Telegram account is already connected to another client."
 connectionInvalid = "This link is invalid, expired or already used. Request a new link."
 advertisementUnavailable = "Service information is currently unavailable."
 "cpuThreshold" = "🔴 CPU使用率は{{ .Percent }}%、しきい値{{ .Threshold }}%を超えました"

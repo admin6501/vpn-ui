@@ -163,14 +163,18 @@ func (s *AccountService) renewAccountTx(tx *gorm.DB, user *model.User, account *
 		}
 	}
 	if automatic {
-		if err := tx.Exec("UPDATE accounts SET auto_renew_count=auto_renew_count+1 WHERE id=?", account.Id).Error; err != nil {
-			return nil, err
+		updates["updated_at"] = now
+		updates["auto_renew_count"] = gorm.Expr("auto_renew_count + 1")
+		updates["auto_renew"] = gorm.Expr("auto_renew_limit = 0 OR auto_renew_count + 1 < auto_renew_limit")
+		result := tx.Table("accounts").Where("id=? AND auto_renew AND (auto_renew_limit=0 OR auto_renew_count<auto_renew_limit)", account.Id).
+			UpdateColumns(updates)
+		if result.Error != nil {
+			return nil, result.Error
 		}
-		if account.AutoRenewLimit > 0 && account.AutoRenewCount+1 >= account.AutoRenewLimit {
-			updates["auto_renew"] = false
+		if result.RowsAffected != 1 {
+			return nil, gorm.ErrRecordNotFound
 		}
-	}
-	if err := tx.Model(account).Updates(updates).Error; err != nil {
+	} else if err := tx.Model(account).Updates(updates).Error; err != nil {
 		return nil, err
 	}
 	if err := tx.Model(traffic).Updates(map[string]any{

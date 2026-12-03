@@ -617,6 +617,7 @@ kernelRuntime = "کرنل سیستم‌عامل"
 "frozen" = "مسدود"
 
 [pages.clients]
+autoRenewResetCount = "بازنشانی شمارندهٔ تمدیدهای انجام‌شده"
 telegramConnection = "اتصال تلگرام"
 telegramRefresh = "به‌روزرسانی وضعیت تلگرام"
 telegramConnected = "متصل"
@@ -1455,7 +1456,6 @@ gatewayInUse = "قبل از حذف، این اوت‌باند را از گیت�
 
 [tgbot.messages]
 connectionSucceeded = "تلگرام شما با موفقیت به اشتراک وصل شد."
-connectionAlreadyUsed = "حساب تلگرام شما از قبل به اشتراک دیگری وصل است."
 connectionInvalid = "این لینک نامعتبر یا منقضی است یا قبلاً استفاده شده. لینک جدید بگیرید."
 advertisementUnavailable = "معرفی خدمات فعلاً در دسترس نیست."
 "cpuThreshold" = "🔴 بار ‌پردازنده {{ .Percent }}% بیشتر از آستانه است {{ .Threshold }}%"

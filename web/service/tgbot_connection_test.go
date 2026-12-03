@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mhsanaei/3x-ui/v2/config"
 	"github.com/mhsanaei/3x-ui/v2/database"
 	"github.com/mhsanaei/3x-ui/v2/database/model"
 	"github.com/mymmrac/telego"
@@ -66,15 +67,37 @@ func TestTelegramLinkRotationReplayAndIsolation(t *testing.T) {
 	if success != 1 || err != nil || conn.ConnectedAt != now.UnixMilli() || conn.Username != "client_user" || conn.LinkExpires != 0 || conn.Link != "" {
 		t.Fatalf("unexpected stored connection: successes=%d, %+v, %v", success, conn, err)
 	}
-	tokenTwo := issue(second.Email, now)
-	if err := consumeTelegramLink(db, tokenTwo, conn.UserID, "", now); !errors.Is(err, errTelegramIDInUse) {
-		t.Fatalf("existing Telegram user accepted: %v", err)
+	if err := db.Exec("CREATE UNIQUE INDEX idx_accounts_verified_telegram_user ON accounts(tg_id) WHERE telegram_connected_at>0 AND tg_id>0").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := database.CloseDB(); err != nil {
+		t.Fatal(err)
+	}
+	if err := database.InitDB(config.GetDBPath()); err != nil {
+		t.Fatal(err)
+	}
+	db = database.GetDB()
+	for _, email := range []string{second.Email, "third-telegram-client", "fourth-telegram-client"} {
+		if email != second.Email {
+			if err := db.Create(&model.Account{Email: email}).Error; err != nil {
+				t.Fatal(err)
+			}
+		}
+		token := issue(email, now)
+		if err := consumeTelegramLink(db, token, conn.UserID, "", now); err != nil {
+			t.Fatalf("link %s using the same Telegram account: %v", email, err)
+		}
+	}
+	found, err := (&Tgbot{}).telegramUserAccounts(conn.UserID)
+	if err != nil || len(found) != 4 {
+		t.Fatalf("want four subscriptions for one Telegram account: %d, %v", len(found), err)
 	}
 	if err := (&Tgbot{}).DisconnectTelegram(&model.User{Enable: true, IsSuperAdmin: true}, first.Email); err != nil {
 		t.Fatal(err)
 	}
-	if err := consumeTelegramLink(db, tokenTwo, conn.UserID, "", now); err != nil {
-		t.Fatal(err)
+	found, err = (&Tgbot{}).telegramUserAccounts(conn.UserID)
+	if err != nil || len(found) != 3 {
+		t.Fatalf("disconnect should leave three active links: %d, %v", len(found), err)
 	}
 	updated, err := accounts.GetAccountByEmail(first.Email)
 	if err != nil || updated.TgID != 0 || updated.TelegramUsername != "" || updated.TotalGB != first.TotalGB || updated.ExpiryTime != first.ExpiryTime || updated.Enable != first.Enable || updated.SubID != first.SubID {
