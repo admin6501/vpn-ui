@@ -112,7 +112,10 @@
         <h3>{{ i18n "pages.activity.observedIPs" }}</h3>
         <ul class="connection-detail-list" v-if="detail.ips.length">
           <li v-for="item in detail.ips" :key="item.ip">
-            <bdi dir="ltr" class="connection-detail-value" v-text="item.ip"></bdi>
+            <div class="connection-session-heading">
+              <a-tag :color="item.online ? 'green' : ''">[[ item.online ? labels.online : labels.offline ]]</a-tag>
+              <bdi dir="ltr" class="connection-detail-value" v-text="item.ip"></bdi>
+            </div>
             <dl class="connection-facts">
               <div><dt>{{ i18n "pages.activity.networkOperator" }}</dt><dd v-text="item.operator || '—'"></dd></div>
               <div><dt>{{ i18n "pages.activity.connectionProvince" }}</dt><dd v-text="item.region || '—'"></dd></div>
@@ -216,6 +219,7 @@
       },
     },
     computed: {
+      liveIPReport() { return this.detail.visible && this.detail.tab === 'details'; },
       refreshSchedule() {
         const { enabled, interval, unit } = this.refreshOptions[this.detail.tab];
         if (!this.detail.visible || !enabled || !Number.isInteger(interval) || interval < (unit === 'minutes' ? 1 : 5) || interval > 3600) return '';
@@ -223,6 +227,11 @@
       },
     },
     watch: {
+      liveIPReport(enabled) {
+        clearInterval(this.connectionIPTimer);
+        if (!enabled) return;
+        this.connectionIPTimer = setInterval(this.refreshOnlineIPs, 5000);
+      },
       refreshSchedule(schedule) {
         clearInterval(this.connectionRefreshTimer);
         if (!schedule) return;
@@ -232,6 +241,18 @@
       },
     },
     methods: {
+      async refreshOnlineIPs() {
+        const current = this.detail;
+        if (document.hidden || !this.liveIPReport || !current.ips.length || current.busy ||
+          current.refreshing || current.showPurge || this.purging || this.connectionIPRequest) return;
+        this.connectionIPRequest = true;
+        try {
+          const result = await HttpUtil.get(connectionActivityURL + '/' + current.row.id + '/onlineIPs');
+          if (this.detail !== current || !result.success || !Array.isArray(result.obj) || current.busy || current.refreshing || this.purging) return;
+          const online = new Set(result.obj);
+          current.ips = current.ips.map(item => ({ ...item, online: online.has(item.ip) }));
+        } finally { this.connectionIPRequest = false; }
+      },
       toggleConnectionPurge() {
         this.detail.showPurge = !this.detail.showPurge;
         if (this.detail.showPurge) this.$nextTick(() => this.$refs.connectionPurgeOptions?.scrollIntoView({ block: 'nearest' }));
@@ -330,6 +351,7 @@
     },
     beforeDestroy() {
       clearInterval(this.connectionRefreshTimer);
+      clearInterval(this.connectionIPTimer);
       document.removeEventListener('keydown', this.closeOnEscape, true);
     },
   });

@@ -327,3 +327,41 @@ func TestClientActivityOnlineWindowsPreserveNativeDisconnects(t *testing.T) {
 		t.Fatalf("explicit disconnects should immediately close distinct sessions: %+v", windows)
 	}
 }
+
+func TestClientActivitySeparatesInboundsAndListsLiveIPs(t *testing.T) {
+	newAccountsDB(t)
+	db := database.GetDB()
+	now := time.Now().UnixMilli()
+	current := model.ClientActivitySession{ID: "hysteria", AccountID: 1, Epoch: 1,
+		Tag: "edge-hysteria", Protocol: "hysteria", IP: "192.0.2.1",
+		StartedAt: now - 10000, LastSeen: now - 1000, Download: 10}
+	otherInbound := current
+	otherInbound.ID, otherInbound.Tag, otherInbound.Protocol, otherInbound.Download = "vless", "edge-vless", "vless", 20
+	otherIP := otherInbound
+	otherIP.ID, otherIP.IP, otherIP.Download = "other", "192.0.2.2", 30
+	disconnected := otherInbound
+	disconnected.ID, disconnected.IP, disconnected.LastSeen, disconnected.EndedAt, disconnected.StartedAt =
+		"old", "192.0.2.3", now-70000, now-70000, now-80000
+	if err := db.Create(&[]model.ClientActivitySession{current, otherInbound, otherIP, disconnected}).Error; err != nil {
+		t.Fatal(err)
+	}
+	var windows []clientActivitySession
+	if err := readClientOnlineWindows(db, 1, 1, now-100000, now, 25, 0, &windows); err != nil {
+		t.Fatal(err)
+	}
+	if len(windows) != 4 {
+		t.Fatalf("want independent rows for each IP and inbound: %+v", windows)
+	}
+	for _, window := range windows {
+		if window.Tag == "" || window.Online != (window.ID != "old") {
+			t.Fatalf("wrong inbound or online state: %+v", window)
+		}
+	}
+	var live []string
+	if err := readClientActivityOnlineIPs(db, 1, 1, &live); err != nil {
+		t.Fatal(err)
+	}
+	if len(live) != 2 || !(live[0] == "192.0.2.1" && live[1] == "192.0.2.2" || live[1] == "192.0.2.1" && live[0] == "192.0.2.2") {
+		t.Fatalf("want only the two currently connected IPs, got %v", live)
+	}
+}

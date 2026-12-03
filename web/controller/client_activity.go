@@ -50,6 +50,15 @@ func registerClientActivityRoutes(g *gin.RouterGroup) {
 		enabled, err := service.ClientActivitySetting(user, c.Param("email"))
 		jsonObj(c, enabled, err)
 	})
+	g.GET("/:id/onlineIPs", func(c *gin.Context) {
+		id, _ := strconv.Atoi(c.Param("id"))
+		ips, err := service.ClientActivityOnlineIPs(c.Request.Context(), session.GetLoginUser(c), id)
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			denyNotFound(c)
+			return
+		}
+		jsonObj(c, ips, err)
+	})
 	g.GET("/:id", func(c *gin.Context) {
 		id, _ := strconv.Atoi(c.Param("id"))
 		ipPage, _ := strconv.Atoi(c.Query("ipPage"))

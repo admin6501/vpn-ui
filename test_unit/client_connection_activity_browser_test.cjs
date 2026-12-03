@@ -34,6 +34,8 @@ const { chromium } = require('playwright');
                     obj = { more: false, rows: [
                         { id: 8, email: 'long-client-name-for-browser@example.test', comment: 'Client note', enabled: true, ips: 2, lastSeen: now },
                     ] };
+                } else if (url.pathname.endsWith('/clientConnections/8/onlineIPs')) {
+                    obj = ['2001:4860:4860:0000:abcd:ef01:2345:6789'];
                 } else if (url.pathname.endsWith('/clientConnections/8')) {
                     detailRequests++;
                     const sessions = [
@@ -85,6 +87,11 @@ const { chromium } = require('playwright');
             assert.equal(await modal.getByText('Example city', { exact: true }).count(), 0, 'destination data is in its own tab');
             await modal.locator('button.connection-tab-destinations').click();
             await modal.getByText('Example city', { exact: true }).waitFor();
+            if (width === 1440) {
+                const ipRow = modal.locator('li').filter({ hasText: '2001:4860:4860:0000:abcd:ef01:2345:6789' });
+                await ipRow.locator('.ant-tag-green').waitFor({ timeout: 8000 });
+            }
+
             await modal.getByText('long-subdomain-for-responsive-layout.example.test', { exact: true }).waitFor();
             assert.ok(await modal.locator('bdi[dir=ltr]').count() >= 2);
             const bounds = await modal.evaluate(el => ({

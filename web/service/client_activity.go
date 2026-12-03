@@ -595,6 +595,7 @@ func ClientActivityList(user *model.User, before int, search string) ([]ClientAc
 }
 
 type clientActivityIP struct {
+	Online   bool   `json:"online"`
 	IP       string `json:"ip"`
 	LastSeen int64  `json:"lastSeen"`
 	Operator string `json:"operator"`
@@ -672,6 +673,20 @@ func ClientActivityDetailsFor(ctx context.Context, user *model.User, id int, ipP
 				Group("ip").Order("last_seen DESC, ip").Offset(max(0, ipPage-1) * pageSize).Limit(pageSize + 1).Scan(&out.IPs).Error; err != nil {
 				return err
 			}
+			var online []string
+			if len(out.IPs) != 0 {
+				if err := readClientActivityOnlineIPs(tx, account.Id, account.ActivitySince, &online); err != nil {
+					return err
+				}
+			}
+			onlineSet := make(map[string]bool, len(online))
+			for _, ip := range online {
+				onlineSet[ip] = true
+			}
+			for i := range out.IPs {
+				out.IPs[i].Online = onlineSet[out.IPs[i].IP]
+			}
+
 			return activity.Where("domain <> ''").Select("domain,MIN(first_seen) AS first_seen,MAX(last_seen) AS last_seen," +
 				"SUM(connections) AS connections").
 				Group("domain").Order("last_seen DESC, domain").Offset(max(0, sitePage-1) * pageSize).Limit(pageSize + 1).Scan(&out.Domains).Error
@@ -695,10 +710,9 @@ func ClientActivityDetailsFor(ctx context.Context, user *model.User, id int, ipP
 
 // Closing a proxy flow does not mean the client went offline. Bridge short
 // gaps between proxy flows, while respecting explicit native disconnects.
-func readClientOnlineWindows(tx *gorm.DB, id int, epoch, cutoff, now int64, pageSize, offset int, out *[]clientActivitySession) error {
-	const idle = 50 * time.Second
-	return tx.Raw(`
-WITH flows AS (
+const clientActivityIdle = 50 * time.Second
+
+const clientActivityFlowQuery = `WITH flows AS (
 	SELECT *, CASE WHEN COALESCE(ip, '') = '' THEN id ELSE '' END AS unidentified,
 		MAX(started_at, COALESCE(last_seen, 0), COALESCE(ended_at, 0)) AS seen,
 		protocol IN ('vless', 'vmess', 'trojan', 'shadowsocks', 'socks', 'http', 'mixed',
@@ -709,15 +723,21 @@ WITH flows AS (
 		epoch = @epoch AND @epoch > 0 AND seen >= @now - @gap
 			AND (proxy_flow OR COALESCE(ended_at, 0) = 0) AS live
 	FROM flows
-), ordered AS (
+)
+
+`
+
+func readClientOnlineWindows(tx *gorm.DB, id int, epoch, cutoff, now int64, pageSize, offset int, out *[]clientActivitySession) error {
+	return tx.Raw(clientActivityFlowQuery+`,
+ordered AS (
 	SELECT *, MAX(covered_until) OVER (
-		PARTITION BY epoch, ip, unidentified ORDER BY started_at, id
+		PARTITION BY epoch, ip, unidentified, tag, protocol ORDER BY started_at, id
 		ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
 	) AS previous_seen
 	FROM coverage
 ), grouped AS (
 	SELECT *, SUM(CASE WHEN previous_seen IS NULL OR started_at > previous_seen THEN 1 ELSE 0 END) OVER (
-		PARTITION BY epoch, ip, unidentified ORDER BY started_at, id ROWS UNBOUNDED PRECEDING
+		PARTITION BY epoch, ip, unidentified, tag, protocol ORDER BY started_at, id ROWS UNBOUNDED PRECEDING
 	) AS window_id
 	FROM ordered
 )
@@ -729,10 +749,35 @@ SELECT MIN(id) AS id, epoch, ip, MIN(started_at) AS started_at, MAX(seen) AS las
 	CASE WHEN MIN(protocol) = MAX(protocol) THEN MIN(protocol) ELSE '' END AS protocol,
 	SUM(upload) AS upload, SUM(download) AS download,
 	MAX(COALESCE(volume_unavailable, 0)) AS volume_unavailable
-FROM grouped GROUP BY epoch, ip, unidentified, window_id
+FROM grouped GROUP BY epoch, ip, unidentified, tag, protocol, window_id
 ORDER BY started_at DESC, id DESC LIMIT @limit OFFSET @offset`,
 		sql.Named("id", id), sql.Named("epoch", epoch), sql.Named("cutoff", cutoff),
-		sql.Named("now", now), sql.Named("gap", idle.Milliseconds()), sql.Named("limit", pageSize+1), sql.Named("offset", offset),
+		sql.Named("now", now), sql.Named("gap", clientActivityIdle.Milliseconds()), sql.Named("limit", pageSize+1), sql.Named("offset", offset),
+	).Scan(out).Error
+}
+
+// ClientActivityOnlineIPs returns live addresses without the historical or
+// geographic lookups used by the full report.
+func ClientActivityOnlineIPs(ctx context.Context, user *model.User, id int) ([]string, error) {
+	out := []string{}
+	if !CanUseClientActivity(user) || id < 1 {
+		return out, gorm.ErrRecordNotFound
+	}
+	err := database.GetDB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var account model.Account
+		if err := clientActivityScope(tx, user).Select("a.id,a.activity_since").Where("a.id = ?", id).Take(&account).Error; err != nil {
+			return err
+		}
+		return readClientActivityOnlineIPs(tx, account.Id, account.ActivitySince, &out)
+	})
+	return out, err
+}
+
+func readClientActivityOnlineIPs(tx *gorm.DB, id int, epoch int64, out *[]string) error {
+	now := time.Now()
+	return tx.Raw(clientActivityFlowQuery+"SELECT DISTINCT ip FROM coverage WHERE live AND ip <> ''",
+		sql.Named("id", id), sql.Named("epoch", epoch), sql.Named("cutoff", now.Add(-clientActivityRetention).UnixMilli()),
+		sql.Named("now", now.UnixMilli()), sql.Named("gap", clientActivityIdle.Milliseconds()),
 	).Scan(out).Error
 }
 
