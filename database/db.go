@@ -64,6 +64,7 @@ func initModels() error {
 		&model.ClientConnectionActivity{},
 		&model.ClientActivitySession{},
 		&model.ClientActivityPurge{},
+		&model.TelegramRenewalNotice{},
 		&xray.ClientTraffic{},
 		&model.HistoryOfSeeders{},
 		&model.CustomGeoResource{},

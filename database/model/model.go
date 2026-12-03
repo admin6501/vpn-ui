@@ -716,15 +716,17 @@ type Account struct {
 	//
 	// The default buys nothing here. This table is new, so there are no legacy
 	// rows to backfill, and every writer sets the field explicitly.
-	Enable                bool   `json:"enable"`
-	RepresentativeBlocked bool   `json:"-"`
-	ImportedResetDays     int    `json:"importedResetDays"`
-	ImportedLastResetAt   int64  `json:"-"`
-	ImportedResetDisabled bool   `json:"-"`
-	Reset                 int    `json:"reset" gorm:"default:0"`
-	LimitIP               int    `json:"limitIp" gorm:"column:limit_ip"`
-	TgID                  int64  `json:"tgId" gorm:"column:tg_id"`
-	Comment               string `json:"comment"`
+	Enable                    bool   `json:"enable"`
+	RepresentativeBlocked     bool   `json:"-"`
+	ImportedResetDays         int    `json:"importedResetDays"`
+	ImportedLastResetAt       int64  `json:"-"`
+	ImportedResetDisabled     bool   `json:"-"`
+	Reset                     int    `json:"reset" gorm:"default:0"`
+	LimitIP                   int    `json:"limitIp" gorm:"column:limit_ip"`
+	TgID                      int64  `json:"tgId" gorm:"column:tg_id"`
+	TelegramLowQuotaSentTo    int64  `json:"-" gorm:"->;not null;default:0"`
+	TelegramLowQuotaAttemptAt int64  `json:"-" gorm:"->;not null;default:0"`
+	Comment                   string `json:"comment"`
 
 	// Per-account OVERRIDES of the three limits an inbound sets for everyone on it.
 	// nil means "inherit whatever the inbound says", which is what every row written

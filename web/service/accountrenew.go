@@ -140,6 +140,14 @@ func (s *AccountService) renewAccountTx(tx *gorm.DB, user *model.User, account *
 		"last_renewed_at": max(now, account.LastRenewedAt+1), "last_renewal_automatic": automatic,
 		"imported_reset_disabled": false, "imported_last_reset_at": now,
 	}
+	updates["telegram_low_quota_sent_to"] = 0
+	updates["telegram_low_quota_attempt_at"] = 0
+	if automatic && account.TgID > 0 {
+		notice := model.TelegramRenewalNotice{AccountID: account.Id, TelegramID: account.TgID, Quota: quota, Expiry: expiry, CreatedAt: now}
+		if err := tx.Create(&notice).Error; err != nil {
+			return nil, err
+		}
+	}
 	if automatic {
 		if err := tx.Exec("UPDATE accounts SET auto_renew_count=auto_renew_count+1 WHERE id=?", account.Id).Error; err != nil {
 			return nil, err

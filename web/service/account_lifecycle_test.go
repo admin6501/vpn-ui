@@ -323,6 +323,10 @@ func TestAutomaticRenewalPackageOverridesPersistAndInherit(t *testing.T) {
 	svc := newAccountsDB(t)
 	oldExpiry := time.Now().Add(14 * 24 * time.Hour).UnixMilli()
 	account := renewFixture(t, svc, 10*gb, oldExpiry, 30*dayMillis, true)
+	const telegramID = int64(123456)
+	if err := database.GetDB().Model(account).Update("tg_id", telegramID).Error; err != nil {
+		t.Fatal(err)
+	}
 	quota, duration := int64(20*gb), int64(30*dayMillis)
 	limit := 2
 	if err := svc.ConfigureAutoRenewPlan(account.Email, true, &limit, &AutoRenewPlan{Quota: &quota, Duration: &duration}); err != nil {
@@ -340,6 +344,11 @@ func TestAutomaticRenewalPackageOverridesPersistAndInherit(t *testing.T) {
 	}
 	if got.LastRenewedAt < started || got.ExpiryTime != got.LastRenewedAt+duration {
 		t.Fatalf("replacement package must start a full 30 days from renewal: renewal time=%d, expiry=%d", got.LastRenewedAt, got.ExpiryTime)
+	}
+	var notice model.TelegramRenewalNotice
+	if err := database.GetDB().Where("account_id=?", account.Id).Take(&notice).Error; err != nil ||
+		notice.TelegramID != telegramID || notice.Quota != quota || notice.Expiry != got.ExpiryTime {
+		t.Fatalf("renewal notification did not preserve the new package: %+v %v", notice, err)
 	}
 	if err := svc.ConfigureAutoRenewPlan(account.Email, true, &limit, &AutoRenewPlan{}); err != nil {
 		t.Fatal(err)

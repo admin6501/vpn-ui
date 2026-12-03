@@ -451,7 +451,12 @@ func (s *Server) startRuntimeTasks() {
 		if err := (&service.ActivityService{}).PurgeExpiredClientChanges(time.Now()); err != nil {
 			logger.Warning("client activity retention:", err)
 		}
+		if err := service.PruneTelegramRenewalNotices(time.Now()); err != nil {
+			logger.Warning("telegram renewal notice retention:", err)
+		}
 	})
+
+	s.cron.AddJob("@every 30s", cron.SkipIfStillRunning(cron.DefaultLogger)(cron.FuncJob((&service.Tgbot{}).SendSubscriptionNotices)))
 
 	// check client ips from log file every 10 sec
 	s.cron.AddJob("@every 10s", job.NewCheckClientIpJob())

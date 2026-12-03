@@ -12,9 +12,8 @@ const (
 	LoginFail    LoginStatus = 0 // Failed login attempt
 )
 
-// StatsNotifyJob sends periodic statistics reports via Telegram bot.
+// StatsNotifyJob sends periodic database backups via Telegram bot.
 type StatsNotifyJob struct {
-	xrayService  service.XrayService
 	tgbotService service.Tgbot
 }
 
@@ -23,10 +22,7 @@ func NewStatsNotifyJob() *StatsNotifyJob {
 	return new(StatsNotifyJob)
 }
 
-// Run sends a statistics report via Telegram bot if Xray is running.
+// Run sends the scheduled database backup via Telegram.
 func (j *StatsNotifyJob) Run() {
-	if !j.xrayService.IsXrayRunning() {
-		return
-	}
 	j.tgbotService.SendReport()
 }
