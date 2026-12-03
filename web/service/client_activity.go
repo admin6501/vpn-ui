@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"net"
@@ -484,8 +485,6 @@ func persistClientActivity(events []clientActivityEvent, now time.Time) error {
 			}
 			row.FirstSeen = min(row.FirstSeen, event.Start)
 			if event.Completed {
-				row.Completed++
-				row.ConnectionMillis += event.Elapsed
 				row.LastSeen = max(row.LastSeen, min(event.Start+event.Elapsed, now.UnixMilli()))
 			} else {
 				row.Connections++
@@ -504,11 +503,9 @@ func persistClientActivity(events []clientActivityEvent, now time.Time) error {
 			batch = append(batch, row)
 		}
 		return tx.Clauses(clause.OnConflict{DoUpdates: clause.Assignments(map[string]any{
-			"first_seen":        gorm.Expr("MIN(first_seen, excluded.first_seen)"),
-			"last_seen":         gorm.Expr("MAX(last_seen, excluded.last_seen)"),
-			"connections":       gorm.Expr("connections + excluded.connections"),
-			"completed":         gorm.Expr("completed + excluded.completed"),
-			"connection_millis": gorm.Expr("connection_millis + excluded.connection_millis"),
+			"first_seen":  gorm.Expr("MIN(first_seen, excluded.first_seen)"),
+			"last_seen":   gorm.Expr("MAX(last_seen, excluded.last_seen)"),
+			"connections": gorm.Expr("connections + excluded.connections"),
 		})}).CreateInBatches(batch, 160).Error
 	})
 }
@@ -606,17 +603,15 @@ type clientActivityIP struct {
 }
 
 type clientActivityDomain struct {
-	Domain           string `json:"domain"`
-	FirstSeen        int64  `json:"firstSeen"`
-	LastSeen         int64  `json:"lastSeen"`
-	Connections      int64  `json:"connections"`
-	Completed        int64  `json:"completed"`
-	ConnectionMillis int64  `json:"connectionMillis"`
+	Domain      string `json:"domain"`
+	FirstSeen   int64  `json:"firstSeen"`
+	LastSeen    int64  `json:"lastSeen"`
+	Connections int64  `json:"connections"`
 }
 
 type clientActivitySession struct {
 	model.ClientActivitySession
-	Online      bool   `json:"online" gorm:"-"`
+	Online      bool   `json:"online"`
 	InboundName string `json:"inboundName,omitempty" gorm:"-"`
 }
 
@@ -642,8 +637,8 @@ func ClientActivityDetailsFor(ctx context.Context, user *model.User, id int, ipP
 			if err := clientActivityScope(tx, user).Select("a.id,a.activity_since").Where("a.id = ?", id).Take(&account).Error; err != nil {
 				return err
 			}
-			if err := tx.Model(&model.ClientActivitySession{}).Where("account_id = ? AND started_at >= ?", id, cutoff).
-				Order("started_at DESC, id DESC").Offset(max(0, sessionPage-1) * pageSize).Limit(pageSize + 1).Find(&out.Sessions).Error; err != nil {
+			if err := readClientOnlineWindows(tx, id, account.ActivitySince, cutoff, time.Now().UnixMilli(),
+				pageSize, max(0, sessionPage-1)*pageSize, &out.Sessions); err != nil {
 				return err
 			}
 			tags := make(map[string]bool)
@@ -671,7 +666,6 @@ func ClientActivityDetailsFor(ctx context.Context, user *model.User, id int, ipP
 			for i := range out.Sessions {
 				row := &out.Sessions[i]
 				row.InboundName = names[row.Tag]
-				row.Online = account.ActivitySince > 0 && row.Epoch == account.ActivitySince && row.EndedAt == 0 && row.LastSeen >= time.Now().Add(-50*time.Second).UnixMilli()
 			}
 			activity := tx.Model(&model.ClientConnectionActivity{}).Where("account_id = ? AND last_seen >= ?", id, cutoff)
 			if err := activity.Session(&gorm.Session{}).Where("ip <> ''").Select("ip,MAX(last_seen) AS last_seen").
@@ -679,7 +673,7 @@ func ClientActivityDetailsFor(ctx context.Context, user *model.User, id int, ipP
 				return err
 			}
 			return activity.Where("domain <> ''").Select("domain,MIN(first_seen) AS first_seen,MAX(last_seen) AS last_seen," +
-				"SUM(connections) AS connections,SUM(completed) AS completed,SUM(connection_millis) AS connection_millis").
+				"SUM(connections) AS connections").
 				Group("domain").Order("last_seen DESC, domain").Offset(max(0, sitePage-1) * pageSize).Limit(pageSize + 1).Scan(&out.Domains).Error
 		})
 	}
@@ -697,6 +691,49 @@ func ClientActivityDetailsFor(ctx context.Context, user *model.User, id int, ipP
 		fillOnlineActivityLocations(ctx, out.IPs, onlineActivityLocation)
 	}
 	return out, nil
+}
+
+// Closing a proxy flow does not mean the client went offline. Bridge short
+// gaps between proxy flows, while respecting explicit native disconnects.
+func readClientOnlineWindows(tx *gorm.DB, id int, epoch, cutoff, now int64, pageSize, offset int, out *[]clientActivitySession) error {
+	const idle = 50 * time.Second
+	return tx.Raw(`
+WITH flows AS (
+	SELECT *, CASE WHEN COALESCE(ip, '') = '' THEN id ELSE '' END AS unidentified,
+		MAX(started_at, COALESCE(last_seen, 0), COALESCE(ended_at, 0)) AS seen,
+		protocol IN ('vless', 'vmess', 'trojan', 'shadowsocks', 'socks', 'http', 'mixed',
+			'hysteria', 'hysteria2', 'tuic', 'anytls', 'naive', 'wireguard') AS proxy_flow
+	FROM client_activity_sessions WHERE account_id = @id AND started_at >= @cutoff
+), coverage AS (
+	SELECT *, seen + CASE WHEN proxy_flow THEN @gap ELSE 0 END AS covered_until,
+		epoch = @epoch AND @epoch > 0 AND seen >= @now - @gap
+			AND (proxy_flow OR COALESCE(ended_at, 0) = 0) AS live
+	FROM flows
+), ordered AS (
+	SELECT *, MAX(covered_until) OVER (
+		PARTITION BY epoch, ip, unidentified ORDER BY started_at, id
+		ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+	) AS previous_seen
+	FROM coverage
+), grouped AS (
+	SELECT *, SUM(CASE WHEN previous_seen IS NULL OR started_at > previous_seen THEN 1 ELSE 0 END) OVER (
+		PARTITION BY epoch, ip, unidentified ORDER BY started_at, id ROWS UNBOUNDED PRECEDING
+	) AS window_id
+	FROM ordered
+)
+SELECT MIN(id) AS id, epoch, ip, MIN(started_at) AS started_at, MAX(seen) AS last_seen,
+	CASE WHEN MAX(live) THEN 0 ELSE MAX(seen) END AS ended_at,
+	MAX(live) AS online,
+	COUNT(*) > 1 OR MAX(proxy_flow OR COALESCE(observed, 0) OR COALESCE(ended_at, 0) = 0 AND NOT live) AS observed,
+	CASE WHEN MIN(tag) = MAX(tag) THEN MIN(tag) ELSE '' END AS tag,
+	CASE WHEN MIN(protocol) = MAX(protocol) THEN MIN(protocol) ELSE '' END AS protocol,
+	SUM(upload) AS upload, SUM(download) AS download,
+	MAX(COALESCE(volume_unavailable, 0)) AS volume_unavailable
+FROM grouped GROUP BY epoch, ip, unidentified, window_id
+ORDER BY started_at DESC, id DESC LIMIT @limit OFFSET @offset`,
+		sql.Named("id", id), sql.Named("epoch", epoch), sql.Named("cutoff", cutoff),
+		sql.Named("now", now), sql.Named("gap", idle.Milliseconds()), sql.Named("limit", pageSize+1), sql.Named("offset", offset),
+	).Scan(out).Error
 }
 
 func enrichClientActivityIPs(rows []clientActivityIP, language string) {

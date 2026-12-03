@@ -71,7 +71,7 @@ func TestClientConnectionActivityOptInAndScope(t *testing.T) {
 			t.Fatalf("unexpected detail: %+v %v", detail, err)
 		}
 		domain := detail.Domains[0]
-		if domain.Domain != "example.com" || domain.Completed != 2 || domain.Connections != 2 || domain.ConnectionMillis != 5000 {
+		if domain.Domain != "example.com" || domain.Connections != 2 || domain.FirstSeen != begin.Start || domain.LastSeen != min(begin.Start+closed.Elapsed, now.UnixMilli()) {
 			t.Fatalf("wrong domain summary: %+v", domain)
 		}
 	}
@@ -87,11 +87,12 @@ func TestClientConnectionActivityOptInAndScope(t *testing.T) {
 	if err := SetClientActivity(owner, account.Email, true); err != nil {
 		t.Fatal(err)
 	}
-	if err := persistClientActivity([]clientActivityEvent{closed}, now); err != nil {
+	closed.Elapsed += 5000
+	if err := persistClientActivity([]clientActivityEvent{closed}, now.Add(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	detail, err := ClientActivityDetailsFor(context.Background(), owner, account.Id, 1, 1, 1, "en-US")
-	if err != nil || len(detail.Domains) != 1 || detail.Domains[0].Completed != 2 {
+	if err != nil || len(detail.Domains) != 1 || detail.Domains[0].LastSeen != min(begin.Start+2500, now.UnixMilli()) {
 		t.Fatalf("queued event persisted after permission changed: %+v %v", detail, err)
 	}
 	if err := db.Delete(&account).Error; err != nil {
@@ -268,5 +269,61 @@ func TestClientActivitySessionCountersRangePurgeAndRetention(t *testing.T) {
 	var num int64
 	if err := db.Model(&model.ClientActivitySession{}).Count(&num).Error; err != nil || num != 1 {
 		t.Fatalf("30-day session retention: %d %v", num, err)
+	}
+}
+
+func TestClientActivityOnlineWindowsGroupFlowsByIP(t *testing.T) {
+	newAccountsDB(t)
+	db := database.GetDB()
+	now := time.Now().UnixMilli()
+	const epoch = 1
+	flows := []model.ClientActivitySession{
+		{ID: "older", AccountID: 1, Epoch: epoch, Protocol: "vless", IP: "192.0.2.1", StartedAt: now - 240000, LastSeen: now - 230000, EndedAt: now - 230000, Upload: 99},
+		{ID: "first", AccountID: 1, Epoch: epoch, Protocol: "vless", IP: "192.0.2.1", StartedAt: now - 160000, LastSeen: now - 20000, EndedAt: now - 20000, Upload: 7},
+		{ID: "second", AccountID: 1, Epoch: epoch, Protocol: "vless", IP: "192.0.2.1", StartedAt: now - 110000, LastSeen: now - 80000, Upload: 11, Download: 17},
+		{ID: "third", AccountID: 1, Epoch: epoch, Protocol: "vless", IP: "192.0.2.1", StartedAt: now - 8000, LastSeen: now - 2000, EndedAt: now - 2000, Upload: 13, Download: 19},
+		{ID: "other-device", AccountID: 1, Epoch: epoch, Protocol: "vless", IP: "192.0.2.2", StartedAt: now - 3000, LastSeen: now - 1000, Upload: 29},
+	}
+	if err := db.Create(&flows).Error; err != nil {
+		t.Fatal(err)
+	}
+	var windows []clientActivitySession
+	if err := readClientOnlineWindows(db, 1, epoch, now-300000, now, 2, 0, &windows); err != nil {
+		t.Fatal(err)
+	}
+	if len(windows) != 3 || !windows[0].Online || windows[0].IP != "192.0.2.2" || windows[0].Upload != 29 ||
+		!windows[1].Online || windows[1].Upload != 31 || windows[1].Download != 36 || windows[1].EndedAt != 0 ||
+		windows[2].Online || windows[2].Upload != 99 || windows[2].EndedAt != now-230000 {
+		t.Fatalf("unexpected online windows: %+v", windows)
+	}
+	windows = nil
+	if err := readClientOnlineWindows(db, 1, epoch, now-300000, now+60000, 2, 0, &windows); err != nil {
+		t.Fatal(err)
+	}
+	if len(windows) != 3 || windows[1].Online || !windows[1].Observed || windows[1].EndedAt != now-2000 {
+		t.Fatalf("idle window should end at the last observation: %+v", windows)
+	}
+}
+
+func TestClientActivityOnlineWindowsPreserveNativeDisconnects(t *testing.T) {
+	newAccountsDB(t)
+	db := database.GetDB()
+	now := time.Now().UnixMilli()
+	flows := []model.ClientActivitySession{
+		{ID: "ssh-before", AccountID: 1, Epoch: 1, Protocol: "ssh", IP: "192.0.2.1",
+			StartedAt: now - 20000, LastSeen: now - 10000, EndedAt: now - 10000},
+		{ID: "ssh-after", AccountID: 1, Epoch: 1, Protocol: "ssh", IP: "192.0.2.1",
+			StartedAt: now - 5000, LastSeen: now - 1000, EndedAt: now - 1000},
+	}
+	if err := db.Create(&flows).Error; err != nil {
+		t.Fatal(err)
+	}
+	var windows []clientActivitySession
+	if err := readClientOnlineWindows(db, 1, 1, now-60000, now, 25, 0, &windows); err != nil {
+		t.Fatal(err)
+	}
+	if len(windows) != 2 || windows[0].Online || windows[1].Online ||
+		windows[0].EndedAt != flows[1].EndedAt || windows[1].EndedAt != flows[0].EndedAt {
+		t.Fatalf("explicit disconnects should immediately close distinct sessions: %+v", windows)
 	}
 }

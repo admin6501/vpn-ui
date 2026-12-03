@@ -130,13 +130,11 @@
       </section>
       <section>
         <h3>{{ i18n "pages.activity.observedDomains" }}</h3>
-        <p class="connection-note">{{ i18n "pages.activity.connectionDurationHelp" }}</p>
         <ul class="connection-detail-list" v-if="detail.domains.length">
           <li v-for="site in detail.domains" :key="site.domain">
             <bdi dir="ltr" class="connection-detail-value" v-text="site.domain"></bdi>
             <dl class="connection-facts">
               <div><dt>{{ i18n "pages.activity.connectionCount" }}</dt><dd v-text="number.format(site.connections)"></dd></div>
-              <div><dt>{{ i18n "pages.activity.connectionDuration" }}</dt><dd v-text="site.completed ? duration(site.connectionMillis) : '—'"></dd></div>
               <div><dt>{{ i18n "pages.activity.connectionFirstSeen" }}</dt><dd v-text="date(site.firstSeen)"></dd></div>
               <div><dt>{{ i18n "pages.activity.connectionLastSeen" }}</dt><dd v-text="date(site.lastSeen)"></dd></div>
             </dl>
