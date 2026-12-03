@@ -94,6 +94,11 @@ func TestSshServerTCPPath(t *testing.T) {
 		t.Fatalf("InitDB: %v", err)
 	}
 	db := database.GetDB()
+	observations := make(chan clientActivityEvent, 32)
+	sink := newNativeActivitySink(observations)
+	t.Cleanup(func() { clearNativeActivitySink(sink) })
+	epochs := map[string]int64{"alice@t": time.Now().Add(-time.Minute).UnixNano()}
+	sink.accounts.Store(&epochs)
 
 	port := freePort(t)
 	settings := `{"userLimit":2,"userLimitStrategy":"reject","clients":[{"id":"alice","password":"secret1","email":"alice@t","enable":true}]}`
@@ -179,6 +184,24 @@ func TestSshServerTCPPath(t *testing.T) {
 	if bad, err := ssh.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", port), badCfg); err == nil {
 		bad.Close()
 		t.Error("ssh dial with wrong password should have failed")
+	}
+	_ = conn.Close()
+	_ = client.Close()
+	timeout := time.After(2 * time.Second)
+	for {
+		select {
+		case observation := <-observations:
+			if observation.ConnectionID == "" || !observation.Completed {
+				continue
+			}
+			if observation.Protocol != "ssh" || observation.InboundID != ib.Id || observation.IP != "127.0.0.1" ||
+				observation.Upload != int64(len(msg)) || observation.Download != int64(len(msg)) {
+				t.Fatalf("SSH activity did not report the authenticated session: %+v", observation)
+			}
+			return
+		case <-timeout:
+			t.Fatal("SSH disconnect did not reach Client Activity")
+		}
 	}
 }
 

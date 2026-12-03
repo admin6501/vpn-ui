@@ -1062,11 +1062,14 @@ func (s *MtprotoService) buildServerConfig(inbound *model.Inbound, settings *mtp
 	b.WriteString(fmt.Sprintf("metrics_listen = \"127.0.0.1:%d\"\n", mtprotoMetricsPort(inbound)))
 	b.WriteString("metrics_whitelist = [\"127.0.0.1/32\"]\n\n")
 
-	// The panel is the source of truth for accounts, so telemt's own control API
-	// is left off: nothing would call it, and an open mutating endpoint is surface
-	// we do not need.
 	b.WriteString("[server.api]\n")
-	b.WriteString("enabled = false\n\n")
+	if token := mtprotoActivityToken(inbound.Id); token != "" && mtprotoActivityPort(inbound.Id) <= 65535 {
+		b.WriteString(fmt.Sprintf("enabled = true\nlisten = \"127.0.0.1:%d\"\n", mtprotoActivityPort(inbound.Id)))
+		b.WriteString("read_only = true\nwhitelist = [\"127.0.0.1/32\"]\n")
+		b.WriteString(fmt.Sprintf("auth_header = %q\n\n", token))
+	} else {
+		b.WriteString("enabled = false\n\n")
+	}
 
 	b.WriteString("[censorship]\n")
 	// A client may present any SNI, so the listener must not insist on this one:
@@ -1384,7 +1387,10 @@ func (s *MtprotoService) CollectTraffic() []*xray.ClientTraffic {
 				emails[c.Email] = c.Email
 			}
 		}
-		up, down, live := s.scrapeMetricsState(mtprotoMetricsPort(inbound))
+		up, down, live, available := s.scrapeMetricsState(mtprotoMetricsPort(inbound))
+		if available {
+			observeMtprotoActivity(inbound.Id, emails, up, down, live)
+		}
 		for user, email := range emails {
 			u, d := up[user], down[user]
 			if u == 0 && d == 0 && !live[user] {
@@ -1430,11 +1436,11 @@ func (s *MtprotoService) delta(key string, up, down int64) (int64, int64) {
 // per-user byte counters. from_client is the client's UPLOAD, to_client its
 // DOWNLOAD, matching client_traffics.up/down.
 func (s *MtprotoService) scrapeMetrics(port int) (map[string]int64, map[string]int64) {
-	up, down, _ := s.scrapeMetricsState(port)
+	up, down, _, _ := s.scrapeMetricsState(port)
 	return up, down
 }
 
-func (s *MtprotoService) scrapeMetricsState(port int) (map[string]int64, map[string]int64, map[string]bool) {
+func (s *MtprotoService) scrapeMetricsState(port int) (map[string]int64, map[string]int64, map[string]bool, bool) {
 	up := map[string]int64{}
 	down := map[string]int64{}
 	live := map[string]bool{}
@@ -1442,16 +1448,19 @@ func (s *MtprotoService) scrapeMetricsState(port int) (map[string]int64, map[str
 	client := &http.Client{Timeout: 3 * time.Second}
 	resp, err := client.Get(fmt.Sprintf("http://127.0.0.1:%d/metrics", port))
 	if err != nil {
-		return up, down, live
+		return up, down, live, false
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return up, down, live, false
+	}
 	// ReadAll, not a single Read: one Read is not guaranteed to fill the buffer, so
 	// it would silently truncate the metrics page mid-line and drop whichever
 	// accounts happened to sort last, under-billing them forever. Bounded by
 	// LimitReader so a wedged endpoint can't balloon the panel's heap.
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
 	if err != nil {
-		return up, down, live
+		return up, down, live, false
 	}
 	for _, line := range strings.Split(string(body), "\n") {
 		if strings.HasPrefix(line, "#") {
@@ -1470,7 +1479,7 @@ func (s *MtprotoService) scrapeMetricsState(port int) (map[string]int64, map[str
 			down[user] = val
 		}
 	}
-	return up, down, live
+	return up, down, live, true
 }
 
 // parsePromUserMetric pulls (metric, user-label, value) out of one Prometheus

@@ -197,14 +197,39 @@ func (s *GroupService) list(tx *gorm.DB, user *model.User, management bool) ([]G
 	if err := tx.Order("id").Find(&groups).Error; err != nil {
 		return nil, err
 	}
+	var links []model.GroupInbound
+	if err := tx.Order("inbound_id").Find(&links).Error; err != nil {
+		return nil, err
+	}
+	groupInbounds := make(map[int][]int, len(groups))
+	for _, link := range links {
+		groupInbounds[link.GroupID] = append(groupInbounds[link.GroupID], link.InboundID)
+	}
 	allowed, err := roleGroupIDs(tx, user)
 	if err != nil {
 		return nil, err
 	}
-	for _, g := range groups {
-		ids := []int{}
-		if err := tx.Model(&model.GroupInbound{}).Where("group_id = ?", g.ID).Order("inbound_id").Pluck("inbound_id", &ids).Error; err != nil {
+	representative := user.IsRepresentativeAccount()
+	var grantedIDs []int
+	if user.GroupAccess {
+		switch {
+		case representative:
+			err = tx.Model(&model.RepresentativeGroupAccess{}).Where("user_id = ?", user.Id).Pluck("group_id", &grantedIDs).Error
+		case !user.IsSuperAdmin:
+			err = tx.Model(&model.AdminGroupAccess{}).Where("user_id = ?", user.Id).Pluck("group_id", &grantedIDs).Error
+		}
+		if err != nil {
 			return nil, err
+		}
+	}
+	granted := make(map[int]bool, len(grantedIDs))
+	for _, id := range grantedIDs {
+		granted[id] = true
+	}
+	for _, g := range groups {
+		ids := groupInbounds[g.ID]
+		if ids == nil {
+			ids = []int{}
 		}
 		ok := user.IsSuperAdmin || len(ids) > 0
 		for _, id := range ids {
@@ -221,22 +246,14 @@ func (s *GroupService) list(tx *gorm.DB, user *model.User, management bool) ([]G
 			}
 			ok = ok && found
 		}
-		if !user.IsRepresentativeAccount() && user.GroupAccess && !user.IsSuperAdmin {
-			var n int64
-			if err := tx.Model(&model.AdminGroupAccess{}).Where("user_id = ? AND group_id = ?", user.Id, g.ID).Count(&n).Error; err != nil {
-				return nil, err
-			}
-			ok = n > 0 // Explicit group grants also cover empty and disabled groups.
+		if !representative && user.GroupAccess && !user.IsSuperAdmin {
+			ok = granted[g.ID] // Explicit group grants also cover empty and disabled groups.
 		}
 		if !management && (g.Disabled || (len(ids) == 0 && !user.IsSuperAdmin)) {
 			ok = false
 		}
-		if user.IsRepresentativeAccount() && user.GroupAccess {
-			var n int64
-			if err := tx.Model(&model.RepresentativeGroupAccess{}).Where("user_id = ? AND group_id = ?", user.Id, g.ID).Count(&n).Error; err != nil {
-				return nil, err
-			}
-			ok = ok && n > 0
+		if representative && user.GroupAccess {
+			ok = ok && granted[g.ID]
 		}
 		if !ok {
 			continue
@@ -530,9 +547,6 @@ func (s *GroupService) Delete(user *model.User, id int) error {
 // Apply writes account-to-group links and their inbound union in one transaction.
 // Invisible existing groups are retained for delegated editors.
 func (s *GroupService) Apply(user *model.User, email string, anchor int, groupIDs []int, operation ...database.AccountAudit) ([]int, error) {
-	if _, err := s.Resolve(user, groupIDs); err != nil {
-		return nil, err
-	}
 	choices, err := s.List(user, false)
 	if err != nil {
 		return nil, err
@@ -540,6 +554,11 @@ func (s *GroupService) Apply(user *model.User, email string, anchor int, groupID
 	editable := map[int]bool{}
 	for _, g := range choices {
 		editable[g.ID] = true
+	}
+	for _, id := range groupIDs {
+		if !editable[id] {
+			return nil, errors.New("group is outside your allowed groups or inbound access")
+		}
 	}
 	// The email is an account identifier, not proof of ownership. Check it before
 	// touching the anchor or accepting any new group associations.
@@ -601,7 +620,7 @@ func (s *GroupService) Apply(user *model.User, email string, anchor int, groupID
 	err = database.AccountAuditTransaction(database.GetDB(), func(tx *gorm.DB) error {
 		accounts := &AccountService{}
 		if anchor > 0 {
-			if err := accounts.SyncInboundAccounts(tx, anchor); err != nil {
+			if err := accounts.syncClientOnInbound(tx, anchor, email, 0); err != nil {
 				return err
 			}
 		}
@@ -697,13 +716,16 @@ func (s *GroupService) PreflightCreate(inboundIDs []int, emails []string) error 
 		if err := json.Unmarshal([]byte(inbound.Settings), &settings); err != nil {
 			return err
 		}
-		for _, email := range emails {
-			clients, err := (&InboundService{}).GetClients(&inbound)
-			if err != nil {
+		clients, err := (&InboundService{}).GetClients(&inbound)
+		if err != nil {
+			return err
+		}
+		for i, email := range emails {
+			if err := admitAccountWithClients(&inbound, email, clients); err != nil {
 				return err
 			}
-			if err := admitAccountOnInbound(&inbound, email); err != nil {
-				return err
+			if i == len(emails)-1 {
+				break
 			}
 			found := false
 			for _, c := range clients {
@@ -716,16 +738,6 @@ func (s *GroupService) PreflightCreate(inboundIDs []int, emails []string) error 
 			}
 			slot := slotsForNewAccounts(clients, 1)[0]
 			clients = append(clients, model.Client{Email: email, Slot: &slot})
-			raw, err := json.Marshal(clients)
-			if err != nil {
-				return err
-			}
-			settings["clients"] = raw
-			raw, err = json.Marshal(settings)
-			if err != nil {
-				return err
-			}
-			inbound.Settings = string(raw)
 		}
 	}
 	return nil

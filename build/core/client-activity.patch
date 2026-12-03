@@ -1,5 +1,5 @@
 diff --git a/app/dispatcher/default.go b/app/dispatcher/default.go
-index ba82f84..a4079aa 100644
+index ba82f84..c8baaa4 100644
 --- a/app/dispatcher/default.go
 +++ b/app/dispatcher/default.go
 @@ -9,6 +9,7 @@ import (
@@ -100,17 +100,21 @@ index ba82f84..a4079aa 100644
  		if p.Stats.UserOnline {
  			trackOnlineIP(ctx, statsManager, user.Email, sessionInbound.Source.Address.String())
  		}
-@@ -557,5 +577,18 @@ func (d *DefaultDispatcher) routedDispatch(ctx context.Context, link *transport.
+@@ -557,5 +577,22 @@ func (d *DefaultDispatcher) routedDispatch(ctx context.Context, link *transport.
  		log.Record(accessMessage)
  	}
  
-+	if inbound := session.InboundFromContext(ctx); inbound != nil && inbound.User != nil &&
++	if inbound := session.InboundFromContext(ctx); inbound != nil &&
 +		inbound.Source.Address != nil && inbound.Source.Address.Family().IsIP() {
++		email := ""
++		if inbound.User != nil {
++			email = inbound.User.Email
++		}
 +		domain := ""
 +		if destination.Address.Family().IsDomain() {
 +			domain = destination.Address.Domain()
 +		}
-+		newCtx, done := clientactivity.Start(ctx, inbound.User.Email, inbound.Source.Address.String(), domain)
++		newCtx, done := clientactivity.Start(ctx, email, inbound.Source.Address.String(), domain)
 +		ctx = newCtx
 +		if done != nil {
 +			defer done()
@@ -167,10 +171,10 @@ index f1274a4..b55ce6f 100644
  			}
 diff --git a/common/clientactivity/activity.go b/common/clientactivity/activity.go
 new file mode 100644
-index 0000000..4ab4a71
+index 0000000..71e5e23
 --- /dev/null
 +++ b/common/clientactivity/activity.go
-@@ -0,0 +1,173 @@
+@@ -0,0 +1,202 @@
 +// Package clientactivity sends opt-in connection metadata to the local panel.
 +package clientactivity
 +
@@ -184,6 +188,8 @@ index 0000000..4ab4a71
 +	"sync"
 +	"sync/atomic"
 +	"time"
++
++	"github.com/xtls/xray-core/common/session"
 +)
 +
 +type observation struct {
@@ -200,10 +206,19 @@ index 0000000..4ab4a71
 +	Seen         int64
 +	Upload       int64
 +	Download     int64
++	TunnelID     string
++}
++
++type tunnelBinding struct {
++	Email string
++	Epoch int64
++	IP    string
++	ID    string
 +}
 +
 +type recorder struct {
 +	allowed     atomic.Pointer[map[string]int64]
++	tunnels     atomic.Pointer[map[string]tunnelBinding]
 +	queue       chan observation
 +	connections sync.Map
 +}
@@ -214,12 +229,14 @@ index 0000000..4ab4a71
 +		return nil
 +	}
 +	r := &recorder{queue: make(chan observation, 2048)}
-+	path := filepath.Join(dir, "accounts.json")
-+	load := r.accountLoader(path)
-+	load()
++	loadAccounts := activityFileLoader(filepath.Join(dir, "accounts.json"), &r.allowed)
++	loadTunnels := activityFileLoader(filepath.Join(dir, "tunnels.json"), &r.tunnels)
++	loadAccounts()
++	loadTunnels()
 +	go func() {
 +		for range time.Tick(time.Second) {
-+			load()
++			loadAccounts()
++			loadTunnels()
 +		}
 +	}()
 +	go func() {
@@ -234,21 +251,21 @@ index 0000000..4ab4a71
 +// Initialize reads the opt-in map during core startup, before a client can dial.
 +func Initialize() { _ = getRecorder() }
 +
-+func (r *recorder) accountLoader(path string) func() {
++func activityFileLoader[T any](path string, output *atomic.Pointer[T]) func() {
 +	var last time.Time
 +	return func() {
 +		info, err := os.Stat(path)
 +		if err != nil {
-+			r.allowed.Store(nil)
++			output.Store(nil)
 +			last = time.Time{}
 +		} else if info.ModTime() != last {
 +			data, err := os.ReadFile(path)
-+			var accounts map[string]int64
-+			if err == nil && json.Unmarshal(data, &accounts) == nil {
-+				r.allowed.Store(&accounts)
++			var value T
++			if err == nil && json.Unmarshal(data, &value) == nil {
++				output.Store(&value)
 +				last = info.ModTime()
 +			} else {
-+				r.allowed.Store(nil)
++				output.Store(nil)
 +			}
 +		}
 +	}
@@ -316,12 +333,28 @@ index 0000000..4ab4a71
 +		return ctx, nil
 +	}
 +	email = strings.ToLower(strings.TrimSpace(email))
++	inbound := session.InboundFromContext(ctx)
++	var tunnelID string
++	if email == "" {
++		tunnels := r.tunnels.Load()
++		if inbound == nil || inbound.Name != "dokodemo-door" || domain == "" || tunnels == nil {
++			return ctx, nil
++		}
++		binding, ok := (*tunnels)[inbound.Tag+"\x00"+ip]
++		if !ok || (*allowed)[binding.Email] != binding.Epoch {
++			return ctx, nil
++		}
++		email, ip, tunnelID = binding.Email, binding.IP, binding.ID
++	}
 +	epoch := (*allowed)[email]
 +	if epoch == 0 {
 +		return ctx, nil
 +	}
 +	started := time.Now()
-+	event := observation{Email: email, Epoch: epoch, IP: ip, Domain: domain, Start: started.UnixMilli()}
++	event := observation{Email: email, Epoch: epoch, IP: ip, Domain: domain, Start: started.UnixMilli(), TunnelID: tunnelID}
++	if inbound != nil {
++		event.Tag, event.Protocol = inbound.Tag, inbound.Name
++	}
 +	select {
 +	case r.queue <- event:
 +	default:
@@ -346,15 +379,17 @@ index 0000000..4ab4a71
 +}
 diff --git a/common/clientactivity/activity_test.go b/common/clientactivity/activity_test.go
 new file mode 100644
-index 0000000..958171b
+index 0000000..8e67b57
 --- /dev/null
 +++ b/common/clientactivity/activity_test.go
-@@ -0,0 +1,41 @@
+@@ -0,0 +1,77 @@
 +package clientactivity
 +
 +import (
 +	"context"
 +	"testing"
++
++	"github.com/xtls/xray-core/common/session"
 +)
 +
 +func TestCompletionFollowsMuxSession(t *testing.T) {
@@ -389,6 +424,40 @@ index 0000000..958171b
 +	closed := <-r.queue
 +	if !closed.Completed || closed.Epoch != allowed[started.Email] || closed.Start != started.Start {
 +		t.Fatalf("unexpected completion: %+v", closed)
++	}
++}
++
++func TestTunnelDestinationRequiresMatchingTagAndEpoch(t *testing.T) {
++	original := getRecorder
++	t.Cleanup(func() { getRecorder = original })
++	r := &recorder{queue: make(chan observation, 8)}
++	tunnels := map[string]tunnelBinding{
++		"openvpn-a\x0010.2.0.2": {Email: "allowed", Epoch: 7, IP: "192.0.2.10", ID: "native-session"},
++		"openvpn-a\x0010.2.0.3": {Email: "allowed", Epoch: 6, ID: "old-session"},
++	}
++	r.tunnels.Store(&tunnels)
++	accounts := map[string]int64{"allowed": 7}
++	r.allowed.Store(&accounts)
++	getRecorder = func() *recorder { return r }
++	inbound := &session.Inbound{Name: "dokodemo-door", Tag: "openvpn-b"}
++	ctx := session.ContextWithInbound(context.Background(), inbound)
++	if _, finish := Start(ctx, "", "10.2.0.2", "example.test"); finish != nil {
++		t.Fatal("address matched a different inbound")
++	}
++	inbound.Tag = "openvpn-a"
++	if _, finish := Start(ctx, "", "10.2.0.3", "example.test"); finish != nil {
++		t.Fatal("old enrollment was used")
++	}
++	if _, finish := Start(ctx, "", "10.2.0.2", "example.test"); finish == nil {
++		t.Fatal("authorized observation was dropped")
++	} else {
++		finish()
++	}
++	for i := 0; i < 2; i++ {
++		event := <-r.queue
++		if event.Email != "allowed" || event.IP != "192.0.2.10" || event.TunnelID != "native-session" || event.Completed != (i == 1) {
++			t.Fatalf("unexpected tunnel observation: %+v", event)
++		}
 +	}
 +}
 diff --git a/common/clientactivity/connections.go b/common/clientactivity/connections.go

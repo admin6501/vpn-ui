@@ -1268,7 +1268,7 @@ func (s *NftService) resetCounter(name string) int64 {
 // from rather than at whichever inbound the account's single client_traffics row
 // happens to name. A missing or zero entry means "unknown", which the billing
 // treats as "take the max across the account's memberships".
-func (s *NftService) CollectAndResetTraffic(byProto map[string]map[string]string, byProtoInbound map[string]map[string]int) []*xray.ClientTraffic {
+func (s *NftService) CollectAndResetTraffic(byProto map[string]map[string]string, byProtoInbound map[string]map[string]int, activity func(string, string, string, int64, int64)) []*xray.ClientTraffic {
 	output, err := exec.Command("nft", "-j", "reset", "counters", "table", "ip", "vpn").Output()
 	if err != nil {
 		return nil
@@ -1337,8 +1337,14 @@ func (s *NftService) CollectAndResetTraffic(byProto map[string]map[string]string
 		}
 		if direction == "up" {
 			pair.up += c.Bytes
+			if activity != nil {
+				activity(protocol, ip, email, c.Bytes, 0)
+			}
 		} else if direction == "down" {
 			pair.down += c.Bytes
+			if activity != nil {
+				activity(protocol, ip, email, 0, c.Bytes)
+			}
 		}
 	}
 

@@ -182,6 +182,7 @@ func (m *sshManager) forwardUdpgw(srv *sshServer, sess *sshSession, pkt []byte, 
 
 	if _, err := uconn.Write(socksEncodeUDP(destIP.String(), destPort, payload)); err == nil {
 		sess.acct.up.Add(int64(len(payload)))
+		sess.sessionUp.Add(int64(len(payload)))
 	}
 }
 
@@ -222,6 +223,7 @@ func (f *udpFlow) readReplies(sess *sshSession, writeFrame func([]byte) error) {
 			return
 		}
 		sess.acct.down.Add(int64(len(payload)))
+		sess.sessionDown.Add(int64(len(payload)))
 	}
 }
 

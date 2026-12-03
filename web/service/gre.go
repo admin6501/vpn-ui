@@ -1651,17 +1651,28 @@ func (s *GreService) Poll() ([]rbridge.Live, error) {
 					break
 				}
 				var dk string
+				var source string
+				var received, sent int64
+				var counters bool
 				if strings.TrimSpace(peer.PeerIp) != "" {
 					name := greP2pName(inbound.Id, slot, d)
 					if !present[name] {
 						continue // no device yet, so no data path to bill
 					}
 					dk = name
+					source = activitySourceIP(peer.PeerIp)
+					if activeNativeActivity.Load().epoch(accountKey(client.Email)) != 0 {
+						if link, err := netlink.LinkByName(name); err == nil && link.Attrs().Statistics != nil {
+							stats := link.Attrs().Statistics
+							received, sent, counters = int64(stats.RxBytes), int64(stats.TxBytes), true
+						}
+					}
 				} else {
-					if !bound[ips[d]] {
+					if bound[ips[d]] == "" {
 						continue // the customer has never been seen, so nothing is plumbed
 					}
 					dk = cat + "|" + ips[d]
+					source = bound[ips[d]]
 				}
 				seen[dk] = true
 				live = append(live, rbridge.Live{
@@ -1672,6 +1683,7 @@ func (s *GreService) Poll() ([]rbridge.Live, error) {
 					DeviceKey: dk,
 					Disabled:  false,
 					Since:     s.recordFirstSeen(dk, now),
+					SourceIP:  source, TunnelIP: ips[d], Received: received, Sent: sent, PerPeerCounters: counters,
 				})
 			}
 		}
@@ -1682,8 +1694,8 @@ func (s *GreService) Poll() ([]rbridge.Live, error) {
 
 // boundInner returns the inner addresses on iface that currently have a learned reverse
 // path, i.e. the dynamic peers that have actually shown up.
-func (s *GreService) boundInner(iface string) map[string]bool {
-	out := map[string]bool{}
+func (s *GreService) boundInner(iface string) map[string]string {
+	out := map[string]string{}
 	link, err := netlink.LinkByName(iface)
 	if err != nil {
 		return out
@@ -1693,8 +1705,8 @@ func (s *GreService) boundInner(iface string) map[string]bool {
 		return out
 	}
 	for _, e := range entries {
-		if e.IP != nil && greNeighOuter(e) != nil {
-			out[e.IP.String()] = true
+		if outer := greNeighOuter(e); e.IP != nil && outer != nil {
+			out[e.IP.String()] = outer.String()
 		}
 	}
 	return out

@@ -18,13 +18,18 @@ import (
 
 // Live is one live tunnel observed by an Adapter during a tick.
 type Live struct {
-	Protocol  string
-	InboundID int
-	Email     string    // account identity; attributes usage and routing
-	IP        string    // tunnel IP (10.N.x.x); the session-registry key and nft-counter key
-	DeviceKey string    // opaque adapter handle used by Evict (charon SA-id, wg pubkey, ...)
-	Disabled  bool      // account disabled in protocol settings; evict regardless of quota
-	Since     time.Time // first-seen / arrival time; drives oldest-first eviction ordering
+	Protocol        string
+	InboundID       int
+	Email           string    // account identity; attributes usage and routing
+	IP              string    // tunnel IP (10.N.x.x); the session-registry key and nft-counter key
+	DeviceKey       string    // opaque adapter handle used by Evict (charon SA-id, wg pubkey, ...)
+	Disabled        bool      // account disabled in protocol settings; evict regardless of quota
+	Since           time.Time // first-seen / arrival time; drives oldest-first eviction ordering
+	SourceIP        string    // remote transport endpoint, when supplied by the adapter
+	Received        int64     // optional cumulative peer bytes, independent of nft totals
+	Sent            int64
+	PerPeerCounters bool
+	TunnelIP        string
 }
 
 // Adapter is implemented by each non-RADIUS, sweep-reconciled protocol. Three thin methods:
@@ -53,6 +58,8 @@ type Adapter interface {
 type Reconciled struct {
 	Email     string
 	InboundID int
+	SourceIP  string
+	DeviceKey string
 }
 
 // Sink is the framework's write side into the existing data plane, implemented by the
@@ -97,6 +104,7 @@ func (sw *Sweeper) Tick() {
 			continue
 		}
 		desired := make(map[string]Reconciled, len(live))
+		var survivorsForActivity []Live
 		for key, group := range groupByAccount(live) {
 			// 1. Disabled (in settings) or over-quota account: evict every tunnel, bill
 			// nothing further.
@@ -116,10 +124,18 @@ func (sw *Sweeper) Tick() {
 			}
 			// 3. Survivors -> session registry + accounting.
 			for _, s := range survivors {
-				desired[s.IP] = Reconciled{Email: s.Email, InboundID: s.InboundID}
+				membership := Reconciled{Email: s.Email, InboundID: s.InboundID}
+				if a.Protocol() == "ikev2" {
+					membership.SourceIP, membership.DeviceKey = s.SourceIP, s.DeviceKey
+				}
+				desired[s.IP] = membership
+				survivorsForActivity = append(survivorsForActivity, s)
 			}
 		}
 		sw.sink.ReconcileLocalSessions(a.Protocol(), desired)
+		if sink, ok := sw.sink.(interface{ ObserveLocalActivity(string, []Live) }); ok {
+			sink.ObserveLocalActivity(a.Protocol(), survivorsForActivity)
+		}
 	}
 }
 

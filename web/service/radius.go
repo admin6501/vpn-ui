@@ -112,7 +112,11 @@ type radiusSession struct {
 	// outlives the device that held it, so this is the only way to tell whether a later
 	// Acct-Stop is ending THIS session or the predecessor that used to hold the address.
 	// Empty until the first interim, and unused by the protocols keyed by session id.
-	acctID string
+	acctID    string
+	sourceIP  string
+	deviceKey string
+	observed  bool
+	activity  *nativeClientActivity
 }
 
 // ocSessionKey is the s.sessions map key for an auth-recorded OpenConnect session.
@@ -391,6 +395,7 @@ func (s *RadiusService) handleAcct(w radius.ResponseWriter, r *radius.Request) {
 	username := rfc2865.UserName_GetString(r.Packet)
 	nasID := rfc2865.NASIdentifier_GetString(r.Packet)
 	framedIP := rfc2865.FramedIPAddress_Get(r.Packet)
+	sourceIP := activitySourceIP(rfc2865.CallingStationID_GetString(r.Packet))
 
 	// Always acknowledge
 	defer w.Write(r.Response(radius.CodeAccountingResponse))
@@ -416,7 +421,7 @@ func (s *RadiusService) handleAcct(w radius.ResponseWriter, r *radius.Request) {
 	// authenticate, so they are handled rather than discarded. The deferred
 	// Accounting-Response above still ACKs every packet so ocserv does not retry.
 	if protocol == "openconnect" {
-		s.handleOcservAcct(statusType, sessionID, username, framedIP, nasInboundId)
+		s.handleOcservAcct(statusType, sessionID, username, framedIP, nasInboundId, sourceIP)
 		return
 	}
 
@@ -448,13 +453,32 @@ func (s *RadiusService) handleAcct(w radius.ResponseWriter, r *radius.Request) {
 		}
 
 		s.mu.Lock()
+		if previous := s.sessions[sessionID]; previous != nil && previous.protocol == protocol &&
+			previous.ip == ip && previous.email == email {
+			s.mu.Unlock()
+			return // retransmitted Accounting-Start
+		}
+		if sink := activeNativeActivity.Load(); sink != nil {
+			if optedIn := sink.accounts.Load(); optedIn != nil && len(*optedIn) != 0 {
+				for sid, previous := range s.sessions {
+					if sid == sessionID || (previous.protocol == protocol && previous.ip == ip) {
+						previous.activity.invalidateTunnel()
+					}
+				}
+				if sourceIP == "" {
+					sourceIP = s.claimedActivitySource(protocol, inboundId, ip)
+				}
+			}
+		}
 		s.sessions[sessionID] = &radiusSession{
 			email:     email,
 			ip:        ip,
 			protocol:  protocol,
 			inboundId: inboundId,
 			started:   time.Now(),
+			sourceIP:  sourceIP,
 		}
+		s.sessions[sessionID].startActivity()
 		delete(s.pending, ip) // confirmed: the session now holds this block IP
 		s.mu.Unlock()
 
@@ -470,6 +494,7 @@ func (s *RadiusService) handleAcct(w radius.ResponseWriter, r *radius.Request) {
 		sess, ok := s.sessions[sessionID]
 		if ok {
 			delete(s.sessions, sessionID)
+			sess.activity.invalidateTunnel()
 		}
 		// Whose IP is being stopped, and does ANOTHER live session still own it? Under
 		// User-Limit "accept" a freed IP is immediately reassigned to a new device, and
@@ -495,6 +520,9 @@ func (s *RadiusService) handleAcct(w radius.ResponseWriter, r *radius.Request) {
 		s.mu.Unlock()
 
 		if reassigned {
+			if ok {
+				sess.activity.report(0, 0, true)
+			}
 			logger.Infof("RADIUS: acct-stop stale — ip=%s reassigned to a live session, keeping its accounting (user=%s session=%s)", stopIP, username, sessionID)
 			return
 		}
@@ -505,6 +533,7 @@ func (s *RadiusService) handleAcct(w radius.ResponseWriter, r *radius.Request) {
 			// disconnect (or a rapid reconnect) silently drops that traffic, which
 			// under-counts usage and under-enforces limits.
 			up, down := s.nftService.ReadAndResetClientCounters(sess.protocol, sess.ip)
+			sess.activity.report(up, down, true)
 			foldClientTraffic(sess.email, sess.protocol, sess.inboundId, up, down)
 			// Remove nft accounting counters
 			if err := s.nftService.RemoveClientAccounting(sess.protocol, sess.ip); err != nil {
@@ -543,6 +572,8 @@ func (s *RadiusService) handleAcct(w radius.ResponseWriter, r *radius.Request) {
 						protocol:  protocol,
 						inboundId: inboundId,
 						started:   time.Now(),
+						sourceIP:  sourceIP,
+						observed:  true,
 					}
 					s.mu.Unlock()
 					s.nftService.AddClientAccounting(protocol, ip)
@@ -571,7 +602,7 @@ func (s *RadiusService) handleAcct(w radius.ResponseWriter, r *radius.Request) {
 // inboundId comes from ocserv's own NAS-Identifier ("openconnect-<id>", set in
 // openconnect.go), so an adopted session is attributed to the right inbound instead
 // of joining the account's unattributed pool.
-func (s *RadiusService) handleOcservAcct(statusType rfc2866.AcctStatusType, sessionID, username string, framedIP net.IP, inboundId int) {
+func (s *RadiusService) handleOcservAcct(statusType rfc2866.AcctStatusType, sessionID, username string, framedIP net.IP, inboundId int, sourceIP string) {
 	ip := framedIP.String()
 	if ip == "" || ip == "<nil>" {
 		logger.Debugf("RADIUS: oc acct without Framed-IP ignored user=%s status=%v", username, statusType)
@@ -599,7 +630,7 @@ func (s *RadiusService) handleOcservAcct(statusType rfc2866.AcctStatusType, sess
 		}
 		s.mu.Lock()
 		if _, exists := s.sessions[sid]; !exists {
-			s.sessions[sid] = &radiusSession{email: email, ip: ip, protocol: "openconnect", inboundId: inboundId, started: now, heard: now, acctID: sessionID}
+			s.sessions[sid] = &radiusSession{email: email, ip: ip, protocol: "openconnect", inboundId: inboundId, started: now, heard: now, acctID: sessionID, sourceIP: sourceIP, observed: true}
 		}
 		s.mu.Unlock()
 		if err := s.nftService.AddClientAccounting("openconnect", ip); err != nil {
@@ -637,11 +668,13 @@ func (s *RadiusService) handleOcservAcct(statusType rfc2866.AcctStatusType, sess
 			return
 		}
 		delete(s.sessions, sid)
+		sess.activity.invalidateTunnel()
 		s.mu.Unlock()
 
 		// Fold the bytes counted since the last collection before deleting the counters,
 		// exactly as the l2tp/pptp Acct-Stop path does.
 		up, down := s.nftService.ReadAndResetClientCounters("openconnect", ip)
+		sess.activity.report(up, down, true)
 		foldClientTraffic(sess.email, sess.protocol, sess.inboundId, up, down)
 		if err := s.nftService.RemoveClientAccounting("openconnect", ip); err != nil {
 			logger.Warning("RADIUS: failed to remove openconnect nft accounting:", err)
@@ -708,6 +741,7 @@ func (s *RadiusService) ReconcileLocalSessions(protocol string, desired map[stri
 		email     string
 		ip        string
 		inboundId int
+		activity  *nativeClientActivity
 	}
 	var gone []kv
 	var added []string
@@ -721,9 +755,10 @@ func (s *RadiusService) ReconcileLocalSessions(protocol string, desired map[stri
 		if sess.protocol != protocol || !strings.HasPrefix(sid, prefix) {
 			continue
 		}
-		if _, ok := desired[sess.ip]; !ok {
-			gone = append(gone, kv{sess.email, sess.ip, sess.inboundId})
+		if next, ok := desired[sess.ip]; !ok || (next.DeviceKey != "" && protocol == "ikev2" && next.DeviceKey != sess.deviceKey) {
+			gone = append(gone, kv{sess.email, sess.ip, sess.inboundId, sess.activity})
 			delete(s.sessions, sid)
+			sess.activity.invalidateTunnel()
 		}
 	}
 	for ip, want := range desired {
@@ -738,7 +773,8 @@ func (s *RadiusService) ReconcileLocalSessions(protocol string, desired map[stri
 			existing.inboundId = want.InboundID
 			continue
 		}
-		s.sessions[sid] = &radiusSession{email: want.Email, ip: ip, protocol: protocol, inboundId: want.InboundID, started: time.Now()}
+		s.sessions[sid] = &radiusSession{email: want.Email, ip: ip, protocol: protocol, inboundId: want.InboundID,
+			started: time.Now(), deviceKey: want.DeviceKey, sourceIP: want.SourceIP, observed: true}
 		added = append(added, ip)
 	}
 	s.mu.Unlock()
@@ -747,6 +783,7 @@ func (s *RadiusService) ReconcileLocalSessions(protocol string, desired map[stri
 	// as the Acct-Stop path.
 	for _, g := range gone {
 		up, down := s.nftService.ReadAndResetClientCounters(protocol, g.ip)
+		g.activity.reportObservedEnd(up, down)
 		foldClientTraffic(g.email, protocol, g.inboundId, up, down)
 		_ = s.nftService.RemoveClientAccounting(protocol, g.ip)
 	}
@@ -1024,11 +1061,13 @@ func (s *RadiusService) CleanStaleSessions() {
 	for _, sid := range stale {
 		sess := s.sessions[sid]
 		delete(s.sessions, sid)
+		sess.activity.invalidateTunnel()
 		s.mu.Unlock()
 		// Fold what the counters hold before deleting them, mirroring Acct-Stop:
 		// otherwise every session that ends without one (which is every OpenConnect
 		// session that did not report a stop) silently drops its last window of traffic.
 		up, down := s.nftService.ReadAndResetClientCounters(sess.protocol, sess.ip)
+		sess.activity.reportObservedEnd(up, down)
 		foldClientTraffic(sess.email, sess.protocol, sess.inboundId, up, down)
 		s.nftService.RemoveClientAccounting(sess.protocol, sess.ip)
 		logger.Infof("RADIUS: cleaned stale session=%s email=%s ip=%s", sid, sess.email, sess.ip)
@@ -1430,7 +1469,7 @@ func (s *RadiusService) allocateBlockIP(inboundId, accountSlot int, blockIPs []s
 			}
 			return
 		}
-		s.sessions[ocSessionKey(ip)] = &radiusSession{email: email, ip: ip, protocol: protocol, inboundId: inboundId, started: now}
+		s.sessions[ocSessionKey(ip)] = &radiusSession{email: email, ip: ip, protocol: protocol, inboundId: inboundId, started: now, sourceIP: activitySourceIP(station), observed: true}
 	}
 
 	// assign claims ip for this station: it wins the slot, so drop any OTHER station's
@@ -1523,6 +1562,7 @@ func (s *RadiusService) allocateBlockIP(inboundId, accountSlot int, blockIPs []s
 			}
 			if !s.ocIsActive(ip) {
 				delete(s.sessions, sid)
+				sess.activity.reportObservedEnd(0, 0)
 				s.nftService.RemoveClientAccounting("openconnect", ip)
 				logger.Debugf("RADIUS: oc reclaimed stale block IP %s (ocserv tunnel gone)", ip)
 			}
@@ -1574,6 +1614,9 @@ func (s *RadiusService) allocateBlockIP(inboundId, accountSlot int, blockIPs []s
 		if victimSID, victimIP := oldestBlockSession(s.sessions, blockSet); victimIP != "" {
 			victim := s.sessions[victimSID]
 			delete(s.sessions, victimSID)
+			if victim != nil {
+				victim.activity.invalidateTunnel()
+			}
 			// Fold the evicted device's final counter bytes into its quota BEFORE deleting
 			// the nft counters — same as the Acct-Stop path (see handleAcct) — otherwise
 			// eviction silently drops the traffic accumulated since the last 10s collection.
@@ -1583,6 +1626,7 @@ func (s *RadiusService) allocateBlockIP(inboundId, accountSlot int, blockIPs []s
 			// ReadAndResetClientCounters zeroes the counter, so the readmit starts from 0.
 			if victim != nil && victim.email != "" {
 				up, down := s.nftService.ReadAndResetClientCounters(protocol, victimIP)
+				victim.activity.report(up, down, true)
 				foldClientTraffic(victim.email, victim.protocol, victim.inboundId, up, down)
 			}
 			s.nftService.RemoveClientAccounting(protocol, victimIP)

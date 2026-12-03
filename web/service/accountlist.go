@@ -728,12 +728,13 @@ func accountMatches(account *model.Account, memberships []AccountMembershipView,
 // (treating the first as the second would delete every membership).
 // inboundMethod reads settings.method, which only shadowsocks carries.
 func inboundMethod(settings string) string {
-	var root map[string]any
+	var root map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(settings), &root); err != nil || root == nil {
 		return ""
 	}
-	m, _ := root["method"].(string)
-	return m
+	var method string
+	_ = json.Unmarshal(root["method"], &method)
+	return method
 }
 
 func settingsHoldClients(protocol model.Protocol, settings string) bool {
@@ -746,12 +747,12 @@ func settingsHoldClients(protocol model.Protocol, settings string) bool {
 	if protocol == model.WireGuard {
 		return true
 	}
-	var root map[string]any
+	var root map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(settings), &root); err != nil || root == nil {
 		return false
 	}
-	_, ok := root["clients"].([]any)
-	return ok
+	clients := root["clients"]
+	return len(clients) != 0 && clients[0] == '['
 }
 
 func (s *AccountService) AssignableInboundsFor(user *model.User) ([]AccountMembershipView, error) {
@@ -794,11 +795,15 @@ func (s *AccountService) assignableInboundsFor(db *gorm.DB, user *model.User) ([
 		if !settingsHoldClients(in.Protocol, in.Settings) {
 			continue
 		}
+		method := ""
+		if in.Protocol == model.Shadowsocks {
+			method = inboundMethod(in.Settings)
+		}
 		out = append(out, AccountMembershipView{
 			DeviceLimitSupported: userLimitOverrideApplies(in), IPLimitSupported: ipLimitEnforcedInCore(in),
 			InboundId: in.Id, Protocol: string(in.Protocol),
 			Remark: in.Remark, Port: in.Port, Enable: in.Enable,
-			Method: inboundMethod(in.Settings),
+			Method: method,
 		})
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].InboundId < out[j].InboundId })

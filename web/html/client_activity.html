@@ -71,16 +71,17 @@
           <li v-for="item in detail.sessions" :key="item.id">
             <div class="connection-session-heading">
               <strong class="connection-detail-value" v-text="item.tag || item.protocol || '—'"></strong>
+              <a-tag v-if="item.observed">{{ i18n "pages.activity.observedConnectionWindow" }}</a-tag>
               <a-tag :color="item.online ? 'green' : ''">[[ item.endedAt ? labels.offline : item.online ? labels.online : labels.unknownEnd ]]</a-tag>
-              <bdi dir="ltr" v-text="item.ip"></bdi>
+              <bdi dir="ltr" v-text="item.ip || '—'"></bdi>
             </div>
             <dl class="connection-facts">
-              <div><dt>{{ i18n "pages.activity.sessionStarted" }}</dt><dd v-text="date(item.startedAt)"></dd></div>
-              <div><dt>{{ i18n "pages.activity.sessionEnded" }}</dt><dd v-text="date(item.endedAt)"></dd></div>
+              <div><dt>[[ item.observed ? labels.firstObserved : labels.started ]]</dt><dd v-text="date(item.startedAt)"></dd></div>
+              <div><dt>[[ item.observed ? labels.lastObserved : labels.ended ]]</dt><dd v-text="date(item.observed ? item.lastSeen : item.endedAt)"></dd></div>
               <div><dt>{{ i18n "pages.activity.sessionDuration" }}</dt><dd v-text="duration(Math.max(0, (item.endedAt || item.lastSeen) - item.startedAt))"></dd></div>
-              <div><dt>{{ i18n "pages.index.upload" }}</dt><dd><bdi v-text="size(item.upload)"></bdi></dd></div>
-              <div><dt>{{ i18n "pages.index.download" }}</dt><dd><bdi v-text="size(item.download)"></bdi></dd></div>
-              <div><dt>{{ i18n "pages.activity.sessionTotal" }}</dt><dd><bdi v-text="size(item.upload + item.download)"></bdi></dd></div>
+              <div><dt>{{ i18n "pages.index.upload" }}</dt><dd><bdi v-text="item.volumeUnavailable ? '—' : size(item.upload)"></bdi></dd></div>
+              <div><dt>{{ i18n "pages.index.download" }}</dt><dd><bdi v-text="item.volumeUnavailable ? '—' : size(item.download)"></bdi></dd></div>
+              <div><dt>{{ i18n "pages.activity.sessionTotal" }}</dt><dd><bdi v-text="item.volumeUnavailable ? '—' : size(item.upload + item.download)"></bdi></dd></div>
             </dl>
           </li>
         </ul>
@@ -189,6 +190,8 @@
         onlineGeo: '{{ i18n "pages.activity.connectionOnlineGeo" }}',
         online: '{{ i18n "online" }}', offline: '{{ i18n "offline" }}',
         unknownEnd: '{{ i18n "pages.activity.unknownSessionEnd" }}',
+        firstObserved: '{{ i18n "pages.activity.connectionFirstSeen" }}', lastObserved: '{{ i18n "pages.activity.connectionLastSeen" }}',
+        started: '{{ i18n "pages.activity.sessionStarted" }}', ended: '{{ i18n "pages.activity.sessionEnded" }}',
         enabled: '{{ i18n "enabled" }}', disabled: '{{ i18n "disabled" }}',
         details: '{{ i18n "pages.activity.clientConnections" }}',
         empty: '{{ i18n "pages.activity.noClientConnections" }}',

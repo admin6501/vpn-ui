@@ -1059,9 +1059,10 @@ func killIkev2ByIP(swanctl, ip string) {
 // (monotonic, lower = older), its connection name (== certBaseName, "ikev2-<id>"),
 // and the virtual IP charon assigned the peer.
 type ikev2SA struct {
-	id   int
-	conn string
-	vip  string
+	id       int
+	conn     string
+	vip      string
+	sourceIP string
 }
 
 var (
@@ -1071,7 +1072,8 @@ var (
 	ikeSAConnHeaderRe = regexp.MustCompile(`^(\S+):\s+#(\d+),`)
 	// The assigned virtual IP appears either as "remote-vips: [10.6.x.y]" on the
 	// IKE_SA or as "remote 10.6.x.y/32" on the child traffic selector.
-	ikev2VipRe = regexp.MustCompile(`(?:remote-vips:\s*\[|remote\s+)(10\.\d{1,3}\.\d{1,3}\.\d{1,3})`)
+	ikev2VipRe  = regexp.MustCompile(`(?:remote-vips:\s*\[|remote\s+)(10\.\d{1,3}\.\d{1,3}\.\d{1,3})`)
+	ikev2PeerRe = regexp.MustCompile(`^remote\s+.*@\s*(\S+)`)
 )
 
 // ikev2ListSAs parses every IKE_SA once. Each header line opens a new SA; the first
@@ -1093,6 +1095,15 @@ func ikev2ListSAs(swanctl string) []ikev2SA {
 		if cur >= 0 && sas[cur].vip == "" {
 			if m := ikev2VipRe.FindStringSubmatch(ln); m != nil {
 				sas[cur].vip = m[1]
+			}
+		}
+		if cur >= 0 && sas[cur].sourceIP == "" {
+			if m := ikev2PeerRe.FindStringSubmatch(strings.TrimSpace(ln)); m != nil {
+				peer := m[1]
+				if port := strings.LastIndexByte(peer, '['); port > 0 {
+					peer = peer[:port]
+				}
+				sas[cur].sourceIP = activitySourceIP(peer)
 			}
 		}
 	}
@@ -1151,6 +1162,7 @@ func (s *Ikev2Service) Poll() ([]rbridge.Live, error) {
 					DeviceKey: strconv.Itoa(sa.id),
 					Disabled:  !account.Enable,
 					Since:     time.Unix(0, int64(sa.id)),
+					SourceIP:  sa.sourceIP,
 				})
 			}
 		}

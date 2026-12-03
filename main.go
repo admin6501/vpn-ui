@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"crypto/x509"
 	_ "embed"
 	"encoding/json"
@@ -2432,6 +2433,11 @@ func ovpnSessionKey() string {
 	return ip + ":" + port
 }
 
+func ovpnAccountingSessionID(inboundID int, username, ip string) string {
+	identity := sha256.Sum256([]byte(username + "\x00" + ip + "\x00" + ovpnSessionKey()))
+	return fmt.Sprintf("openvpn-%d-%x", inboundID, identity)
+}
+
 // ovpnLeasedIPs returns the set of block IPs currently gap-leased in a transport's
 // lease dir (fresh leases only; entries past the 30s TTL are ignored). Used to count
 // the other transport's occupancy toward the shared per-account K budget.
@@ -2738,7 +2744,7 @@ func openvpnConnect() {
 		os.Exit(0)
 	}
 
-	sessionID := fmt.Sprintf("openvpn-%d-%s-%s", inboundId, username, ip)
+	sessionID := ovpnAccountingSessionID(inboundId, username, ip)
 
 	packet := radius.New(radius.CodeAccountingRequest, []byte(secret))
 	rfc2866.AcctStatusType_Set(packet, rfc2866.AcctStatusType_Value_Start)
@@ -2746,6 +2752,13 @@ func openvpnConnect() {
 	rfc2865.UserName_SetString(packet, username)
 	rfc2865.NASIdentifier_SetString(packet, fmt.Sprintf("openvpn-%d", inboundId))
 	rfc2865.FramedIPAddress_Set(packet, net.ParseIP(ip))
+	sourceIP := os.Getenv("trusted_ip")
+	if sourceIP == "" {
+		sourceIP = os.Getenv("trusted_ip6")
+	}
+	if net.ParseIP(sourceIP) != nil {
+		rfc2865.CallingStationID_SetString(packet, sourceIP)
+	}
 
 	resp, err := radius.Exchange(context.Background(), packet, "127.0.0.1:1813")
 	if err != nil {
@@ -2797,7 +2810,7 @@ func openvpnDisconnect() {
 		os.Exit(0)
 	}
 
-	sessionID := fmt.Sprintf("openvpn-%d-%s-%s", inboundId, username, ip)
+	sessionID := ovpnAccountingSessionID(inboundId, username, ip)
 
 	// Read session duration from env (OpenVPN provides time_duration in seconds)
 	var sessionTime uint32

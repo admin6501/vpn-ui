@@ -76,12 +76,15 @@ type sshServer struct {
 
 // sshSession is one live authenticated SSH connection.
 type sshSession struct {
-	inboundId int
-	email     string
-	srcIP     string
-	since     time.Time
-	conn      *ssh.ServerConn
-	acct      *sshAcct
+	inboundId   int
+	email       string
+	srcIP       string
+	since       time.Time
+	conn        *ssh.ServerConn
+	acct        *sshAcct
+	activity    atomic.Pointer[nativeClientActivity]
+	sessionUp   atomic.Int64
+	sessionDown atomic.Int64
 }
 
 // reconcile binds a listener for each enabled inbound and closes any that are no
@@ -246,6 +249,7 @@ func (m *sshManager) handleConn(srv *sshServer, nConn net.Conn) {
 		sshConn.Close()
 		return
 	}
+	sess.activity.Store(startNativeClientActivity(email, "ssh", srv.inboundId, srcIP, sess.since, false))
 	for _, e := range evicted {
 		e.conn.Close()
 	}
@@ -265,6 +269,11 @@ func (m *sshManager) handleConn(srv *sshServer, nConn net.Conn) {
 
 	m.removeSession(sess)
 	sshConn.Close()
+	sess.reportActivity(true)
+}
+
+func (s *sshSession) reportActivity(done bool) {
+	s.activity.Load().reportAbsolute(s.sessionUp.Load(), s.sessionDown.Load(), done)
 }
 
 // directTCPIP is the parsed payload of a direct-tcpip channel-open (RFC 4254 7.2).
@@ -345,18 +354,21 @@ func (m *sshManager) handleDirectTCPIP(srv *sshServer, sess *sshSession, nc ssh.
 		return
 	}
 	go ssh.DiscardRequests(chReqs)
+	if done := sess.activity.Load().destination(d.destHost); done != nil {
+		defer done()
+	}
 
 	// client -> upstream is the account's UPLOAD; upstream -> client its DOWNLOAD.
 	done := make(chan struct{}, 2)
 	go func() {
-		copyCount(upstream, ch, &sess.acct.up)
+		copyCount(upstream, ch, &sess.acct.up, &sess.sessionUp)
 		if hc, ok := upstream.(interface{ CloseWrite() error }); ok {
 			hc.CloseWrite()
 		}
 		done <- struct{}{}
 	}()
 	go func() {
-		copyCount(ch, upstream, &sess.acct.down)
+		copyCount(ch, upstream, &sess.acct.down, &sess.sessionDown)
 		ch.CloseWrite()
 		done <- struct{}{}
 	}()
@@ -364,18 +376,21 @@ func (m *sshManager) handleDirectTCPIP(srv *sshServer, sess *sshSession, nc ssh.
 	<-done
 	ch.Close()
 	upstream.Close()
+	sess.reportActivity(false)
 }
 
 // copyCount copies src into dst, adding the number of bytes moved to ctr as they flow.
-func copyCount(dst io.Writer, src io.Reader, ctr *atomic.Int64) {
+func copyCount(dst io.Writer, src io.Reader, ctr, activity *atomic.Int64) {
 	buf := make([]byte, 32*1024)
 	for {
 		n, rerr := src.Read(buf)
 		if n > 0 {
-			if _, werr := dst.Write(buf[:n]); werr != nil {
+			written, werr := dst.Write(buf[:n])
+			ctr.Add(int64(written))
+			activity.Add(int64(written))
+			if werr != nil || written != n {
 				return
 			}
-			ctr.Add(int64(n))
 		}
 		if rerr != nil {
 			return
@@ -459,6 +474,11 @@ func (m *sshManager) collect() []*xray.ClientTraffic {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var out []*xray.ClientTraffic
+	for _, sessions := range m.sessions {
+		for session := range sessions {
+			session.reportActivity(false)
+		}
+	}
 	for key, a := range m.counters {
 		up := a.up.Swap(0)
 		down := a.down.Swap(0)

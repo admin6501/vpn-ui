@@ -1075,6 +1075,14 @@ func (s *AwgService) Poll() ([]rbridge.Live, error) {
 			}
 			dk := iface + "|" + pk
 			seen[dk] = true
+			source := ""
+			if peer.Endpoint != nil {
+				source = peer.Endpoint.IP.String()
+			}
+			tunnelIP := ""
+			if len(peer.AllowedIPs) == 1 {
+				tunnelIP = peer.AllowedIPs[0].String()
+			}
 			live = append(live, rbridge.Live{
 				Protocol:  "awg",
 				InboundID: inbound.Id,
@@ -1083,6 +1091,7 @@ func (s *AwgService) Poll() ([]rbridge.Live, error) {
 				DeviceKey: dk,
 				Disabled:  !info.enable,
 				Since:     s.recordFirstSeen(dk, now),
+				SourceIP:  source, TunnelIP: tunnelIP, Received: peer.ReceiveBytes, Sent: peer.TransmitBytes, PerPeerCounters: true,
 			})
 		}
 	}

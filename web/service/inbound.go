@@ -2202,19 +2202,24 @@ func (s *InboundService) addInboundClient(data *model.Inbound, ownerID int, sync
 		}
 	}()
 
-	needRestart = false
-	s.xrayApi.Init(p.GetAPIPort())
+	derived := hasDerivedXrayInbound(oldInbound.Protocol)
+	needRestart = derived
+	var clientAPI xray.XrayAPI
+	if !derived {
+		_ = clientAPI.Init(p.GetAPIPort())
+		defer clientAPI.Close()
+	}
 	for _, client := range clients {
 		if len(client.Email) > 0 {
 			if err = s.AddClientStat(tx, data.Id, &client); err != nil {
 				return false, err
 			}
-			if client.Enable {
+			if client.Enable && !derived {
 				cipher := ""
 				if oldInbound.Protocol == "shadowsocks" {
 					cipher = oldSettings["method"].(string)
 				}
-				err1 := s.xrayApi.AddUser(string(oldInbound.Protocol), oldInbound.Tag, map[string]any{
+				err1 := clientAPI.AddUser(string(oldInbound.Protocol), oldInbound.Tag, map[string]any{
 					"email":    client.Email,
 					"id":       client.ID,
 					"auth":     client.Auth,
@@ -2235,13 +2240,17 @@ func (s *InboundService) addInboundClient(data *model.Inbound, ownerID int, sync
 			needRestart = true
 		}
 	}
-	s.xrayApi.Close()
-
 	if err = tx.Save(oldInbound).Error; err != nil {
 		return false, err
 	}
 	if syncAccount {
-		if err = (&AccountService{}).SyncInboundAccounts(tx, data.Id, ownerID); err != nil {
+		accounts := &AccountService{}
+		if len(clients) == 1 {
+			err = accounts.syncClientOnInbound(tx, data.Id, clients[0].Email, ownerID)
+		} else {
+			err = accounts.SyncInboundAccounts(tx, data.Id, ownerID)
+		}
+		if err != nil {
 			return false, err
 		}
 	}
@@ -2940,10 +2949,14 @@ func (s *InboundService) updateInboundClient(data *model.Inbound, clientId strin
 		}
 	}
 	needRestart = false
-	if len(oldEmail) > 0 {
-		s.xrayApi.Init(p.GetAPIPort())
+	if hasDerivedXrayInbound(oldInbound.Protocol) {
+		needRestart = true
+	} else if len(oldEmail) > 0 {
+		var clientAPI xray.XrayAPI
+		_ = clientAPI.Init(p.GetAPIPort())
+		defer clientAPI.Close()
 		if oldClients[clientIndex].Enable {
-			err1 := s.xrayApi.RemoveUser(oldInbound.Tag, oldEmail)
+			err1 := clientAPI.RemoveUser(oldInbound.Tag, oldEmail)
 			if err1 == nil {
 				logger.Debug("Old client deleted by api:", oldEmail)
 			} else {
@@ -2960,7 +2973,7 @@ func (s *InboundService) updateInboundClient(data *model.Inbound, clientId strin
 			if oldInbound.Protocol == "shadowsocks" {
 				cipher = oldSettings["method"].(string)
 			}
-			err1 := s.xrayApi.AddUser(string(oldInbound.Protocol), oldInbound.Tag, map[string]any{
+			err1 := clientAPI.AddUser(string(oldInbound.Protocol), oldInbound.Tag, map[string]any{
 				"email":    clients[0].Email,
 				"id":       clients[0].ID,
 				"security": clients[0].Security,
@@ -2977,7 +2990,6 @@ func (s *InboundService) updateInboundClient(data *model.Inbound, clientId strin
 				needRestart = true
 			}
 		}
-		s.xrayApi.Close()
 	} else {
 		logger.Debug("Client old email not found")
 		needRestart = true
@@ -3035,6 +3047,10 @@ func admitAccountOnInbound(inbound *model.Inbound, email string) error {
 	if err != nil {
 		return err
 	}
+	return admitAccountWithClients(inbound, email, existing)
+}
+
+func admitAccountWithClients(inbound *model.Inbound, email string, existing []model.Client) error {
 	for i := range existing {
 		if sameEmail(existing[i].Email, email) {
 			return nil

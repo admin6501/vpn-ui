@@ -1131,7 +1131,7 @@
     },
 
     async ok() {
-      if (this.resettingTraffic) return;
+      if (this.resettingTraffic || this.confirmLoading) return;
       const email = (this.client.email || '').trim();
       if (!email) return;
       // NOT a check on the inbound count. An account is allowed to be on none: it
@@ -1180,9 +1180,13 @@
       }
 
       this.confirmLoading = true;
-      const msg = this.isEdit ? await this.saveEdit(email, ids)
-                              : await this.saveNew(email, ids);
-      this.confirmLoading = false;
+      let msg;
+      try {
+        msg = this.isEdit ? await this.saveEdit(email, ids)
+                          : await this.saveNew(email, ids);
+      } finally {
+        this.confirmLoading = false;
+      }
       if (msg && msg.success) {
         this.close();
         if (this.onDone) this.onDone();

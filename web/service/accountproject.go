@@ -486,11 +486,8 @@ func (s *AccountService) SyncInboundAccounts(tx *gorm.DB, inboundId int, creator
 		if accountKey(email) == "" {
 			continue
 		}
-		account, err := s.upsertAccountFromEntry(tx, entry, &inbound, ownerID)
+		account, err := s.syncInboundClientEntry(tx, &inbound, entry, listIndex, ownerID)
 		if err != nil {
-			return err
-		}
-		if err := s.upsertMembership(tx, account.Id, &inbound, entry, listIndex); err != nil {
 			return err
 		}
 		present[account.Id] = true
@@ -517,6 +514,34 @@ func (s *AccountService) SyncInboundAccounts(tx *gorm.DB, inboundId int, creator
 	if len(dropped) > 0 {
 		if err := tx.Where("account_id IN ? AND inbound_id = ?", dropped, inboundId).
 			Delete(&model.AccountInbound{}).Error; err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *AccountService) syncInboundClientEntry(tx *gorm.DB, inbound *model.Inbound, entry map[string]any, index, ownerID int) (*model.Account, error) {
+	account, err := s.upsertAccountFromEntry(tx, entry, inbound, ownerID)
+	if err != nil {
+		return nil, err
+	}
+	return account, s.upsertMembership(tx, account.Id, inbound, entry, index)
+}
+
+// A single-client write leaves all the other entries on the anchor intact.
+func (s *AccountService) syncClientOnInbound(tx *gorm.DB, inboundID int, email string, creatorID int) error {
+	var inbound model.Inbound
+	if err := tx.First(&inbound, inboundID).Error; err != nil {
+		return err
+	}
+	entries, ok := parseSettingsClients(inbound.Settings)
+	if !ok {
+		return nil
+	}
+	key := accountKey(email)
+	for index, entry := range entries {
+		if name, _ := entry["email"].(string); accountKey(name) == key {
+			_, err := s.syncInboundClientEntry(tx, &inbound, entry, index, creatorID)
 			return err
 		}
 	}
@@ -1168,7 +1193,7 @@ func (s *AccountService) ApplyMembershipsFrom(email string, anchorInboundId int,
 		// Mirror the inbound the legacy write just touched, so the account row and
 		// its first membership exist before memberships are set.
 		if anchorInboundId > 0 {
-			if err := s.SyncInboundAccounts(tx, anchorInboundId); err != nil {
+			if err := s.syncClientOnInbound(tx, anchorInboundId, email, 0); err != nil {
 				return err
 			}
 		}
@@ -1191,7 +1216,8 @@ func (s *AccountService) ApplyMembershipsFrom(email string, anchorInboundId int,
 		if explicit {
 			// Everything the account is on that the caller may not touch stays, so an
 			// edit can never remove a membership on someone else's inbound.
-			keep, err := s.GetMembershipInboundIds(account.Id)
+			var keep []int
+			err := tx.Model(&model.AccountInbound{}).Where("account_id = ?", account.Id).Order("inbound_id").Pluck("inbound_id", &keep).Error
 			if err != nil {
 				return err
 			}
@@ -1206,7 +1232,7 @@ func (s *AccountService) ApplyMembershipsFrom(email string, anchorInboundId int,
 		touched = changed
 		// Bring the mirror back in step with what the projection just wrote.
 		for _, inboundId := range changed {
-			if err := s.SyncInboundAccounts(tx, inboundId); err != nil {
+			if err := s.syncClientOnInbound(tx, inboundId, email, 0); err != nil {
 				return err
 			}
 		}

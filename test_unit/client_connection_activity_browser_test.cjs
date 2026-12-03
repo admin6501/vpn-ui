@@ -34,8 +34,12 @@ const { chromium } = require('playwright');
                         { id: 8, email: 'long-client-name-for-browser@example.test', comment: 'Client note', enabled: true, ips: 2, lastSeen: now },
                     ] };
                 } else if (url.pathname.endsWith('/clientConnections/8')) {
-                    const sessions = [{ id: 'demo-session', tag: 'VLESS-session-A', ip: '9.9.9.9',
-                        startedAt: now - 120000, endedAt: now, lastSeen: now, upload: 2048, download: 4096, online: false }];
+                    const sessions = [
+                        { id: 'demo-session', tag: 'VLESS-session-A', ip: '9.9.9.9',
+                            startedAt: now - 120000, endedAt: now, lastSeen: now, upload: 2048, download: 4096, online: false },
+                        { id: 'sampled-session', tag: 'GRE-sampled', ip: '8.8.8.8',
+                            startedAt: now - 60000, endedAt: now, lastSeen: now, observed: true, volumeUnavailable: true },
+                    ];
                     obj = purged.length ? { sessions, ips: [], domains: [], moreIPs: false, moreSites: false } : {
                         sessions,
                         ips: [{ ip: url.searchParams.get('ipPage') === '2' ? '1.1.1.1' : '2001:4860:4860:0000:abcd:ef01:2345:6789',
@@ -61,6 +65,9 @@ const { chromium } = require('playwright');
             const modal = page.locator('.connection-details');
             await modal.getByText('VLESS-session-A', { exact: true }).waitFor();
             await modal.getByText('6.00 KB', { exact: true }).waitFor();
+            const sampled = modal.locator('.connection-detail-list > li').filter({ hasText: 'GRE-sampled' });
+            await sampled.getByText(/Observed window|بازهٔ مشاهده‌شده/).waitFor();
+            assert.equal(await sampled.getByText('—', { exact: true }).count(), 3);
             assert.equal(await modal.locator('.connection-purge-options').count(), 0);
             assert.equal(await modal.getByText('Example city', { exact: true }).count(), 0, 'destination data is in its own tab');
             await modal.locator('button.connection-tab-destinations').click();

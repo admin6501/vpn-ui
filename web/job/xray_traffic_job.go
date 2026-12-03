@@ -233,7 +233,7 @@ func (j *XrayTrafficJob) Run() {
 		}
 		vpnInbounds[protocol] = byIP
 	}
-	clientTraffics = append(clientTraffics, j.nftService.CollectAndResetTraffic(vpnSessions, vpnInbounds)...)
+	clientTraffics = append(clientTraffics, j.nftService.CollectAndResetTraffic(vpnSessions, vpnInbounds, j.radiusService.ClientActivityObserver())...)
 	// A fresh WireGuard-family handshake is a session even before application bytes
 	// reach nft counters. Do not wait for browsing traffic to light the account.
 	clientTraffics = append(clientTraffics, wireguardSessionOnline(vpnSessions, vpnInbounds)...)

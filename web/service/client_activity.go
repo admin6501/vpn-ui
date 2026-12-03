@@ -152,19 +152,24 @@ func PurgeClientActivityFiltered(user *model.User, accountID int, filter ClientA
 }
 
 type clientActivityEvent struct {
-	Email        string
-	Epoch        int64
-	IP           string
-	Domain       string
-	Start        int64
-	Elapsed      int64
-	Completed    bool
-	ConnectionID string
-	Tag          string
-	Protocol     string
-	Seen         int64
-	Upload       int64
-	Download     int64
+	Email             string
+	Epoch             int64
+	IP                string
+	Domain            string
+	Start             int64
+	Elapsed           int64
+	Completed         bool
+	ConnectionID      string
+	Tag               string
+	Protocol          string
+	Seen              int64
+	Upload            int64
+	Download          int64
+	Native            bool
+	InboundID         int
+	Observed          bool
+	VolumeUnavailable bool
+	TunnelID          string
 }
 
 type monitoredClient struct {
@@ -182,18 +187,27 @@ func monitoredClients(db *gorm.DB) ([]monitoredClient, error) {
 // StartClientActivity uses a private socket shared with the bundled core.
 // It batches observations and rechecks the enrollment epoch in the write
 // transaction, so buffered reports cannot repopulate activity after disabling.
-func StartClientActivity(ctx context.Context) error {
+func StartClientActivity(ctx context.Context) (string, error) {
 	dir, err := os.MkdirTemp("", "vpnui-activity-")
 	if err != nil {
-		return err
+		return "", err
+	}
+	// A custom TMPDIR can be too long for a Unix-domain socket address.
+	if len(filepath.Join(dir, "activity.sock")) >= 104 {
+		_ = os.Remove(dir)
+		dir, err = os.MkdirTemp("/tmp", "vpnui-activity-")
+		if err != nil {
+			return "", err
+		}
 	}
 	listener, err := net.ListenUnixgram("unixgram", &net.UnixAddr{Name: filepath.Join(dir, "activity.sock"), Net: "unixgram"})
 	if err != nil {
 		os.RemoveAll(dir)
-		return err
+		return "", err
 	}
 	xray.SetClientActivityDir(dir)
 	events := make(chan clientActivityEvent, clientActivityBatchLimit)
+	native := newNativeActivitySink(events)
 	go func() {
 		buffer := make([]byte, 4096)
 		for {
@@ -215,38 +229,38 @@ func StartClientActivity(ctx context.Context) error {
 		defer os.RemoveAll(dir)
 		defer listener.Close()
 		defer xray.ClearClientActivityDir(dir)
-		produceClientActivity(ctx, dir, events, ready)
+		defer clearNativeActivitySink(native)
+		produceClientActivity(ctx, dir, events, ready, native)
 	}()
 	<-ready
-	return nil
+	return dir, nil
 }
 
-func produceClientActivity(ctx context.Context, dir string, events <-chan clientActivityEvent, ready chan<- struct{}) {
+func produceClientActivity(ctx context.Context, dir string, events <-chan clientActivityEvent, ready chan<- struct{}, native *nativeActivitySink) {
 	tick := time.NewTicker(5 * time.Second)
 	defer tick.Stop()
 	batch := make([]clientActivityEvent, 0, clientActivityBatchLimit)
-	var published string
+	var published, publishedTunnels string
 	publish := func() {
 		rows, err := monitoredClients(database.GetDB())
 		if err != nil {
+			native.accounts.Store(nil)
 			_ = os.Remove(filepath.Join(dir, "accounts.json"))
-			published = ""
+			_ = os.Remove(filepath.Join(dir, "tunnels.json"))
+			published, publishedTunnels = "", ""
 			return
 		}
 		accounts := make(map[string]int64, len(rows))
 		for _, row := range rows {
 			accounts[accountKey(row.Email)] = row.Epoch
 		}
-		data, err := json.Marshal(accounts)
-		if err != nil || string(data) == published {
-			return
-		}
-		temp := filepath.Join(dir, "accounts.tmp")
-		if err := os.WriteFile(temp, data, 0600); err != nil {
-			return
-		}
-		if err := os.Rename(temp, filepath.Join(dir, "accounts.json")); err == nil {
-			published = string(data)
+		native.accounts.Store(&accounts)
+		publishActivityMap(dir, "accounts", accounts, &published)
+		if bindings, err := native.tunnelBindings(); err == nil {
+			publishActivityMap(dir, "tunnels", bindings, &publishedTunnels)
+		} else {
+			_ = os.Remove(filepath.Join(dir, "tunnels.json"))
+			publishedTunnels = ""
 		}
 	}
 	publish()
@@ -277,6 +291,20 @@ func produceClientActivity(ctx context.Context, dir string, events <-chan client
 				nextSweep = now.Add(time.Minute)
 			}
 		}
+	}
+}
+
+func publishActivityMap(dir, name string, value any, published *string) {
+	data, err := json.Marshal(value)
+	if err != nil || string(data) == *published {
+		return
+	}
+	temp := filepath.Join(dir, name+".tmp")
+	if err := os.WriteFile(temp, data, 0600); err != nil {
+		return
+	}
+	if err := os.Rename(temp, filepath.Join(dir, name+".json")); err == nil {
+		*published = string(data)
 	}
 }
 
@@ -342,6 +370,51 @@ func persistClientActivity(events []clientActivityEvent, now time.Time) error {
 		for _, purge := range purges {
 			byAccount[purge.AccountID] = append(byAccount[purge.AccountID], purge)
 		}
+		inboundIDs := map[int]bool{}
+		socksTags := map[string]bool{}
+		var tunnelTracks map[string]*nativeClientActivity
+		for _, event := range events {
+			if event.Native && event.InboundID > 0 {
+				inboundIDs[event.InboundID] = true
+			}
+			if !event.Native && event.Protocol == "socks" && event.Tag != "" {
+				socksTags[event.Tag] = true
+			}
+			if event.TunnelID != "" && tunnelTracks == nil {
+				tunnelTracks = map[string]*nativeClientActivity{}
+				if sink := activeNativeActivity.Load(); sink != nil {
+					tunnelTracks = sink.tunnelHistory(now)
+				}
+			}
+		}
+		tags := map[int]string{}
+		relays := map[string]bool{}
+		if len(socksTags) != 0 {
+			keys := make([]string, 0, len(socksTags))
+			for tag := range socksTags {
+				keys = append(keys, tag)
+			}
+			var relayTags []string
+			if err := tx.Model(&model.Inbound{}).Where("tag IN ? AND protocol IN ?", keys, []model.Protocol{model.SSH, model.MTPROTO}).Pluck("tag", &relayTags).Error; err != nil {
+				return err
+			}
+			for _, tag := range relayTags {
+				relays[tag] = true
+			}
+		}
+		if len(inboundIDs) != 0 {
+			ids := make([]int, 0, len(inboundIDs))
+			for id := range inboundIDs {
+				ids = append(ids, id)
+			}
+			var inbounds []model.Inbound
+			if err := tx.Select("id", "tag").Where("id IN ?", ids).Find(&inbounds).Error; err != nil {
+				return err
+			}
+			for _, inbound := range inbounds {
+				tags[inbound.Id] = inbound.Tag
+			}
+		}
 		sessions := make(map[string]model.ClientActivitySession)
 		type bucketKey struct {
 			account    int
@@ -350,32 +423,49 @@ func persistClientActivity(events []clientActivityEvent, now time.Time) error {
 		}
 		rows := make(map[bucketKey]model.ClientConnectionActivity, len(events))
 		for _, event := range events {
+			if !event.Native && event.Protocol == "socks" && relays[event.Tag] {
+				continue // the native service has the original IP and connection identity
+			}
 			client := byEmail[event.Email]
 			if client.ID == 0 || client.Epoch != event.Epoch || event.Start < cutoff || event.Start > now.UnixMilli()+5000 {
 				continue
 			}
 			isSession := event.ConnectionID != ""
+			if event.TunnelID != "" {
+				track := tunnelTracks[event.TunnelID]
+				if track == nil || isSession || event.Domain == "" ||
+					track.event.Email != event.Email || track.event.Epoch != event.Epoch || track.event.Start > event.Start {
+					continue
+				}
+				if end := track.invalidatedAt.Load(); end != 0 {
+					if event.Start >= end {
+						continue
+					}
+					event.Elapsed = min(event.Elapsed, end-event.Start)
+				}
+				event.IP = track.event.IP
+			}
 			if activityEventPurged(byAccount[client.ID], event.Start, isSession) {
 				continue
 			}
-			ip, err := netip.ParseAddr(event.IP)
-			if err != nil {
-				continue
-			}
-			ip = ip.Unmap()
-			if !ip.IsGlobalUnicast() || ip.Zone() != "" {
+			ip := activitySourceIP(event.IP)
+			if ip == "" && event.TunnelID == "" && !(event.Native && isSession && event.IP == "") {
 				continue
 			}
 			if isSession {
 				if validSessionEvent(event, now.UnixMilli()) {
+					if event.Native && event.Tag == "" {
+						event.Tag = tags[event.InboundID]
+					}
 					row := sessions[event.ConnectionID]
 					if row.ID == "" {
 						row = model.ClientActivitySession{ID: event.ConnectionID, AccountID: client.ID, Epoch: client.Epoch, StartedAt: event.Start,
-							Tag: event.Tag, Protocol: event.Protocol, IP: ip.String()}
+							Tag: event.Tag, Protocol: event.Protocol, IP: ip, Observed: event.Observed, VolumeUnavailable: event.VolumeUnavailable}
 					}
 					row.LastSeen = max(row.LastSeen, min(event.Seen, now.UnixMilli()))
 					row.Upload = max(row.Upload, event.Upload)
 					row.Download = max(row.Download, event.Download)
+					row.Observed = row.Observed || event.Observed
 					if event.Completed {
 						row.EndedAt = max(row.EndedAt, min(event.Seen, now.UnixMilli()))
 					}
@@ -387,7 +477,7 @@ func persistClientActivity(events []clientActivityEvent, now time.Time) error {
 			if event.Completed && (domain == "" || event.Elapsed < 0 || event.Elapsed > clientActivityRetention.Milliseconds()) {
 				continue
 			}
-			key := bucketKey{client.ID, ip.String(), domain, activityBucket(event.Start)}
+			key := bucketKey{client.ID, ip, domain, activityBucket(event.Start)}
 			row, exists := rows[key]
 			if !exists {
 				row = model.ClientConnectionActivity{AccountID: key.account, IP: key.ip, Domain: key.domain, Bucket: key.bucket, FirstSeen: event.Start}
@@ -451,6 +541,7 @@ func persistActivitySessions(tx *gorm.DB, sessions map[string]model.ClientActivi
 		"ended_at":  gorm.Expr("MAX(ended_at, excluded.ended_at)"),
 		"upload":    gorm.Expr("MAX(upload, excluded.upload)"),
 		"download":  gorm.Expr("MAX(download, excluded.download)"),
+		"observed":  gorm.Expr("MAX(COALESCE(observed, 0), excluded.observed)"),
 	})}).CreateInBatches(rows, 160).Error
 }
 
@@ -491,7 +582,7 @@ func ClientActivityList(user *model.User, before int, search string) ([]ClientAc
 		LastSeen       int64
 	}
 	if err := database.GetDB().Model(&model.ClientConnectionActivity{}).
-		Select("account_id,COUNT(DISTINCT ip) AS ips,MAX(last_seen) AS last_seen").Where("account_id IN ? AND last_seen>=?", ids, cutoff).
+		Select("account_id,COUNT(DISTINCT NULLIF(ip,'')) AS ips,MAX(last_seen) AS last_seen").Where("account_id IN ? AND last_seen>=?", ids, cutoff).
 		Group("account_id").Scan(&totals).Error; err != nil {
 		return nil, err
 	}
@@ -559,7 +650,7 @@ func ClientActivityDetailsFor(ctx context.Context, user *model.User, id int, ipP
 				row.Online = account.ActivitySince > 0 && row.Epoch == account.ActivitySince && row.EndedAt == 0 && row.LastSeen >= time.Now().Add(-50*time.Second).UnixMilli()
 			}
 			activity := tx.Model(&model.ClientConnectionActivity{}).Where("account_id = ? AND last_seen >= ?", id, cutoff)
-			if err := activity.Session(&gorm.Session{}).Select("ip,MAX(last_seen) AS last_seen").
+			if err := activity.Session(&gorm.Session{}).Where("ip <> ''").Select("ip,MAX(last_seen) AS last_seen").
 				Group("ip").Order("last_seen DESC, ip").Offset(max(0, ipPage-1) * pageSize).Limit(pageSize + 1).Scan(&out.IPs).Error; err != nil {
 				return err
 			}

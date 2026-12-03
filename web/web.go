@@ -656,7 +656,7 @@ func (s *Server) Start() (err error) {
 		s.httpServer.Serve(listener)
 	}()
 
-	if err := service.StartClientActivity(s.ctx); err != nil {
+	if _, err := service.StartClientActivity(s.ctx); err != nil {
 		logger.Warning("client activity unavailable:", err)
 	}
 	s.startTask()

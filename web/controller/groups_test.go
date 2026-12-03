@@ -69,7 +69,14 @@ func TestGroupsManagementAndAccountIsolation(t *testing.T) {
 	if err := database.GetDB().Create(&delegate).Error; err != nil {
 		t.Fatal(err)
 	}
-	b := seedMembershipInbound(t, delegate.Id, model.Trojan, 44202, "")
+	b := seedMembershipInbound(t, delegate.Id, model.Trojan, 44202, `{"email":"unrelated-customer","password":"unrelated-password","enable":true}`)
+	if err := accountService.SyncInboundAccounts(database.GetDB(), b.Id); err != nil {
+		t.Fatal(err)
+	}
+	if err := database.GetDB().Model(&model.Account{}).Where("email = ?", "unrelated-customer").
+		Update("comment", "Canonical note").Error; err != nil {
+		t.Fatal(err)
+	}
 	if err := database.GetDB().Create(&model.InboundAccess{UserId: delegate.Id, InboundId: b.Id}).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -85,11 +92,15 @@ func TestGroupsManagementAndAccountIsolation(t *testing.T) {
 	}
 	// The normal addClient path writes the anchor before the account mirror exists.
 	// A delegated creator may attach that newly created account to its groups.
-	if err := database.GetDB().Model(b).Update("settings", `{"clients":[{"email":"delegated-new","password":"kept-password","enable":true}]}`).Error; err != nil {
+	if err := database.GetDB().Model(b).Update("settings", `{"clients":[{"email":"unrelated-customer","password":"unrelated-password","enable":true},{"email":"delegated-new","password":"kept-password","enable":true}]}`).Error; err != nil {
 		t.Fatal(err)
 	}
 	if _, err := gs.Apply(&delegate, "delegated-new", b.Id, []int{visible.ID}); err != nil {
 		t.Fatal("delegated newly-created account was refused", err)
+	}
+	unrelated, err := accountService.GetAccountByEmail("unrelated-customer")
+	if err != nil || unrelated == nil || unrelated.Comment != "Canonical note" {
+		t.Fatalf("applying one client's groups rewrote another account: %+v %v", unrelated, err)
 	}
 	rep := model.User{Username: "group-representative", Enable: true, IsReseller: true}
 	if _, _, err := gs.Save(&rep, 0, "Denied", []int{b.Id}); err == nil {

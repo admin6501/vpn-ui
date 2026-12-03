@@ -82,15 +82,36 @@ func TestCoreTrafficRealConcurrentProtocols(t *testing.T) {
 	ss := seedTaggedInbound(t, model.Shadowsocks, ssPort, nil)
 	seedAccountOn(t, svc, email, vmess, ss)
 	seedAccountTraffic(t, email, vmess.Id)
+	account, err := svc.GetAccountByEmail(email)
+	if err != nil || account == nil {
+		t.Fatalf("read monitored test client: %v", err)
+	}
+	owner := &model.User{IsPanelOwner: true, Enable: true}
+	if err := SetClientActivity(owner, email, true); err != nil {
+		t.Fatal(err)
+	}
+	activityRoot := filepath.Join(t.TempDir(), "system-service-private-directory-for-client-activity", "temporary-files")
+	if err := os.MkdirAll(activityRoot, 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TMPDIR", activityRoot)
+	activityCtx, cancelActivity := context.WithCancel(context.Background())
+	t.Cleanup(cancelActivity)
+	activityDir, err := StartClientActivity(activityCtx)
+	if err != nil {
+		t.Fatal(err)
+	}
 	inbound := func(tag, protocol string, p int, settings any) map[string]any {
 		return map[string]any{"tag": tag, "protocol": protocol, "port": p, "listen": "127.0.0.1", "settings": settings}
 	}
+	vmessListener := inbound(vmess.Tag, "vmess", vmessPort, map[string]any{"clients": []any{map[string]any{"id": uuid, "email": email}}})
+	vmessListener["sniffing"] = map[string]any{"enabled": true, "destOverride": []string{"http"}, "routeOnly": true}
 	server := map[string]any{
 		"log": map[string]any{"loglevel": "warning"}, "stats": map[string]any{},
 		"policy": map[string]any{"levels": map[string]any{"0": map[string]any{"statsUserUplink": true, "statsUserDownlink": true}}, "system": map[string]any{"statsInboundUplink": true, "statsInboundDownlink": true}},
 		"api":    map[string]any{"tag": "api", "services": []string{"StatsService"}},
 		"inbounds": []any{
-			inbound(vmess.Tag, "vmess", vmessPort, map[string]any{"clients": []any{map[string]any{"id": uuid, "email": email}}}),
+			vmessListener,
 			inbound(ss.Tag, "shadowsocks", ssPort, map[string]any{"method": "chacha20-ietf-poly1305", "clients": []any{map[string]any{"method": "chacha20-ietf-poly1305", "password": "integration-secret", "email": email}}, "network": "tcp,udp"}),
 			inbound("api", "dokodemo-door", apiPort, map[string]any{"address": "127.0.0.1"}),
 		},
@@ -137,6 +158,9 @@ func TestCoreTrafficRealConcurrentProtocols(t *testing.T) {
 		}
 		ctx, cancel := context.WithCancel(context.Background())
 		cmd := exec.CommandContext(ctx, binary, "run", "-config", path)
+		if name == "server" {
+			cmd.Env = append(os.Environ(), "XRAY_CLIENT_ACTIVITY_DIR="+activityDir)
+		}
 		cmd.Stdout = log
 		cmd.Stderr = log
 		if err = cmd.Start(); err != nil {
@@ -207,6 +231,9 @@ func TestCoreTrafficRealConcurrentProtocols(t *testing.T) {
 			defer c.Close()
 			c.SetDeadline(time.Now().Add(15 * time.Second))
 			payload := bytes.Repeat([]byte{byte(i + 1)}, size)
+			if i == 0 {
+				copy(payload, "GET / HTTP/1.1\r\nHost: activity.example.test\r\n\r\n")
+			}
 			reply := make([]byte, size)
 			for n := 0; n < count; n++ {
 				if _, err = c.Write(payload); err != nil {
@@ -281,4 +308,18 @@ func TestCoreTrafficRealConcurrentProtocols(t *testing.T) {
 	if again.Up != total.Up || again.Down != total.Down {
 		t.Fatal("empty collection tick charged the same transfer again")
 	}
+
+	var activity ClientActivityDetails
+	for deadline := time.Now().Add(12 * time.Second); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
+		activity, err = ClientActivityDetailsFor(context.Background(), owner, account.Id, 1, 1, 1, "en-US")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(activity.IPs) == 1 && activity.IPs[0].IP == "127.0.0.1" && len(activity.Sessions) > 0 &&
+			len(activity.Domains) == 1 && activity.Domains[0].Domain == "activity.example.test" {
+			return
+		}
+	}
+	t.Fatalf("real authenticated flows did not populate both activity tabs: %d IPs, %d domains, %d sessions",
+		len(activity.IPs), len(activity.Domains), len(activity.Sessions))
 }

@@ -16,7 +16,7 @@ func TestMtprotoMetricsKeepIdleSessionOnline(t *testing.T) {
 	defer srv.Close()
 	u, _ := url.Parse(srv.URL)
 	port, _ := strconv.Atoi(u.Port())
-	up, down, live := (&MtprotoService{}).scrapeMetricsState(port)
+	up, down, live, _ := (&MtprotoService{}).scrapeMetricsState(port)
 	if !live["idle"] || live["closed"] || up["idle"] != 40 || down["idle"] != 50 {
 		t.Fatal(up, down, live)
 	}

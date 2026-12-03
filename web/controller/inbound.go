@@ -1259,11 +1259,11 @@ func (a *InboundController) saveAccountClient(c *gin.Context) {
 
 	jsonMsg(c, I18nWeb(c, "pages.inbounds.toasts.inboundClientAddSuccess"), nil)
 
-	// The inbounds it is on now and the ones it just left, exactly as the edit path
-	// does: a membership that went away has to rewrite that daemon's config too.
-	// needRestart is true because nothing here hot-added anything into the running
-	// core - ApplyMembershipsFrom only writes the database.
-	a.reconcileForInbounds(unionInboundIds(unionInboundIds(membershipIds, previous), projected), true)
+	// Include current and previous memberships so retrying the same save also
+	// retries the daemon updates.
+	if ids := unionInboundIds(unionInboundIds(membershipIds, previous), projected); len(ids) != 0 {
+		a.reconcileForInbounds(ids, true)
+	}
 }
 
 // delAccountClient removes an account that no inbound serves.

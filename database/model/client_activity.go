@@ -17,17 +17,19 @@ type ClientConnectionActivity struct {
 // ClientActivitySession stores one authenticated connection, including its
 // latest counters when the connection is still open.
 type ClientActivitySession struct {
-	ID        string `gorm:"primaryKey" json:"id"`
-	AccountID int    `gorm:"index:idx_activity_session_account_start,priority:1" json:"-"`
-	Epoch     int64  `json:"-"`
-	StartedAt int64  `gorm:"index;index:idx_activity_session_account_start,priority:2" json:"startedAt"`
-	LastSeen  int64  `json:"lastSeen"`
-	EndedAt   int64  `json:"endedAt"`
-	IP        string `json:"ip"`
-	Tag       string `json:"tag"`
-	Protocol  string `json:"protocol"`
-	Upload    int64  `json:"upload"`
-	Download  int64  `json:"download"`
+	ID                string `gorm:"primaryKey" json:"id"`
+	AccountID         int    `gorm:"index:idx_activity_session_account_start,priority:1" json:"-"`
+	Epoch             int64  `json:"-"`
+	StartedAt         int64  `gorm:"index;index:idx_activity_session_account_start,priority:2" json:"startedAt"`
+	LastSeen          int64  `json:"lastSeen"`
+	EndedAt           int64  `json:"endedAt"`
+	IP                string `json:"ip"`
+	Tag               string `json:"tag"`
+	Protocol          string `json:"protocol"`
+	Upload            int64  `json:"upload"`
+	Download          int64  `json:"download"`
+	Observed          bool   `json:"observed,omitempty"`
+	VolumeUnavailable bool   `json:"volumeUnavailable,omitempty"`
 }
 
 // ClientActivityPurge stops queued observations from recreating deleted history.
