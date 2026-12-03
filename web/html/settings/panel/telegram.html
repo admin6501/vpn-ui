@@ -65,14 +65,12 @@
             </template>
         </a-setting-list-item>
         <a-setting-list-item paddings="small">
-            <template #title>{{ i18n "pages.settings.tgLowQuotaMessage" }}</template>
-            <template #description><bdi dir="ltr">{name} · {remaining}</bdi></template>
-            <template #control><a-textarea v-model="allSetting.tgLowQuotaMessage" :max-length="1500" :rows="2"></a-textarea></template>
+            <template #title>{{ i18n "pages.settings.tgQuotaWarningGB" }}</template>
+            <template #control><a-input-number v-model="allSetting.tgQuotaWarningGB" :min="1" :max="36500" :precision="0"></a-input-number></template>
         </a-setting-list-item>
         <a-setting-list-item paddings="small">
-            <template #title>{{ i18n "pages.settings.tgRenewalMessage" }}</template>
-            <template #description><bdi dir="ltr">{name} · {quota} · {expiry}</bdi></template>
-            <template #control><a-textarea v-model="allSetting.tgRenewalMessage" :max-length="1500" :rows="2"></a-textarea></template>
+            <template #title>{{ i18n "pages.settings.tgExpiryWarningDays" }}</template>
+            <template #control><a-input-number v-model="allSetting.tgExpiryWarningDays" :min="1" :max="36500" :precision="0"></a-input-number></template>
         </a-setting-list-item>
         <a-setting-list-item paddings="small">
             <template #title>{{ i18n "pages.settings.tgSupportUsername" }}</template>

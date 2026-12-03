@@ -18,8 +18,8 @@ class AllSetting {
         this.tgBotToken = "";
         this.tgBotProxy = "";
         this.tgBotAPIServer = "";
-        this.tgLowQuotaMessage = "";
-        this.tgRenewalMessage = "";
+        this.tgQuotaWarningGB = 1;
+        this.tgExpiryWarningDays = 1;
         this.tgSupportUsername = "";
         this.tgBotChatId = "";
         this.tgRunTime = "@daily";

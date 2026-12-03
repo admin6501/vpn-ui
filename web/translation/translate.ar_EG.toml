@@ -815,8 +815,8 @@ setupRequiredOk = "افتح الإعدادات الأساسية"
 "serverMaxHeaderBytesNegative" = "لا يمكن أن تكون هذه القيمة سالبة. اترك 0 ليقرر النواة."
 
 [pages.settings]
-tgLowQuotaMessage = "رسالة انخفاض الحصة"
-tgRenewalMessage = "رسالة التجديد التلقائي"
+tgQuotaWarningGB = "Remaining volume warning (GB)"
+tgExpiryWarningDays = "Remaining validity warning (days)"
 tgSupportUsername = "التواصل مع الدعم"
 brandName = "اسم العلامة التجارية"
 brandNameDesc = "يظهر في صفحة تسجيل الدخول وصفحات اللوحة وعنوان المتصفح. اتركه فارغًا للاسم الافتراضي."

@@ -814,8 +814,8 @@ summaryYears = "Years"
 "serverMaxHeaderBytesNegative" = "This cannot be negative. Use 0 to let the core decide."
 
 [pages.settings]
-tgLowQuotaMessage = "Low-quota message"
-tgRenewalMessage = "Automatic renewal message"
+tgQuotaWarningGB = "Remaining volume warning (GB)"
+tgExpiryWarningDays = "Remaining validity warning (days)"
 tgSupportUsername = "Contact support"
 brandName = "Brand name"
 brandNameDesc = "Shown on the login page, panel pages and browser titles. Leave empty to use the default name."

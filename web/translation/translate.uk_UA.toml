@@ -814,8 +814,8 @@ setupRequiredOk = "Відкрийте основні налаштування"
 "serverMaxHeaderBytesNegative" = "Це значення не може бути від'ємним. Залиште 0, щоб вирішувало ядро."
 
 [pages.settings]
-tgLowQuotaMessage = "Сповіщення про малий залишок"
-tgRenewalMessage = "Сповіщення про автоподовження"
+tgQuotaWarningGB = "Remaining volume warning (GB)"
+tgExpiryWarningDays = "Remaining validity warning (days)"
 tgSupportUsername = "Зв’язатися з підтримкою"
 brandName = "Назва бренду"
 brandNameDesc = "Відображається на сторінці входу, у панелі та заголовку браузера. Залиште порожнім для типової назви."

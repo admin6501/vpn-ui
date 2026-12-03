@@ -2,9 +2,8 @@ package service
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
+	"fmt"
 	"html"
 	"regexp"
 	"strconv"
@@ -51,83 +50,67 @@ func (t *Tgbot) sendTelegramMessage(id int64, message string, keyboard *telego.I
 
 var telegramSupportUsernamePattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]{3,30}[A-Za-z0-9]$`)
 
-func (t *Tgbot) telegramSupportButton() *telego.InlineKeyboardButton {
-	if database.GetDB() == nil {
-		return nil
-	}
+func (t *Tgbot) supportUsername() string {
 	value, _ := t.settingService.getString("tgSupportUsername")
 	username := strings.TrimPrefix(strings.TrimSpace(value), "@")
 	if !telegramSupportUsernamePattern.MatchString(username) {
-		return nil
+		return ""
 	}
-	button := tu.InlineKeyboardButton(t.I18nBot("pages.settings.tgSupportUsername")).WithURL("https://t.me/" + username)
-	return &button
+	return "@" + html.EscapeString(username)
 }
 
-func (t *Tgbot) telegramNoticeKeyboard() *telego.InlineKeyboardMarkup {
-	keyboard := t.withMainMenu(nil)
-	if support := t.telegramSupportButton(); support != nil {
-		keyboard.InlineKeyboard = append(keyboard.InlineKeyboard, tu.InlineKeyboardRow(*support))
+const telegramServiceWarning = `🔔 هشدار وضعیت سرویس
+سلام، کاربر گرامی 🌹
+سرویس شما به حد هشدار نزدیک شده است:
+📦 حجم باقی‌مانده: %s
+⏳ اعتبار باقی‌مانده: %s
+برای جلوگیری از قطع سرویس به دلیل اتمام حجم یا اعتبار، می‌توانید قبل از اتمام سرویس، سرویس بعدی خود را رزرو کنید تا پس از پایان سرویس فعلی، سرویس جدید بدون وقفه فعال شود.%s
+با تشکر از همراهی شما ❤️`
+
+const telegramServiceRenewed = `✅ تمدید سرویس با موفقیت انجام شد
+سلام، کاربر گرامی 🌹
+بسته شما با موفقیت تمدید شد.
+📦 حجم بسته: %s
+⏳ اعتبار بسته: %s
+📅 وضعیت: فعال
+سرویس شما با موفقیت تمدید شد و می‌توانید طبق روال معمول از آن استفاده کنید.
+برای مشاهده وضعیت سرویس و اطلاعات بیشتر می‌توانید از منوی ربات استفاده کنید.
+با تشکر از همراهی شما ❤️%s`
+
+const telegramServiceReserved = `✅ رزرو بسته با موفقیت انجام شد
+سلام، کاربر گرامی 🌹
+بسته جدید شما با موفقیت رزرو شد.
+📦 حجم بسته: %s
+⏳ اعتبار بسته: %s
+📅 وضعیت: رزرو شده
+
+🔄 این بسته پس از پایان بسته فعلی شما به‌صورت خودکار فعال خواهد شد.
+با رزرو بسته، نیازی نیست منتظر پایان کامل سرویس فعلی بمانید و می‌توانید از فعال شدن بسته بعدی بدون وقفه مطمئن باشید.
+برای مشاهده وضعیت سرویس و اطلاعات بیشتر می‌توانید از منوی ربات استفاده کنید.
+با تشکر از همراهی شما ❤️%s`
+
+func telegramTraffic(amount int64) string {
+	if amount < 0 {
+		return "نامحدود"
 	}
-	return keyboard
+	return common.FormatTraffic(amount)
 }
 
-func (t *Tgbot) telegramNoticeText(setting, translated string, fields ...string) string {
-	template, _ := t.settingService.getString(setting)
-	if strings.TrimSpace(template) == "" {
-		return t.I18nBot(translated, fields...)
-	}
-	if len([]rune(template)) > 1500 {
-		template = string([]rune(template)[:1500])
-	}
-	var replacements []string
-	for _, field := range fields {
-		name, value, ok := strings.Cut(field, "==")
-		if ok {
-			placeholder := "{" + strings.ToLower(name) + "}"
-			if name == "Name" && !strings.Contains(template, placeholder) {
-				template = placeholder + "\n" + template
-			}
-			replacements = append(replacements, placeholder, value)
-		}
-	}
-	return strings.NewReplacer(replacements...).Replace(html.EscapeString(template))
-}
+const telegramDay = int64(24 * time.Hour / time.Millisecond)
 
-func (t *Tgbot) sendLinkedTelegramAccounts(id int64, key string) {
-	rows, err := t.telegramUserAccounts(id)
-	if err != nil {
-		t.SendMsgToTgbot(id, t.I18nBot("tgbot.wentWrong"), tu.InlineKeyboard())
-		return
+func telegramValidity(ms int64) string {
+	if ms < 0 {
+		return "نامحدود"
 	}
-	if len(rows) == 0 {
-		t.SendMsgToTgbot(id, t.I18nBot("tgbot.answers.askToAddUserId", "TgUserID=="+strconv.FormatInt(id, 10)), tu.InlineKeyboard())
-		return
+	if ms == 0 {
+		return "پایان‌یافته"
 	}
-	if key == "" && len(rows) == 1 {
-		t.SendMsgToTgbot(id, t.clientInfoMsg(rows[0], false, false, true, true, true, false), tu.InlineKeyboard())
-		return
+	minutes := (ms + 59999) / 60000
+	hours, minutes := minutes/60, minutes%60
+	if hours >= 24 {
+		return fmt.Sprintf("%d روز و %d ساعت", hours/24, hours%24)
 	}
-
-	var buttons [][]telego.InlineKeyboardButton
-	for _, row := range rows {
-		sum := sha256.Sum256([]byte(accountKey(row.Email)))
-		token := hex.EncodeToString(sum[:16])
-		if key == token {
-			t.SendMsgToTgbot(id, t.clientInfoMsg(row, false, false, true, true, true, false), tu.InlineKeyboard())
-			return
-		}
-		buttons = append(buttons, tu.InlineKeyboardRow(tu.InlineKeyboardButton(row.Email).WithCallbackData("vpnui_usage:"+token)))
-	}
-	if key != "" {
-		t.SendMsgToTgbot(id, t.I18nBot("tgbot.noResult"), tu.InlineKeyboard())
-		return
-	}
-	for len(buttons) > 0 {
-		size := min(len(buttons), 30)
-		t.SendMsgToTgbot(id, t.I18nBot("tgbot.commands.pleaseChoose"), tu.InlineKeyboard(buttons[:size]...))
-		buttons = buttons[size:]
-	}
+	return fmt.Sprintf("%d ساعت و %d دقیقه", hours, minutes)
 }
 
 const telegramRenewalNoticeRetention = 7 * 24 * time.Hour
@@ -158,50 +141,108 @@ func (t *Tgbot) SendSubscriptionNotices() {
 				db.Delete(&notice)
 				continue
 			}
-			quota, expiry := t.I18nBot("tgbot.unlimited"), t.I18nBot("tgbot.unlimited")
-			if notice.Quota > 0 {
-				quota = common.FormatTraffic(notice.Quota)
+			quota, period := notice.Quota, notice.Duration
+			if quota == 0 {
+				quota = -1
 			}
-			if notice.Expiry > 0 {
-				expiry = time.UnixMilli(notice.Expiry).Format("2006-01-02 15:04 MST")
+			if period == 0 {
+				if notice.Expiry > notice.CreatedAt {
+					period = notice.Expiry - notice.CreatedAt
+				} else {
+					period = -1
+				}
 			}
-			message := t.telegramNoticeText("tgRenewalMessage", "tgbot.messages.renewedPackage", "Name=="+html.EscapeString(account.Email), "Quota=="+quota, "Expiry=="+expiry)
-			if t.sendTelegramMessage(account.TgID, message, t.telegramNoticeKeyboard()) {
+			template := telegramServiceRenewed
+			if notice.Reserved {
+				template = telegramServiceReserved
+			}
+			support := ""
+			if username := t.supportUsername(); username != "" {
+				support = "\n👤 پشتیبانی: " + username
+			}
+			message := fmt.Sprintf(template, telegramTraffic(quota), telegramValidity(period), support)
+			if t.sendTelegramMessage(account.TgID, message, t.withMainMenu(nil)) {
 				db.Delete(&notice)
 			} else {
 				db.Model(&notice).Update("attempt_at", now.UnixMilli())
 			}
 		}
 	}
-	const threshold = int64(1 << 30)
-	// Re-arm after an extension or a traffic reset. A zero quota is unlimited.
-	db.Exec(`UPDATE accounts SET telegram_low_quota_sent_to=0, telegram_low_quota_attempt_at=0
-		WHERE (telegram_low_quota_sent_to<>0 OR telegram_low_quota_attempt_at<>0) AND EXISTS (
-			SELECT 1 FROM client_traffics t WHERE LOWER(TRIM(t.email))=LOWER(TRIM(accounts.email))
-			AND (t.total<=0 OR t.total-COALESCE(t.up,0)-COALESCE(t.down,0)>?))`, threshold)
-	var low []struct {
-		ID        int
-		Email     string
-		TgID      int64
-		Remaining int64
+	t.sendServiceWarnings(db, now.UnixMilli(), retryBefore)
+}
+
+func telegramWarningLimits(db *gorm.DB) (quota, validity int64) {
+	var settings []model.Setting
+	db.Where("key IN ?", []string{"tgQuotaWarningGB", "tgExpiryWarningDays"}).Find(&settings)
+	gb, days := 1, 1
+	for _, setting := range settings {
+		if number, err := strconv.Atoi(setting.Value); err == nil {
+			number = max(1, min(number, 36500))
+			if setting.Key == "tgQuotaWarningGB" {
+				gb = number
+			} else {
+				days = number
+			}
+		}
 	}
-	if err := db.Table("accounts a").
-		Select("a.id,a.email,a.tg_id,MAX(0,t.total-COALESCE(t.up,0)-COALESCE(t.down,0)) AS remaining").
-		Joins("JOIN client_traffics t ON LOWER(TRIM(t.email))=LOWER(TRIM(a.email))").
-		Where("a.tg_id>0 AND a.tg_id<>a.telegram_low_quota_sent_to AND a.telegram_low_quota_attempt_at<?", retryBefore).
-		Where("a.enable AND NOT a.representative_blocked AND (t.expiry_time<=0 OR t.expiry_time>?)", now.UnixMilli()).
-		Where("t.total>0 AND t.total-COALESCE(t.up,0)-COALESCE(t.down,0)<=?", threshold).
-		Order("a.id").Limit(10).Scan(&low).Error; err != nil {
+	return int64(gb) << 30, int64(days) * telegramDay
+}
+
+func (t *Tgbot) sendServiceWarnings(db *gorm.DB, now, retryBefore int64) {
+	quotaThreshold, timeThreshold := telegramWarningLimits(db)
+
+	// Each condition is independently rearmed only when the current active package
+	// leaves its warning range. A reserved package does not change this data.
+	db.Exec(`UPDATE accounts SET telegram_low_quota_sent_to=0
+		WHERE telegram_low_quota_sent_to<>0 AND EXISTS (
+			SELECT 1 FROM client_traffics t WHERE LOWER(TRIM(t.email))=LOWER(TRIM(accounts.email))
+			AND (t.total<=0 OR t.total-COALESCE(t.up,0)-COALESCE(t.down,0)>?))`, quotaThreshold)
+	db.Exec(`UPDATE accounts SET telegram_low_time_sent_to=0
+		WHERE telegram_low_time_sent_to<>0 AND EXISTS (
+			SELECT 1 FROM client_traffics t WHERE LOWER(TRIM(t.email))=LOWER(TRIM(accounts.email))
+			AND (t.expiry_time=0 OR (t.expiry_time<0 AND -t.expiry_time>?) OR t.expiry_time>?))`, timeThreshold, now+timeThreshold)
+
+	var warnings []struct {
+		ID                     int
+		TgID, Volume, Validity int64
+		LowQuota, LowTime      bool
+	}
+	err := db.Raw(`WITH current AS (
+		SELECT a.id, a.tg_id, a.telegram_low_quota_sent_to, a.telegram_low_time_sent_to,
+			CASE WHEN t.total<=0 THEN -1 ELSE MAX(0,t.total-COALESCE(t.up,0)-COALESCE(t.down,0)) END AS volume,
+			CASE WHEN t.expiry_time=0 THEN -1 WHEN t.expiry_time<0 THEN -t.expiry_time ELSE MAX(0,t.expiry_time-?) END AS validity
+		FROM accounts a JOIN client_traffics t ON LOWER(TRIM(t.email))=LOWER(TRIM(a.email))
+		WHERE a.enable AND NOT a.representative_blocked AND a.tg_id>0
+			AND a.telegram_low_quota_attempt_at<? AND (a.telegram_low_quota_sent_to<>a.tg_id OR a.telegram_low_time_sent_to<>a.tg_id)
+	), flagged AS (
+		SELECT *, volume BETWEEN 0 AND ? AS low_quota, validity BETWEEN 0 AND ? AS low_time FROM current
+	)
+	SELECT id,tg_id,volume,validity,low_quota,low_time FROM flagged
+	WHERE (low_quota AND telegram_low_quota_sent_to<>tg_id) OR (low_time AND telegram_low_time_sent_to<>tg_id)
+	ORDER BY id LIMIT 10`, now, retryBefore, quotaThreshold, timeThreshold).Scan(&warnings).Error
+	if err != nil {
+		logger.Warningf("Could not read Telegram service warning candidates (%T)", err)
 		return
 	}
-	for _, row := range low {
-		if db.Table("accounts").Where("id=? AND tg_id=? AND telegram_low_quota_sent_to<>?", row.ID, row.TgID, row.TgID).
-			UpdateColumn("telegram_low_quota_attempt_at", now.UnixMilli()).RowsAffected != 1 {
+	support := ""
+	if username := t.supportUsername(); username != "" {
+		support = "\nدر صورت نیاز به راهنمایی یا پشتیبانی:\n👤 " + username
+	}
+	for _, row := range warnings {
+		account := db.Table("accounts").Where("id=? AND tg_id=? AND enable AND telegram_low_quota_attempt_at<?", row.ID, row.TgID, retryBefore)
+		if account.UpdateColumn("telegram_low_quota_attempt_at", now).RowsAffected != 1 {
 			continue
 		}
-		message := t.telegramNoticeText("tgLowQuotaMessage", "tgbot.messages.clientLowQuota", "Name=="+html.EscapeString(row.Email), "Remaining=="+common.FormatTraffic(row.Remaining))
-		if t.sendTelegramMessage(row.TgID, message, t.telegramNoticeKeyboard()) {
-			db.Table("accounts").Where("id=? AND tg_id=?", row.ID, row.TgID).UpdateColumn("telegram_low_quota_sent_to", row.TgID)
+		message := fmt.Sprintf(telegramServiceWarning, telegramTraffic(row.Volume), telegramValidity(row.Validity), support)
+		if t.sendTelegramMessage(row.TgID, message, t.withMainMenu(nil)) {
+			sent := map[string]any{"telegram_low_quota_attempt_at": 0}
+			if row.LowQuota {
+				sent["telegram_low_quota_sent_to"] = row.TgID
+			}
+			if row.LowTime {
+				sent["telegram_low_time_sent_to"] = row.TgID
+			}
+			db.Table("accounts").Where("id=? AND tg_id=?", row.ID, row.TgID).UpdateColumns(sent)
 		}
 	}
 }

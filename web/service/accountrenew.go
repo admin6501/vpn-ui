@@ -140,10 +140,24 @@ func (s *AccountService) renewAccountTx(tx *gorm.DB, user *model.User, account *
 		"last_renewed_at": max(now, account.LastRenewedAt+1), "last_renewal_automatic": automatic,
 		"imported_reset_disabled": false, "imported_last_reset_at": now,
 	}
-	updates["telegram_low_quota_sent_to"] = 0
-	updates["telegram_low_quota_attempt_at"] = 0
-	if automatic && account.TgID > 0 {
-		notice := model.TelegramRenewalNotice{AccountID: account.Id, TelegramID: account.TgID, Quota: quota, Expiry: expiry, CreatedAt: now}
+	if account.TgID > 0 {
+		if account.TelegramLowQuotaSentTo != 0 || account.TelegramLowTimeSentTo != 0 {
+			quotaThreshold, timeThreshold := telegramWarningLimits(tx)
+			warningReset := map[string]any{}
+			if quota == 0 || quota > quotaThreshold {
+				warningReset["telegram_low_quota_sent_to"] = 0
+			}
+			if period == 0 || period > timeThreshold {
+				warningReset["telegram_low_time_sent_to"] = 0
+			}
+			if len(warningReset) > 0 {
+				warningReset["telegram_low_quota_attempt_at"] = 0
+				if err := tx.Table("accounts").Where("id=?", account.Id).UpdateColumns(warningReset).Error; err != nil {
+					return nil, err
+				}
+			}
+		}
+		notice := model.TelegramRenewalNotice{AccountID: account.Id, TelegramID: account.TgID, Quota: quota, Expiry: expiry, Duration: period, CreatedAt: now}
 		if err := tx.Create(&notice).Error; err != nil {
 			return nil, err
 		}

@@ -814,8 +814,8 @@ setupRequiredOk = "開啟核心設置"
 "serverMaxHeaderBytesNegative" = "此值不能為負數。填 0 表示交由核心決定。"
 
 [pages.settings]
-tgLowQuotaMessage = "低流量提醒文字"
-tgRenewalMessage = "自動續期通知文字"
+tgQuotaWarningGB = "Remaining volume warning (GB)"
+tgExpiryWarningDays = "Remaining validity warning (days)"
 tgSupportUsername = "聯絡支援"
 brandName = "品牌名稱"
 brandNameDesc = "顯示於登入頁、面板及瀏覽器標題。留空以使用預設名稱。"

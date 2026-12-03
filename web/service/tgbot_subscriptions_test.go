@@ -4,37 +4,34 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/mhsanaei/3x-ui/v2/database"
 	"github.com/mhsanaei/3x-ui/v2/database/model"
-	"github.com/mhsanaei/3x-ui/v2/web/locale"
 	"github.com/mhsanaei/3x-ui/v2/xray"
 	"github.com/mymmrac/telego"
 )
 
 func TestTelegramSubscriptionNoticesTargetLinkedClientAndDoNotRepeat(t *testing.T) {
-	newAccountsDB(t)
+	accounts := newAccountsDB(t)
 	db := database.GetDB()
-	if err := locale.InitLocalizer(os.DirFS(".."), telegramTestLanguage("en-US")); err != nil {
-		t.Fatal(err)
-	}
-	account := model.Account{Email: "demo-config", Enable: true, TgID: 67890}
-	if err := db.Create(&account).Error; err != nil {
-		t.Fatal(err)
-	}
-	const gb = 1 << 30
-	if err := db.Create(&xray.ClientTraffic{Email: account.Email, Enable: true, Total: 2 * gb, Up: gb}).Error; err != nil {
-		t.Fatal(err)
-	}
 	now := time.Now()
-	notice := model.TelegramRenewalNotice{AccountID: account.Id, TelegramID: account.TgID, Quota: 3 * gb, Expiry: now.Add(72 * time.Hour).UnixMilli()}
-	if err := db.Create(&notice).Error; err != nil {
+	const gb = 1 << 30
+	account := renewFixture(t, accounts, 10*gb, now.Add(12*time.Hour).UnixMilli(), 30*telegramDay, true)
+	account.TgID = 67890
+	if err := db.Model(account).Update("tg_id", account.TgID).Error; err != nil {
 		t.Fatal(err)
 	}
+	setUsage := func(up, expiry int64) {
+		t.Helper()
+		if err := db.Model(&xray.ClientTraffic{}).Where("email=?", account.Email).
+			Updates(map[string]any{"up": up, "down": 0, "expiry_time": expiry}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	setUsage(9*gb, now.Add(12*time.Hour).UnixMilli())
 
 	messages := make(chan struct {
 		ChatID int64  `json:"chat_id"`
@@ -67,49 +64,65 @@ func TestTelegramSubscriptionNoticesTargetLinkedClientAndDoNotRepeat(t *testing.
 		tgBotMutex.Unlock()
 	}()
 
-	service := &Tgbot{}
-	service.SendSubscriptionNotices()
-	service.SendSubscriptionNotices()
-	if len(messages) != 2 {
-		t.Fatalf("want two notifications without a repeat, got %d", len(messages))
-	}
-	renewed, low := <-messages, <-messages
-	for _, msg := range []struct {
-		ChatID int64  `json:"chat_id"`
-		Text   string `json:"text"`
-	}{renewed, low} {
-		if msg.ChatID != account.TgID || !strings.Contains(msg.Text, account.Email) {
-			t.Fatalf("notice did not include the linked client: %+v", msg)
+	expect := func(want ...string) {
+		t.Helper()
+		if len(messages) != 1 {
+			t.Fatalf("want exactly one message, got %d", len(messages))
+		}
+		message := <-messages
+		if message.ChatID != account.TgID {
+			t.Fatalf("wrong recipient: %+v", message)
+		}
+		for _, part := range want {
+			if !strings.Contains(message.Text, part) {
+				t.Fatalf("missing %q in %q", part, message.Text)
+			}
+		}
+		if len(want) > 0 && want[0] == "هشدار وضعیت سرویس" && strings.Contains(message.Text, "پشتیبانی:") && !strings.Contains(message.Text, "@vpnui_support") {
+			t.Fatalf("blank support displayed: %q", message.Text)
 		}
 	}
-	if !strings.Contains(renewed.Text, "renewed automatically") || !strings.Contains(renewed.Text, "3.00GB") ||
-		!strings.Contains(low.Text, "1.00GB") {
-		t.Fatalf("incorrect notice content: %q, %q", renewed.Text, low.Text)
-	}
-	if err := (&SettingService{}).setString("tgLowQuotaMessage", "<b>{remaining}</b>"); err != nil {
-		t.Fatal(err)
+	service := &Tgbot{}
+	service.SendSubscriptionNotices()
+	expect("هشدار وضعیت سرویس", "1.00GB", "اعتبار باقی‌مانده")
+	(&Tgbot{}).SendSubscriptionNotices()
+	if len(messages) != 0 {
+		t.Fatal("duplicate warning after recreating service")
 	}
 	if err := (&SettingService{}).setString("tgSupportUsername", "@vpnui_support"); err != nil {
 		t.Fatal(err)
 	}
-	custom := service.telegramNoticeText("tgLowQuotaMessage", "unused", "Name==demo-config", "Remaining==0GB")
-	if custom != "demo-config\n&lt;b&gt;0GB&lt;/b&gt;" {
-		t.Fatalf("custom text must escape markup and always include the config name: %q", custom)
+	quota, duration, limit := int64(20*gb), int64(30*telegramDay), 1
+	plan := &AutoRenewPlan{Quota: &quota, Duration: &duration}
+	for range 2 {
+		if err := accounts.ConfigureAutoRenewPlan(account.Email, true, &limit, plan); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if button := service.telegramSupportButton(); button == nil || button.URL != "https://t.me/vpnui_support" {
-		t.Fatalf("missing configured support button: %+v", button)
-	}
-	if err := db.Table("accounts").Where("id=?", account.Id).
-		UpdateColumns(map[string]any{"telegram_low_quota_sent_to": 0, "telegram_low_quota_attempt_at": 0}).Error; err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Model(&xray.ClientTraffic{}).Where("email=?", account.Email).
-		Updates(map[string]any{"enable": false, "up": 2 * gb}).Error; err != nil {
+	service.SendSubscriptionNotices()
+	expect("رزرو بسته", "وضعیت: رزرو شده", "20.00GB", "30 روز", "@vpnui_support")
+	if err := accounts.RenewAccount(&model.User{IsSuperAdmin: true}, account.Email, nil); err != nil {
 		t.Fatal(err)
 	}
 	service.SendSubscriptionNotices()
-	if len(messages) != 1 || !strings.Contains((<-messages).Text, "&lt;b&gt;0.00B&lt;/b&gt;") {
-		t.Fatal("a client crossing the threshold in a single sample did not receive the warning")
+	expect("تمدید سرویس", "وضعیت: فعال", "10.00GB", "30 روز", "@vpnui_support")
+	setUsage(10*gb, now.Add(72*time.Hour).UnixMilli())
+	service.SendSubscriptionNotices()
+	expect("هشدار وضعیت سرویس", "0.00B", "اعتبار باقی‌مانده", "@vpnui_support")
+	setUsage(0, now.Add(36*time.Hour).UnixMilli())
+	service.SendSubscriptionNotices()
+	if len(messages) != 0 {
+		t.Fatal("validity warning sent above the default threshold")
 	}
-
+	if err := (&SettingService{}).setString("tgExpiryWarningDays", "2"); err != nil {
+		t.Fatal(err)
+	}
+	service.SendSubscriptionNotices()
+	expect("هشدار وضعیت سرویس", "10.00GB", "1 روز", "@vpnui_support")
+	if err := (&SettingService{}).setString("tgQuotaWarningGB", "2"); err != nil {
+		t.Fatal(err)
+	}
+	setUsage(8*gb, now.Add(36*time.Hour).UnixMilli())
+	service.SendSubscriptionNotices()
+	expect("هشدار وضعیت سرویس", "2.00GB", "1 روز", "@vpnui_support")
 }

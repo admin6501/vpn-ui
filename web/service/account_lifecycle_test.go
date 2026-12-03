@@ -346,7 +346,7 @@ func TestAutomaticRenewalPackageOverridesPersistAndInherit(t *testing.T) {
 		t.Fatalf("replacement package must start a full 30 days from renewal: renewal time=%d, expiry=%d", got.LastRenewedAt, got.ExpiryTime)
 	}
 	var notice model.TelegramRenewalNotice
-	if err := database.GetDB().Where("account_id=?", account.Id).Take(&notice).Error; err != nil ||
+	if err := database.GetDB().Where("account_id=? AND NOT reserved", account.Id).Take(&notice).Error; err != nil ||
 		notice.TelegramID != telegramID || notice.Quota != quota || notice.Expiry != got.ExpiryTime {
 		t.Fatalf("renewal notification did not preserve the new package: %+v %v", notice, err)
 	}

@@ -196,7 +196,7 @@ func (t *Tgbot) Start(i18nFS embed.FS) error {
 	// Parse admin IDs from comma-separated string
 	if tgBotID != "" {
 		for _, adminID := range strings.Split(tgBotID, ",") {
-			id, err := strconv.ParseInt(strings.TrimSpace(adminID), 10, 64)
+			id, err := strconv.ParseInt(adminID, 10, 64)
 			if err != nil {
 				logger.Warning("Failed to parse admin ID from Telegram bot chat ID:", err)
 				return err
@@ -550,14 +550,6 @@ func (t *Tgbot) OnReceive() {
 			delete(states, chat.ID)
 			delete(selections, chat.ID)
 			isAdmin := checkAdmin(query.From.ID)
-			if chat.ID != query.From.ID {
-				return nil
-			}
-			if key, ok := strings.CutPrefix(query.Data, "vpnui_usage:"); ok {
-				t.sendCallbackAnswerTgBot(query.ID, "")
-				t.sendLinkedTelegramAccounts(chat.ID, key)
-				return nil
-			}
 			if query.Data == telegramMainMenu {
 				delete(drafts, chat.ID)
 				t.sendCallbackAnswerTgBot(query.ID, "")
@@ -1674,8 +1666,9 @@ func (t *Tgbot) answerCallback(callbackQuery *telego.CallbackQuery, isAdmin bool
 		t.sendCallbackAnswerTgBot(callbackQuery.ID, t.I18nBot("tgbot.buttons.getBanLogs"))
 		t.sendBanLogs(chatId, true)
 	case "client_traffic":
+		tgUserID := callbackQuery.From.ID
 		t.sendCallbackAnswerTgBot(callbackQuery.ID, t.I18nBot("tgbot.buttons.clientUsage"))
-		t.sendLinkedTelegramAccounts(callbackQuery.From.ID, "")
+		t.getClientUsage(chatId, tgUserID)
 	case "client_commands":
 		t.sendCallbackAnswerTgBot(callbackQuery.ID, t.I18nBot("tgbot.buttons.commands"))
 		t.SendMsgToTgbot(chatId, t.I18nBot("tgbot.commands.helpClientCommands"))
@@ -2168,11 +2161,6 @@ func (t *Tgbot) SendAnswer(chatId int64, msg string, isAdmin bool) {
 	} else {
 		ReplyMarkup = numericKeyboardClient
 	}
-	if keyboard, ok := ReplyMarkup.(*telego.InlineKeyboardMarkup); ok {
-		if support := t.telegramSupportButton(); support != nil {
-			keyboard.InlineKeyboard = append(keyboard.InlineKeyboard, tu.InlineKeyboardRow(*support))
-		}
-	}
 	t.SendMsgToTgbot(chatId, msg, ReplyMarkup)
 }
 
@@ -2451,8 +2439,21 @@ func (t *Tgbot) SendMsgToTgbotAdmins(msg string, replyMarkup ...telego.ReplyMark
 	}
 }
 
-// SendReport sends the scheduled database backup to admin chats.
+// SendReport sends a periodic report to admin chats.
 func (t *Tgbot) SendReport() {
+	runTime, err := t.settingService.GetTgbotRuntime()
+	if err == nil && len(runTime) > 0 {
+		msg := ""
+		msg += t.I18nBot("tgbot.messages.report", "RunTime=="+runTime)
+		msg += t.I18nBot("tgbot.messages.datetime", "DateTime=="+time.Now().Format("2006-01-02 15:04:05"))
+		t.SendMsgToTgbotAdmins(msg)
+	}
+
+	info := t.sendServerUsage()
+	t.SendMsgToTgbotAdmins(info)
+
+	t.sendExhaustedToAdmins()
+
 	backupEnable, err := t.settingService.GetTgBotBackup()
 	if err == nil && backupEnable {
 		t.SendBackupToAdmins()

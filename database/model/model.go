@@ -725,6 +725,7 @@ type Account struct {
 	LimitIP                   int    `json:"limitIp" gorm:"column:limit_ip"`
 	TgID                      int64  `json:"tgId" gorm:"column:tg_id"`
 	TelegramLowQuotaSentTo    int64  `json:"-" gorm:"->;not null;default:0"`
+	TelegramLowTimeSentTo     int64  `json:"-" gorm:"->;not null;default:0"`
 	TelegramLowQuotaAttemptAt int64  `json:"-" gorm:"->;not null;default:0"`
 	Comment                   string `json:"comment"`
 

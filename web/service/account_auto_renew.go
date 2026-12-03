@@ -51,6 +51,7 @@ func (s *AccountService) ConfigureAutoRenewPlan(email string, enabled bool, limi
 		if account == nil {
 			return gorm.ErrRecordNotFound
 		}
+		confirmReservation := enabled && plan != nil
 		if plan == nil {
 			plan = &AutoRenewPlan{Quota: account.AutoRenewQuota, Duration: account.AutoRenewDuration}
 		}
@@ -66,14 +67,24 @@ func (s *AccountService) ConfigureAutoRenewPlan(email string, enabled bool, limi
 		if limit != nil {
 			newLimit = *limit
 		}
-		return tx.Exec(`UPDATE accounts SET auto_renew=?,auto_renew_limit=?,
+		result := tx.Exec(`UPDATE accounts SET auto_renew=?,auto_renew_limit=?,
 			auto_renew_count=CASE WHEN auto_renew_limit<>? OR (NOT auto_renew AND ?) THEN 0 ELSE auto_renew_count END,
 			auto_renew_actor_id=
 			CASE WHEN ? THEN COALESCE(NULLIF(?,0), auto_renew_actor_id) ELSE 0 END,
 			auto_renew_quota=?, auto_renew_duration=?
 			WHERE id=? AND (auto_renew<>? OR auto_renew_limit<>? OR auto_renew_quota IS NOT ? OR auto_renew_duration IS NOT ?)`,
 			enabled, newLimit, newLimit, enabled, enabled, actorID, plan.Quota, plan.Duration,
-			account.Id, enabled, newLimit, plan.Quota, plan.Duration).Error
+			account.Id, enabled, newLimit, plan.Quota, plan.Duration)
+		if result.Error != nil || result.RowsAffected == 0 || !confirmReservation || account.TgID <= 0 {
+			return result.Error
+		}
+		quota, period, err := plan.PackageFor(account)
+		if err != nil {
+			return err
+		}
+		return tx.Create(&model.TelegramRenewalNotice{
+			AccountID: account.Id, TelegramID: account.TgID, Quota: quota, Duration: period, Reserved: true,
+		}).Error
 	}, audit...)
 }
 
