@@ -815,6 +815,9 @@ setupRequiredOk = "Abrir configuración principal"
 "serverMaxHeaderBytesNegative" = "Este valor no puede ser negativo. Deja 0 para que decida el núcleo."
 
 [pages.settings]
+tgLowQuotaMessage = "Mensaje de cuota baja"
+tgRenewalMessage = "Mensaje de renovación automática"
+tgSupportUsername = "Contactar con soporte"
 brandName = "Nombre de marca"
 brandNameDesc = "Se muestra en el inicio de sesión, el panel y el título del navegador. Déjelo vacío para usar el nombre predeterminado."
 "title" = "Configuraciones"

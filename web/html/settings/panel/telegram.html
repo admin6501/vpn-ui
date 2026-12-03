@@ -64,6 +64,20 @@
                 <a-input-number :min="0" :max="100" v-model="allSetting.tgCpu" :style="{ width: '100%' }"></a-input-number>
             </template>
         </a-setting-list-item>
+        <a-setting-list-item paddings="small">
+            <template #title>{{ i18n "pages.settings.tgLowQuotaMessage" }}</template>
+            <template #description><bdi dir="ltr">{name} · {remaining}</bdi></template>
+            <template #control><a-textarea v-model="allSetting.tgLowQuotaMessage" :max-length="1500" :rows="2"></a-textarea></template>
+        </a-setting-list-item>
+        <a-setting-list-item paddings="small">
+            <template #title>{{ i18n "pages.settings.tgRenewalMessage" }}</template>
+            <template #description><bdi dir="ltr">{name} · {quota} · {expiry}</bdi></template>
+            <template #control><a-textarea v-model="allSetting.tgRenewalMessage" :max-length="1500" :rows="2"></a-textarea></template>
+        </a-setting-list-item>
+        <a-setting-list-item paddings="small">
+            <template #title>{{ i18n "pages.settings.tgSupportUsername" }}</template>
+            <template #control><a-input v-model="allSetting.tgSupportUsername" placeholder="@username" :max-length="33" dir="ltr"></a-input></template>
+        </a-setting-list-item>
     </a-collapse-panel>
     <a-collapse-panel key="3" header='{{ i18n "pages.settings.proxyAndServer" }}'>
         <a-setting-list-item paddings="small">

@@ -18,6 +18,9 @@ class AllSetting {
         this.tgBotToken = "";
         this.tgBotProxy = "";
         this.tgBotAPIServer = "";
+        this.tgLowQuotaMessage = "";
+        this.tgRenewalMessage = "";
+        this.tgSupportUsername = "";
         this.tgBotChatId = "";
         this.tgRunTime = "@daily";
         this.tgBotBackup = false;

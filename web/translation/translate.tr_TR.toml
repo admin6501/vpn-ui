@@ -814,6 +814,9 @@ setupRequiredOk = "Çekirdek Ayarlarını Aç"
 "serverMaxHeaderBytesNegative" = "Bu değer negatif olamaz. Çekirdeğin karar vermesi için 0 bırakın."
 
 [pages.settings]
+tgLowQuotaMessage = "Düşük kota mesajı"
+tgRenewalMessage = "Otomatik yenileme mesajı"
+tgSupportUsername = "Destek ile iletişim"
 brandName = "Marka adı"
 brandNameDesc = "Girişte, panelde ve tarayıcı başlığında gösterilir. Varsayılan ad için boş bırakın."
 "title" = "Panel Ayarları"

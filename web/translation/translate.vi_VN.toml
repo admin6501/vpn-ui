@@ -815,6 +815,9 @@ setupRequiredOk = "Cài đặt lõi mở"
 "serverMaxHeaderBytesNegative" = "Giá trị này không được âm. Để 0 nếu muốn nhân dùng mặc định."
 
 [pages.settings]
+tgLowQuotaMessage = "Thông báo sắp hết dung lượng"
+tgRenewalMessage = "Thông báo gia hạn tự động"
+tgSupportUsername = "Liên hệ hỗ trợ"
 brandName = "Tên thương hiệu"
 brandNameDesc = "Hiển thị ở trang đăng nhập, bảng điều khiển và tiêu đề trình duyệt. Để trống để dùng tên mặc định."
 "title" = "Cài đặt"

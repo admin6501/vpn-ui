@@ -815,6 +815,9 @@ setupRequiredOk = "打开核心设置"
 "serverMaxHeaderBytesNegative" = "该值不能为负数。填 0 表示交由内核决定。"
 
 [pages.settings]
+tgLowQuotaMessage = "低流量提醒文案"
+tgRenewalMessage = "自动续期通知文案"
+tgSupportUsername = "联系支持"
 brandName = "品牌名称"
 brandNameDesc = "显示在登录页、面板和浏览器标题中。留空以使用默认名称。"
 "title" = "面板设置"

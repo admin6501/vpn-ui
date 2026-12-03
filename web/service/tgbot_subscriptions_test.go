@@ -86,4 +86,30 @@ func TestTelegramSubscriptionNoticesTargetLinkedClientAndDoNotRepeat(t *testing.
 		!strings.Contains(low.Text, "1.00GB") {
 		t.Fatalf("incorrect notice content: %q, %q", renewed.Text, low.Text)
 	}
+	if err := (&SettingService{}).setString("tgLowQuotaMessage", "<b>{remaining}</b>"); err != nil {
+		t.Fatal(err)
+	}
+	if err := (&SettingService{}).setString("tgSupportUsername", "@vpnui_support"); err != nil {
+		t.Fatal(err)
+	}
+	custom := service.telegramNoticeText("tgLowQuotaMessage", "unused", "Name==demo-config", "Remaining==0GB")
+	if custom != "demo-config\n&lt;b&gt;0GB&lt;/b&gt;" {
+		t.Fatalf("custom text must escape markup and always include the config name: %q", custom)
+	}
+	if button := service.telegramSupportButton(); button == nil || button.URL != "https://t.me/vpnui_support" {
+		t.Fatalf("missing configured support button: %+v", button)
+	}
+	if err := db.Table("accounts").Where("id=?", account.Id).
+		UpdateColumns(map[string]any{"telegram_low_quota_sent_to": 0, "telegram_low_quota_attempt_at": 0}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Model(&xray.ClientTraffic{}).Where("email=?", account.Email).
+		Updates(map[string]any{"enable": false, "up": 2 * gb}).Error; err != nil {
+		t.Fatal(err)
+	}
+	service.SendSubscriptionNotices()
+	if len(messages) != 1 || !strings.Contains((<-messages).Text, "&lt;b&gt;0.00B&lt;/b&gt;") {
+		t.Fatal("a client crossing the threshold in a single sample did not receive the warning")
+	}
+
 }

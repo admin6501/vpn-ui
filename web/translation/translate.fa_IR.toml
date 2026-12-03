@@ -820,6 +820,9 @@ summaryYears = "سال"
 "serverMaxHeaderBytesNegative" = "این مقدار نمی‌تواند منفی باشد. برای واگذاری به هسته، ۰ بگذارید."
 
 [pages.settings]
+tgLowQuotaMessage = "متن هشدار حجم باقی‌مانده"
+tgRenewalMessage = "متن اعلان تمدید خودکار"
+tgSupportUsername = "ارتباط با پشتیبانی"
 brandName = "نام برند"
 brandNameDesc = "در صفحهٔ ورود، بخش‌های پنل و عنوان مرورگر نمایش داده می‌شود. برای نام پیش‌فرض خالی بگذارید."
 "title" = "تنظیمات پنل"

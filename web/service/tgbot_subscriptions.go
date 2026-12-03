@@ -6,13 +6,17 @@ import (
 	"encoding/hex"
 	"errors"
 	"html"
+	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/mhsanaei/3x-ui/v2/database"
 	"github.com/mhsanaei/3x-ui/v2/database/model"
+	"github.com/mhsanaei/3x-ui/v2/logger"
 	"github.com/mhsanaei/3x-ui/v2/util/common"
 	"github.com/mymmrac/telego"
+	"github.com/mymmrac/telego/telegoapi"
 	tu "github.com/mymmrac/telego/telegoutil"
 	"gorm.io/gorm"
 )
@@ -27,14 +31,67 @@ func (t *Tgbot) sendTelegramMessage(id int64, message string, keyboard *telego.I
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	params := &telego.SendMessageParams{ChatID: tu.ID(id), Text: message, ParseMode: "HTML"}
 	if keyboard != nil {
 		params.ReplyMarkup = keyboard
 	}
 	_, err := client.SendMessage(ctx, params)
+	if err != nil {
+		var rejected *telegoapi.Error
+		if errors.As(err, &rejected) {
+			logger.Warningf("Telegram subscription notification rejected (HTTP API code %d)", rejected.ErrorCode)
+		} else {
+			logger.Warningf("Telegram subscription notification transport failed (%T)", err)
+		}
+	}
 	return err == nil
+}
+
+var telegramSupportUsernamePattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]{3,30}[A-Za-z0-9]$`)
+
+func (t *Tgbot) telegramSupportButton() *telego.InlineKeyboardButton {
+	if database.GetDB() == nil {
+		return nil
+	}
+	value, _ := t.settingService.getString("tgSupportUsername")
+	username := strings.TrimPrefix(strings.TrimSpace(value), "@")
+	if !telegramSupportUsernamePattern.MatchString(username) {
+		return nil
+	}
+	button := tu.InlineKeyboardButton(t.I18nBot("pages.settings.tgSupportUsername")).WithURL("https://t.me/" + username)
+	return &button
+}
+
+func (t *Tgbot) telegramNoticeKeyboard() *telego.InlineKeyboardMarkup {
+	keyboard := t.withMainMenu(nil)
+	if support := t.telegramSupportButton(); support != nil {
+		keyboard.InlineKeyboard = append(keyboard.InlineKeyboard, tu.InlineKeyboardRow(*support))
+	}
+	return keyboard
+}
+
+func (t *Tgbot) telegramNoticeText(setting, translated string, fields ...string) string {
+	template, _ := t.settingService.getString(setting)
+	if strings.TrimSpace(template) == "" {
+		return t.I18nBot(translated, fields...)
+	}
+	if len([]rune(template)) > 1500 {
+		template = string([]rune(template)[:1500])
+	}
+	var replacements []string
+	for _, field := range fields {
+		name, value, ok := strings.Cut(field, "==")
+		if ok {
+			placeholder := "{" + strings.ToLower(name) + "}"
+			if name == "Name" && !strings.Contains(template, placeholder) {
+				template = placeholder + "\n" + template
+			}
+			replacements = append(replacements, placeholder, value)
+		}
+	}
+	return strings.NewReplacer(replacements...).Replace(html.EscapeString(template))
 }
 
 func (t *Tgbot) sendLinkedTelegramAccounts(id int64, key string) {
@@ -86,7 +143,7 @@ func (t *Tgbot) SendSubscriptionNotices() {
 	}
 	db := database.GetDB()
 	now := time.Now()
-	retryBefore := now.Add(-time.Hour).UnixMilli()
+	retryBefore := now.Add(-2 * time.Minute).UnixMilli()
 	var renewals []model.TelegramRenewalNotice
 	if err := db.Where("attempt_at < ?", retryBefore).Order("id").Limit(10).Find(&renewals).Error; err == nil {
 		for _, notice := range renewals {
@@ -108,8 +165,8 @@ func (t *Tgbot) SendSubscriptionNotices() {
 			if notice.Expiry > 0 {
 				expiry = time.UnixMilli(notice.Expiry).Format("2006-01-02 15:04 MST")
 			}
-			message := t.I18nBot("tgbot.messages.renewedPackage", "Name=="+html.EscapeString(account.Email), "Quota=="+quota, "Expiry=="+expiry)
-			if t.sendTelegramMessage(account.TgID, message, t.withMainMenu(nil)) {
+			message := t.telegramNoticeText("tgRenewalMessage", "tgbot.messages.renewedPackage", "Name=="+html.EscapeString(account.Email), "Quota=="+quota, "Expiry=="+expiry)
+			if t.sendTelegramMessage(account.TgID, message, t.telegramNoticeKeyboard()) {
 				db.Delete(&notice)
 			} else {
 				db.Model(&notice).Update("attempt_at", now.UnixMilli())
@@ -118,10 +175,10 @@ func (t *Tgbot) SendSubscriptionNotices() {
 	}
 	const threshold = int64(1 << 30)
 	// Re-arm after an extension or a traffic reset. A zero quota is unlimited.
-	db.Exec(`UPDATE accounts SET telegram_low_quota_sent_to=0
-		WHERE telegram_low_quota_sent_to<>0 AND EXISTS (
+	db.Exec(`UPDATE accounts SET telegram_low_quota_sent_to=0, telegram_low_quota_attempt_at=0
+		WHERE (telegram_low_quota_sent_to<>0 OR telegram_low_quota_attempt_at<>0) AND EXISTS (
 			SELECT 1 FROM client_traffics t WHERE LOWER(TRIM(t.email))=LOWER(TRIM(accounts.email))
-			AND (t.total<=0 OR t.total-t.up-t.down>?))`, threshold)
+			AND (t.total<=0 OR t.total-COALESCE(t.up,0)-COALESCE(t.down,0)>?))`, threshold)
 	var low []struct {
 		ID        int
 		Email     string
@@ -129,11 +186,11 @@ func (t *Tgbot) SendSubscriptionNotices() {
 		Remaining int64
 	}
 	if err := db.Table("accounts a").
-		Select("a.id,a.email,a.tg_id,t.total-t.up-t.down AS remaining").
+		Select("a.id,a.email,a.tg_id,MAX(0,t.total-COALESCE(t.up,0)-COALESCE(t.down,0)) AS remaining").
 		Joins("JOIN client_traffics t ON LOWER(TRIM(t.email))=LOWER(TRIM(a.email))").
 		Where("a.tg_id>0 AND a.tg_id<>a.telegram_low_quota_sent_to AND a.telegram_low_quota_attempt_at<?", retryBefore).
-		Where("a.enable AND NOT a.representative_blocked AND t.enable AND (t.expiry_time<=0 OR t.expiry_time>?)", now.UnixMilli()).
-		Where("t.total>0 AND t.total-t.up-t.down BETWEEN 1 AND ?", threshold).
+		Where("a.enable AND NOT a.representative_blocked AND (t.expiry_time<=0 OR t.expiry_time>?)", now.UnixMilli()).
+		Where("t.total>0 AND t.total-COALESCE(t.up,0)-COALESCE(t.down,0)<=?", threshold).
 		Order("a.id").Limit(10).Scan(&low).Error; err != nil {
 		return
 	}
@@ -142,8 +199,8 @@ func (t *Tgbot) SendSubscriptionNotices() {
 			UpdateColumn("telegram_low_quota_attempt_at", now.UnixMilli()).RowsAffected != 1 {
 			continue
 		}
-		message := t.I18nBot("tgbot.messages.clientLowQuota", "Name=="+html.EscapeString(row.Email), "Remaining=="+common.FormatTraffic(row.Remaining))
-		if t.sendTelegramMessage(row.TgID, message, t.withMainMenu(nil)) {
+		message := t.telegramNoticeText("tgLowQuotaMessage", "tgbot.messages.clientLowQuota", "Name=="+html.EscapeString(row.Email), "Remaining=="+common.FormatTraffic(row.Remaining))
+		if t.sendTelegramMessage(row.TgID, message, t.telegramNoticeKeyboard()) {
 			db.Table("accounts").Where("id=? AND tg_id=?", row.ID, row.TgID).UpdateColumn("telegram_low_quota_sent_to", row.TgID)
 		}
 	}
