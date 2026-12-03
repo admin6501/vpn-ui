@@ -182,6 +182,43 @@ func (ActivityService) HideClientChange(user *model.User, id int64) error {
 		user.Id, id, user.Id, user.Id, user.Id, user.Id).Error
 }
 
+type ClientChangeHiddenBy struct {
+	EventID int64  `json:"-"`
+	UserID  int    `json:"userId"`
+	Name    string `json:"name"`
+}
+
+const sameClientChangeSQL = `(v.id=target.id OR (target.audit_operation<>'' AND v.audit_operation=target.audit_operation AND v.account_id=target.account_id))`
+
+func (ActivityService) ClientChangeHiddenUsers(user *model.User, events []model.PanelClientEvent) (map[int64][]ClientChangeHiddenBy, error) {
+	out := make(map[int64][]ClientChangeHiddenBy)
+	if user == nil || !user.IsPanelOwner || len(events) == 0 {
+		return out, nil
+	}
+	ids := make([]int64, 0, len(events))
+	for _, event := range events {
+		ids = append(ids, event.Id)
+	}
+	var rows []ClientChangeHiddenBy
+	err := database.GetDB().Raw(`SELECT DISTINCT target.id AS event_id, h.user_id, u.username AS name
+		FROM panel_client_events target JOIN panel_client_events v ON `+sameClientChangeSQL+`
+		JOIN panel_client_hiddens h ON h.event_id=v.id JOIN users u ON u.id=h.user_id
+		WHERE target.id IN ? AND v.kind<>'autoRenewed' ORDER BY u.username, h.user_id`, ids).Scan(&rows).Error
+	for _, row := range rows {
+		out[row.EventID] = append(out[row.EventID], row)
+	}
+	return out, err
+}
+
+func (ActivityService) RestoreClientChange(user *model.User, id int64, recipient int) error {
+	if user == nil || !user.IsPanelOwner || id <= 0 || recipient <= 0 {
+		return gorm.ErrRecordNotFound
+	}
+	return database.GetDB().Exec(`DELETE FROM panel_client_hiddens WHERE user_id=? AND event_id IN (
+		SELECT v.id FROM panel_client_events target JOIN panel_client_events v ON `+sameClientChangeSQL+`
+		WHERE target.id=? AND target.kind<>'autoRenewed' AND v.kind<>'autoRenewed')`, recipient, id).Error
+}
+
 func (ActivityService) PurgeChangeEvents(month time.Time) error {
 	return monthEvents(month).Delete(&model.PanelClientEvent{}).Error
 }

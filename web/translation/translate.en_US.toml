@@ -2480,6 +2480,7 @@ theBuiltInWindowsSSTPClientRejectsSelf = "The built-in Windows SSTP client rejec
 theNativeWindowsIOSAndroidIKEv2ClientsReject = "The native Windows/iOS/Android IKEv2 clients reject self-signed certificates unless you import the generated CA into the device's trusted roots. Prefer a CA-signed cert bound to a hostname for real users. Generate a self-signed CA + server cert anyway?"
 
 [pages.activity]
+restoreHiddenChange = "Restore to history"
 sessionHistory = "Connection history"
 destinationHistory = "IP and domain details"
 sessionStarted = "Connected at"

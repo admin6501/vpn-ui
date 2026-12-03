@@ -248,7 +248,11 @@ func registerActivityRoutes(api *gin.RouterGroup) {
 		if more {
 			rows = rows[:service.ActivityPageSize]
 		}
-		jsonObj(c, gin.H{"rows": rows, "more": more, "owners": owners}, err)
+		result := gin.H{"rows": rows, "more": more, "owners": owners}
+		if err == nil && user.IsPanelOwner {
+			result["hiddenBy"], err = activityService.ClientChangeHiddenUsers(user, rows)
+		}
+		jsonObj(c, result, err)
 	})
 	g.POST("/changes/hide", func(c *gin.Context) {
 		var input struct{ ID int64 }
@@ -256,6 +260,16 @@ func registerActivityRoutes(api *gin.RouterGroup) {
 			return
 		}
 		jsonMsg(c, "", activityService.HideClientChange(session.GetLoginUser(c), input.ID))
+	})
+	owner.POST("/changes/restore", func(c *gin.Context) {
+		var input struct {
+			ID     int64
+			UserID int `json:"userId" form:"userId"`
+		}
+		if !bindActivity(c, &input) {
+			return
+		}
+		jsonMsg(c, "", activityService.RestoreClientChange(session.GetLoginUser(c), input.ID, input.UserID))
 	})
 	owner.POST("/changes/retention", func(c *gin.Context) {
 		var input struct{ Days *int }

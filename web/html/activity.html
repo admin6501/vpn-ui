@@ -217,6 +217,7 @@
             <th v-if="mode === 'changes' || mode === 'renewals'">{{ i18n "pages.activity.fields" }}</th>
             <th v-if="mode === 'trash' && scope === 'manager'">{{ i18n "pages.clients.title" }}</th>
             <th v-if="!clientThreshold">{{ i18n "pages.activity.date" }}</th>
+            <th v-if="mode === 'changes' && owner">{{ i18n "pages.activity.restoreHiddenChange" }}</th>
             <th v-if="mode === 'changes' && !owner">{{ i18n "pages.activity.hideEvent" }}</th>
             <th v-if="mode === 'payments'">{{ i18n "pages.activity.confirmPayment" }}</th>
             <th v-if="mode === 'trash'"></th>
@@ -249,6 +250,15 @@
               </td>
               <td v-if="mode === 'trash' && scope === 'manager'" v-text="row.clientCount"></td>
               <td v-if="!clientThreshold" class="panel-activity-date" v-text="formatTime(mode === 'trash' ? row.deletedAt : row.at)"></td>
+              <td v-if="mode === 'changes' && owner">
+                <a-space v-if="row.hiddenBy && row.hiddenBy.length" direction="vertical" :size="4">
+                  <a-button v-for="person in row.hiddenBy" :key="person.userId" size="small" :disabled="busy"
+                    @click="restoreHiddenChange(row.id, person.userId)">
+                    {{ i18n "pages.activity.restoreHiddenChange" }} · <bdi v-text="person.name"></bdi>
+                  </a-button>
+                </a-space>
+                <span v-else>—</span>
+              </td>
               <td v-if="mode === 'changes' && !owner">
                 <a-button size="small" :disabled="busy" @click="hideEvent(row.id)">{{ i18n "pages.activity.hideEvent" }}</a-button>
               </td>
@@ -465,7 +475,9 @@
             ...(this.historyFilters ? { userId: this.historyUserID, date: this.date } : {}),
           });
           if (!result) return;
-          this.rows = result.rows || [];
+          this.rows = (result.rows || []).map(row => result.hiddenBy
+            ? { ...row, hiddenBy: result.hiddenBy[row.id] || [] }
+            : row);
           this.more = result.more;
           if (this.mode === 'payments') this.paymentsEnabled = result.enabled;
           if (this.mode === 'renewals') this.renewalNotices = result.enabled;
@@ -636,6 +648,15 @@
           if (await panelActivityWrite('changes/retention', { days: this.autoPurge ? this.retentionDays : 0 })) {
             this.$message.success('{{ i18n "success" }}');
           }
+        } finally {
+          this.busy = false;
+        }
+      },
+      async restoreHiddenChange(id, userId) {
+        if (this.busy) return;
+        this.busy = true;
+        try {
+          if (await panelActivityWrite('changes/restore', { id, userId })) await this.load();
         } finally {
           this.busy = false;
         }

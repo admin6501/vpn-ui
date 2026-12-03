@@ -701,6 +701,11 @@ func TestClientActivityGroupsARequestAndKeepsAccountHistory(t *testing.T) {
 	if err != nil || len(previous) != 1 || previous[0].Id != rows[1].Id {
 		t.Fatalf("operation pagination: %+v, %v", previous, err)
 	}
+	// The operation can be visible to its client owner and a different operator.
+	if err := db.Model(&model.PanelClientEvent{}).Where("id=?", rows[1].Id).
+		Updates(map[string]any{"actor_id": other.Id, "actor": other.Username}).Error; err != nil {
+		t.Fatal(err)
+	}
 	if err := activity.HideClientChange(other, rows[1].Id); err != nil {
 		t.Fatal(err)
 	}
@@ -718,6 +723,31 @@ func TestClientActivityGroupsARequestAndKeepsAccountHistory(t *testing.T) {
 	}
 	if rows, err := activity.ChangeEvents(month, "", 0, &owner); err != nil || len(rows) != 2 {
 		t.Fatalf("owner lost access to hidden record: %+v, %v", rows, err)
+	}
+	ownerRows, err := activity.ChangeEvents(month, "", 0, &owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hiddenID := ownerRows[1].Id
+	hiddenUsers, err := activity.ClientChangeHiddenUsers(&owner, ownerRows)
+	if err != nil || len(hiddenUsers[hiddenID]) != 2 {
+		t.Fatalf("owner should see both users who hid the operation: %+v %v", hiddenUsers, err)
+	}
+	if err := activity.RestoreClientChange(admin, hiddenID, admin.Id); err == nil {
+		t.Fatal("non-owner restored a hidden operation")
+	}
+	if err := activity.RestoreClientChange(&owner, hiddenID, admin.Id); err != nil {
+		t.Fatal(err)
+	}
+	if rows, err := activity.ChangeEvents(month, "", 0, admin); err != nil || len(rows) != 2 || rows[1].Id != hiddenID {
+		t.Fatalf("operation not restored to selected user: %+v %v", rows, err)
+	}
+	if rows, err := activity.ChangeEvents(month, "", 0, other); err != nil || len(rows) != 0 {
+		t.Fatalf("restore affected another user: %+v %v", rows, err)
+	}
+	hiddenUsers, err = activity.ClientChangeHiddenUsers(&owner, ownerRows)
+	if err != nil || len(hiddenUsers[hiddenID]) != 1 || hiddenUsers[hiddenID][0].UserID != other.Id {
+		t.Fatalf("restore control must remain only for the other user: %+v %v", hiddenUsers, err)
 	}
 	checkHistory := func() {
 		t.Helper()
