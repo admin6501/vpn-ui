@@ -269,7 +269,12 @@ func registerActivityRoutes(api *gin.RouterGroup) {
 		if !bindActivity(c, &input) {
 			return
 		}
-		jsonMsg(c, "", activityService.RestoreClientChange(session.GetLoginUser(c), input.ID, input.UserID))
+		err := activityService.RestoreClientChange(session.GetLoginUser(c), input.ID, input.UserID)
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			pureJsonMsg(c, http.StatusOK, false, I18nWeb(c, "pages.activity.noHiddenChange"))
+			return
+		}
+		jsonMsg(c, "", err)
 	})
 	owner.POST("/changes/retention", func(c *gin.Context) {
 		var input struct{ Days *int }

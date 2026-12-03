@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mhsanaei/3x-ui/v2/config"
 	"github.com/mhsanaei/3x-ui/v2/database"
 	"github.com/mhsanaei/3x-ui/v2/database/model"
 	"github.com/mhsanaei/3x-ui/v2/xray"
@@ -724,6 +725,13 @@ func TestClientActivityGroupsARequestAndKeepsAccountHistory(t *testing.T) {
 	if rows, err := activity.ChangeEvents(month, "", 0, &owner); err != nil || len(rows) != 2 {
 		t.Fatalf("owner lost access to hidden record: %+v, %v", rows, err)
 	}
+	if err := database.CloseDB(); err != nil {
+		t.Fatal(err)
+	}
+	if err := database.InitDB(config.GetDBPath()); err != nil {
+		t.Fatal(err)
+	}
+	db = database.GetDB()
 	ownerRows, err := activity.ChangeEvents(month, "", 0, &owner)
 	if err != nil {
 		t.Fatal(err)
@@ -744,6 +752,9 @@ func TestClientActivityGroupsARequestAndKeepsAccountHistory(t *testing.T) {
 	}
 	if rows, err := activity.ChangeEvents(month, "", 0, other); err != nil || len(rows) != 0 {
 		t.Fatalf("restore affected another user: %+v %v", rows, err)
+	}
+	if err := activity.RestoreClientChange(&owner, hiddenID, admin.Id); !errors.Is(err, gorm.ErrRecordNotFound) {
+		t.Fatalf("repeated restoration falsely succeeded: %v", err)
 	}
 	hiddenUsers, err = activity.ClientChangeHiddenUsers(&owner, ownerRows)
 	if err != nil || len(hiddenUsers[hiddenID]) != 1 || hiddenUsers[hiddenID][0].UserID != other.Id {

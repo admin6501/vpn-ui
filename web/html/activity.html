@@ -257,7 +257,7 @@
                     {{ i18n "pages.activity.restoreHiddenChange" }} · <bdi v-text="person.name"></bdi>
                   </a-button>
                 </a-space>
-                <span v-else>—</span>
+                <span v-else>{{ i18n "pages.activity.noHiddenChange" }}</span>
               </td>
               <td v-if="mode === 'changes' && !owner">
                 <a-button size="small" :disabled="busy" @click="hideEvent(row.id)">{{ i18n "pages.activity.hideEvent" }}</a-button>
@@ -656,7 +656,10 @@
         if (this.busy) return;
         this.busy = true;
         try {
-          if (await panelActivityWrite('changes/restore', { id, userId })) await this.load();
+          if (await panelActivityWrite('changes/restore', { id, userId })) {
+            this.$message.success('{{ i18n "success" }}');
+          }
+          await this.load();
         } finally {
           this.busy = false;
         }

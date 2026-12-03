@@ -214,9 +214,13 @@ func (ActivityService) RestoreClientChange(user *model.User, id int64, recipient
 	if user == nil || !user.IsPanelOwner || id <= 0 || recipient <= 0 {
 		return gorm.ErrRecordNotFound
 	}
-	return database.GetDB().Exec(`DELETE FROM panel_client_hiddens WHERE user_id=? AND event_id IN (
+	result := database.GetDB().Exec(`DELETE FROM panel_client_hiddens WHERE user_id=? AND event_id IN (
 		SELECT v.id FROM panel_client_events target JOIN panel_client_events v ON `+sameClientChangeSQL+`
-		WHERE target.id=? AND target.kind<>'autoRenewed' AND v.kind<>'autoRenewed')`, recipient, id).Error
+		WHERE target.id=? AND target.kind<>'autoRenewed' AND v.kind<>'autoRenewed')`, recipient, id)
+	if result.Error == nil && result.RowsAffected == 0 {
+		return gorm.ErrRecordNotFound
+	}
+	return result.Error
 }
 
 func (ActivityService) PurgeChangeEvents(month time.Time) error {
