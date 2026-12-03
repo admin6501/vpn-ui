@@ -822,7 +822,7 @@ summaryYears = "سال"
 [pages.settings]
 tgQuotaWarningGB = "هشدار حجم باقی‌مانده (گیگابایت)"
 tgExpiryWarningDays = "هشدار اعتبار باقی‌مانده (روز)"
-tgSupportUsername = "ارتباط با پشتیبانی"
+tgSupportUsername = "شناسه پشتیبانی"
 brandName = "نام برند"
 brandNameDesc = "در صفحهٔ ورود، بخش‌های پنل و عنوان مرورگر نمایش داده می‌شود. برای نام پیش‌فرض خالی بگذارید."
 "title" = "تنظیمات پنل"
@@ -871,8 +871,8 @@ brandNameDesc = "در صفحهٔ ورود، بخش‌های پنل و عنوان
 "telegramAPIServerDesc" = "API سرور تلگرام برای اتصال را تغییر میدهد. برای استفاده از سرور پیش فرض خالی بگذارید"
 "telegramChatId" = "آی‌دی چت مدیر"
 "telegramChatIdDesc" = "دریافت ‌کنید ('/id'یا (دستور (@userinfobot) آی‌دی(های) چت تلگرام مدیر، از"
-"telegramNotifyTime" = "زمان‌بندی بکاپ"
-"telegramNotifyTimeDesc" = "بکاپ پایگاه داده را در زمان‌های مشخص‌شده بفرست (قالب cron)."
+"telegramNotifyTime" = "زمان نوتیفیکیشن"
+"telegramNotifyTimeDesc" = "زمان‌اطلاع‌رسانی ربات تلگرام برای گزارش های دوره‌ای. از فرمت زمانبندی لینوکس استفاده‌کنید‌"
 "tgNotifyBackup" = "پشتیبان‌گیری از دیتابیس"
 "tgNotifyBackupDesc" = "فایل پشتیبان‌دیتابیس را به‌همراه گزارش ارسال می‌کند"
 "tgNotifyLogin" = "اعلان ورود"
@@ -1442,8 +1442,6 @@ gatewayInUse = "قبل از حذف، این اوت‌باند را از گیت�
 "idDesc" = "نمایش شناسه تلگرام شما"
 
 [tgbot.messages]
-clientLowQuota = "حجم کانفیگ {{.Name}} رو به پایان است. باقی‌مانده: {{.Remaining}}."
-renewedPackage = "کانفیگ {{.Name}} به‌صورت خودکار تمدید شد. حجم بستهٔ جدید: {{.Quota}}. اعتبار تا: {{.Expiry}}."
 "cpuThreshold" = "🔴 بار ‌پردازنده {{ .Percent }}% بیشتر از آستانه است {{ .Threshold }}%"
 "selectUserFailed" = "❌ خطا در انتخاب کاربر!"
 "userSaved" = "✅ کاربر تلگرام ذخیره شد."
