@@ -149,10 +149,10 @@ index df770a3..7fa1c82 100644
  }
 diff --git a/app/router/strategy_gateway.go b/app/router/strategy_gateway.go
 new file mode 100644
-index 0000000..72d3dc3
+index 0000000..945d43e
 --- /dev/null
 +++ b/app/router/strategy_gateway.go
-@@ -0,0 +1,273 @@
+@@ -0,0 +1,288 @@
 +package router
 +
 +import (
@@ -292,20 +292,32 @@ index 0000000..72d3dc3
 +	}
 +}
 +
-+// next retains a healthy active normal route. An emergency round schedules both
-+// pools together, and returns to the normal pool as soon as any normal route works.
++// next checks the primary even while a healthy backup is active. Emergency
++// rounds check both pools and prefer the primary when it meets the threshold.
 +func (g *gatewayStrategy) next(ctx context.Context, active string) (string, time.Duration) {
 +	if len(g.emergency) > 0 && (active == "" || slices.Contains(g.emergency, active)) {
 +		var emergency string
 +		var probes sync.WaitGroup
-+		probes.Go(func() { emergency = g.fastest(ctx, g.emergency, "", 0, g.emergencyProbe.attempts) })
-+		normal := g.fastest(ctx, g.normal, "", 0, g.normalProbe.attempts)
++		probes.Go(func() { emergency = g.fastest(ctx, g.emergency, nil, g.emergencyProbe.attempts) })
++		normal := g.fastest(ctx, g.normal, nil, g.normalProbe.attempts)
 +		probes.Wait()
 +		if normal != "" {
 +			return normal, g.normalProbe.interval
 +		}
 +		return emergency, g.emergencyProbe.interval
 +	}
++	primary := g.normal[0]
++	if active != "" && active != primary {
++		delay := g.probe(ctx, primary, g.normalProbe.attempts)
++		if delay > 0 && delay <= g.threshold {
++			return primary, g.normalProbe.interval
++		}
++		return g.nextNormal(ctx, active, primary, delay)
++	}
++	return g.nextNormal(ctx, active, "", 0)
++}
++
++func (g *gatewayStrategy) nextNormal(ctx context.Context, active, primaryTested string, primaryDelay time.Duration) (string, time.Duration) {
 +	var delay time.Duration
 +	if active != "" {
 +		delay = g.probe(ctx, active, g.normalProbe.attempts)
@@ -313,22 +325,22 @@ index 0000000..72d3dc3
 +			return active, g.normalProbe.interval
 +		}
 +	}
-+	if normal := g.fastest(ctx, g.normal, active, delay, g.normalProbe.attempts); normal != "" {
++	if normal := g.fastest(ctx, g.normal, map[string]time.Duration{active: delay, primaryTested: primaryDelay}, g.normalProbe.attempts); normal != "" {
 +		return normal, g.normalProbe.interval
 +	}
 +	if len(g.emergency) > 0 {
-+		return g.fastest(ctx, g.emergency, "", 0, g.emergencyProbe.attempts), g.emergencyProbe.interval
++		return g.fastest(ctx, g.emergency, nil, g.emergencyProbe.attempts), g.emergencyProbe.interval
 +	}
 +	return "", g.normalProbe.interval
 +}
 +
-+func (g *gatewayStrategy) fastest(ctx context.Context, tags []string, tested string, testedDelay time.Duration, attempts int) string {
++func (g *gatewayStrategy) fastest(ctx context.Context, tags []string, tested map[string]time.Duration, attempts int) string {
 +	delays := make([]time.Duration, len(tags))
 +	var probes sync.WaitGroup
 +	parallel := make(chan struct{}, 4)
 +	for i, tag := range tags {
-+		if tag == tested {
-+			delays[i] = testedDelay
++		if delay, ok := tested[tag]; ok {
++			delays[i] = delay
 +			continue
 +		}
 +		select {
@@ -343,6 +355,9 @@ index 0000000..72d3dc3
 +		}
 +	}
 +	probes.Wait()
++	if len(tags) > 0 && tags[0] == g.normal[0] && delays[0] > 0 && delays[0] <= g.threshold {
++		return tags[0]
++	}
 +	var best time.Duration
 +	var selected string
 +	for i, delay := range delays {

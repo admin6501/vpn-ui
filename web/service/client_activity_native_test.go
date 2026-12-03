@@ -13,7 +13,7 @@ func TestClientActivityNativeTunnelAndPeerCounters(t *testing.T) {
 	newAccountsDB(t)
 	db := database.GetDB()
 	owner := &model.User{Enable: true, IsPanelOwner: true}
-	inbound := &model.Inbound{Tag: "local-openvpn", Protocol: model.OPENVPN}
+	inbound := &model.Inbound{Tag: "local-openvpn", Remark: "Production VPN", Protocol: model.OPENVPN}
 	if err := db.Create(inbound).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +59,7 @@ func TestClientActivityNativeTunnelAndPeerCounters(t *testing.T) {
 		t.Fatal(err)
 	}
 	first, err := ClientActivityDetailsFor(context.Background(), owner, account.Id, 1, 1, 1, "en-US")
-	if err != nil || len(first.Sessions) != 1 || first.Sessions[0].Tag != "local-openvpn" ||
+	if err != nil || len(first.Sessions) != 1 || first.Sessions[0].Tag != "local-openvpn" || first.Sessions[0].InboundName != "Production VPN" ||
 		first.Sessions[0].Upload != 11 || first.Sessions[0].Download != 12 || len(first.IPs) != 1 ||
 		first.IPs[0].IP != "203.0.113.15" || len(first.Domains) != 1 {
 		t.Fatalf("incorrect native activity: %+v %v", first, err)

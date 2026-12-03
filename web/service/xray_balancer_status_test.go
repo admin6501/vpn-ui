@@ -30,3 +30,15 @@ func TestBalancerRecentlyUsedUsesEachFreshSelection(t *testing.T) {
 		t.Error("the older dispatch should expire independently of the recent dispatch")
 	}
 }
+
+func TestHighlightLatestBalancerDispatch(t *testing.T) {
+	now := time.Now()
+	rows := []BalancerStatus{
+		{Tag: "gateway", Preferred: "master", Last: &xray.BalancerSelection{Outbound: "master", At: now.Add(-time.Second).UnixMilli()}},
+		{Tag: "rotation", Last: &xray.BalancerSelection{Outbound: "other", At: now.UnixMilli()}},
+	}
+	markLatestBalancer(rows, now)
+	if rows[0].RecentlyUsed || !rows[1].RecentlyUsed {
+		t.Fatalf("only the latest dispatch should be highlighted: %+v", rows)
+	}
+}

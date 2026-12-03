@@ -65,12 +65,28 @@
       <a-button class="connection-tab-destinations" :type="detail.tab === 'details' ? 'primary' : 'default'"
         :aria-pressed="detail.tab === 'details'" @click="detail.tab = 'details'">{{ i18n "pages.activity.destinationHistory" }}</a-button>
     </div>
+    <div class="connection-detail-toolbar">
+      <div class="connection-refresh-options">
+        <a-checkbox v-model="refreshOptions[detail.tab].enabled">{{ i18n "pages.inbounds.autoRefresh" }}</a-checkbox>
+        <a-input-number v-model="refreshOptions[detail.tab].interval" :min="refreshOptions[detail.tab].unit === 'minutes' ? 1 : 5" :max="3600" :precision="0"
+          aria-label='{{ i18n "pages.inbounds.autoRefreshInterval" }}'></a-input-number>
+        <a-select v-model="refreshOptions[detail.tab].unit" aria-label='{{ i18n "pages.inbounds.autoRefreshInterval" }}'>
+          <a-select-option value="seconds">{{ i18n "pages.xray.balancer.gatewaySeconds" }}</a-select-option>
+          <a-select-option value="minutes">{{ i18n "pages.xray.balancer.gatewayMinutes" }}</a-select-option>
+        </a-select>
+      </div>
+      <div class="connection-detail-actions">
+        <a-button icon="reload" @click="loadDetails(detail)" :loading="detail.busy" :disabled="purging || detail.refreshing">{{ i18n "pages.activity.gatewayRefresh" }}</a-button>
+        <a-button type="danger" icon="delete" :aria-expanded="detail.showPurge"
+          :disabled="detail.busy || detail.refreshing || purging" @click="toggleConnectionPurge">{{ i18n "pages.activity.purgeClientConnections" }}</a-button>
+      </div>
+    </div>
     <a-spin :spinning="detail.busy">
       <section v-if="detail.tab === 'sessions'">
         <ul class="connection-detail-list" v-if="detail.sessions.length">
           <li v-for="item in detail.sessions" :key="item.id">
             <div class="connection-session-heading">
-              <strong class="connection-detail-value" v-text="item.tag || item.protocol || '—'"></strong>
+              <strong class="connection-detail-value" v-text="item.inboundName || item.tag || item.protocol || '—'"></strong>
               <a-tag v-if="item.observed">{{ i18n "pages.activity.observedConnectionWindow" }}</a-tag>
               <a-tag :color="item.online ? 'green' : ''">[[ item.endedAt ? labels.offline : item.online ? labels.online : labels.unknownEnd ]]</a-tag>
               <bdi dir="ltr" v-text="item.ip || '—'"></bdi>
@@ -87,8 +103,8 @@
         </ul>
         <p v-else-if="!detail.busy" class="connection-note">{{ i18n "noData" }}</p>
         <div class="panel-activity-controls" v-if="detail.moreSessions || detail.sessionPage > 1">
-          <a-button :disabled="detail.busy || detail.sessionPage <= 1" @click="detailPage('sessionPage', -1)">{{ i18n "pages.activity.previous" }}</a-button>
-          <a-button :disabled="detail.busy || !detail.moreSessions" @click="detailPage('sessionPage', 1)">{{ i18n "pages.activity.next" }}</a-button>
+          <a-button :disabled="detail.busy || detail.refreshing || detail.sessionPage <= 1" @click="detailPage('sessionPage', -1)">{{ i18n "pages.activity.previous" }}</a-button>
+          <a-button :disabled="detail.busy || detail.refreshing || !detail.moreSessions" @click="detailPage('sessionPage', 1)">{{ i18n "pages.activity.next" }}</a-button>
         </div>
       </section>
       <template v-else>
@@ -108,8 +124,8 @@
         <p v-else-if="!detail.busy" class="connection-note">{{ i18n "noData" }}</p>
         <p v-if="detail.ips.length" class="connection-note">{{ i18n "pages.activity.connectionLocationHelp" }}</p>
         <div class="panel-activity-controls" v-if="detail.moreIPs || detail.ipPage > 1">
-          <a-button :disabled="detail.busy || detail.ipPage <= 1" @click="detailPage('ipPage', -1)">{{ i18n "pages.activity.previous" }}</a-button>
-          <a-button :disabled="detail.busy || !detail.moreIPs" @click="detailPage('ipPage', 1)">{{ i18n "pages.activity.next" }}</a-button>
+          <a-button :disabled="detail.busy || detail.refreshing || detail.ipPage <= 1" @click="detailPage('ipPage', -1)">{{ i18n "pages.activity.previous" }}</a-button>
+          <a-button :disabled="detail.busy || detail.refreshing || !detail.moreIPs" @click="detailPage('ipPage', 1)">{{ i18n "pages.activity.next" }}</a-button>
         </div>
       </section>
       <section>
@@ -128,19 +144,19 @@
         </ul>
         <p v-else-if="!detail.busy" class="connection-note">{{ i18n "noData" }}</p>
         <div class="panel-activity-controls" v-if="detail.moreSites || detail.sitePage > 1">
-          <a-button :disabled="detail.busy || detail.sitePage <= 1" @click="detailPage('sitePage', -1)">{{ i18n "pages.activity.previous" }}</a-button>
-          <a-button :disabled="detail.busy || !detail.moreSites" @click="detailPage('sitePage', 1)">{{ i18n "pages.activity.next" }}</a-button>
+          <a-button :disabled="detail.busy || detail.refreshing || detail.sitePage <= 1" @click="detailPage('sitePage', -1)">{{ i18n "pages.activity.previous" }}</a-button>
+          <a-button :disabled="detail.busy || detail.refreshing || !detail.moreSites" @click="detailPage('sitePage', 1)">{{ i18n "pages.activity.next" }}</a-button>
         </div>
       </section>
       </template>
     </a-spin>
     <div class="connection-detail-actions">
-      <a-button icon="reload" @click="loadDetails(detail)" :loading="detail.busy" :disabled="purging">{{ i18n "pages.activity.gatewayRefresh" }}</a-button>
+      <a-button icon="reload" @click="loadDetails(detail)" :loading="detail.busy" :disabled="purging || detail.refreshing">{{ i18n "pages.activity.gatewayRefresh" }}</a-button>
       <a-button type="danger" icon="delete" class="connection-purge-client" :aria-expanded="detail.showPurge"
-        :disabled="detail.busy || purging" @click="detail.showPurge = !detail.showPurge">{{ i18n "pages.activity.purgeClientConnections" }}</a-button>
+        :disabled="detail.busy || detail.refreshing || purging" @click="toggleConnectionPurge">{{ i18n "pages.activity.purgeClientConnections" }}</a-button>
       <a-button @click="closeDetails">{{ i18n "close" }}</a-button>
     </div>
-    <div v-if="detail.showPurge" class="connection-purge-options">
+    <div v-if="detail.showPurge" class="connection-purge-options" ref="connectionPurgeOptions">
       <div class="panel-activity-controls">
         <a-checkbox v-model="detail.purge.sessions">{{ i18n "pages.activity.sessionHistory" }}</a-checkbox>
         <a-checkbox v-model="detail.purge.details">{{ i18n "pages.activity.destinationHistory" }}</a-checkbox>
@@ -175,7 +191,7 @@
   ));
   const emptyConnectionDetails = () => ({
     row: null, visible: false, ips: [], domains: [], sessions: [], ipPage: 1, sitePage: 1, sessionPage: 1,
-    tab: 'sessions', moreIPs: false, moreSites: false, moreSessions: false, busy: false, failed: false,
+    tab: 'sessions', moreIPs: false, moreSites: false, moreSessions: false, busy: false, refreshing: false, failed: false,
     showPurge: false, purge: { sessions: true, details: true, from: '', through: '' },
   });
   const connectionActivityURL = '/panel/api/activity/clientConnections';
@@ -185,6 +201,10 @@
       basePath, themeSwitcher, pageClass: 'activity-page', pageTitle: '{{ i18n .title }}',
       rows: [], more: false, busy: false, failed: false, purging: false, search: '', filter: '', cursors: [0],
       detail: emptyConnectionDetails(), number: connectionNumber,
+      refreshOptions: {
+        sessions: { enabled: false, interval: 30, unit: 'seconds' },
+        details: { enabled: false, interval: 30, unit: 'seconds' },
+      },
       onlineGeo: {{ if .onlineGeo }}true{{ else }}false{{ end }}, savingGeo: false,
       labels: {
         onlineGeo: '{{ i18n "pages.activity.connectionOnlineGeo" }}',
@@ -197,7 +217,27 @@
         empty: '{{ i18n "pages.activity.noClientConnections" }}',
       },
     },
+    computed: {
+      refreshSchedule() {
+        const { enabled, interval, unit } = this.refreshOptions[this.detail.tab];
+        if (!this.detail.visible || !enabled || !Number.isInteger(interval) || interval < (unit === 'minutes' ? 1 : 5) || interval > 3600) return '';
+        return this.detail.tab + ':' + interval * (unit === 'minutes' ? 60000 : 1000);
+      },
+    },
+    watch: {
+      refreshSchedule(schedule) {
+        clearInterval(this.connectionRefreshTimer);
+        if (!schedule) return;
+        this.connectionRefreshTimer = setInterval(() => {
+          if (!document.hidden && !this.purging && !this.detail.showPurge) this.loadDetails(this.detail, this.detail, true);
+        }, Number(schedule.split(':')[1]));
+      },
+    },
     methods: {
+      toggleConnectionPurge() {
+        this.detail.showPurge = !this.detail.showPurge;
+        if (this.detail.showPurge) this.$nextTick(() => this.$refs.connectionPurgeOptions?.scrollIntoView({ block: 'nearest' }));
+      },
       date(value) { return value > 0 ? connectionDate.format(value) : '—'; },
       size(value) { return SizeFormatter.sizeFormat(value || 0); },
       duration(value) {
@@ -271,9 +311,10 @@
       closeOnEscape(event) {
         if (event.key === 'Escape' && this.detail.visible) this.closeDetails();
       },
-      async loadDetails(current, target = current) {
-        if (!current.row || current.busy) return;
-        current.busy = true;
+      async loadDetails(current, target = current, automatic = false) {
+        if (!current.row || current.busy || current.refreshing) return;
+        current.refreshing = automatic;
+        current.busy = !automatic;
         current.failed = false;
         try {
           const { ipPage, sitePage, sessionPage } = target;
@@ -282,14 +323,17 @@
           if (!result.success) { current.failed = true; return; }
           const { ips, domains, sessions = [], moreIPs, moreSites, moreSessions } = result.obj;
           Object.assign(current, { ips, domains, sessions, moreIPs, moreSites, moreSessions, ipPage, sitePage, sessionPage });
-        } finally { current.busy = false; }
+        } finally { current.busy = false; current.refreshing = false; }
       },
     },
     mounted() {
       document.addEventListener('keydown', this.closeOnEscape, true);
       this.load();
     },
-    beforeDestroy() { document.removeEventListener('keydown', this.closeOnEscape, true); },
+    beforeDestroy() {
+      clearInterval(this.connectionRefreshTimer);
+      document.removeEventListener('keydown', this.closeOnEscape, true);
+    },
   });
 </script>
 {{ template "page/body_end" . }}

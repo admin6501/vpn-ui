@@ -25,7 +25,7 @@ const { chromium } = require('playwright');
         let lowValidityEnabled = true;
         const purges = {};
         let gatewayTarget = 'emergency';
-        const recentlyUsedBalancers = new Set(['tunnel', 'backup-balancer']);
+        const recentlyUsedBalancers = new Set(['tunnel']);
         let loginVisibility;
         let renewalPlan;
         let clientPlan;
@@ -635,43 +635,34 @@ const { chromium } = require('playwright');
         assert.equal(await rotation.locator('.panel-balancer-selection bdi').textContent(), 'asia');
         const failover = page.locator('.panel-balancer-card').filter({ hasText: 'backup-balancer' });
         await tunnel.getByText('Recently used', { exact: true }).waitFor();
-        await failover.getByText('Recently used', { exact: true }).waitFor();
-        const cardColors = await page.locator('.panel-balancer-card').evaluateAll(cards => cards.map(card => ({
-            active: card.classList.contains('panel-balancer-card--active'), color: getComputedStyle(card).backgroundColor,
-        })));
-        const highlighted = cardColors.filter(card => card.active);
-        assert.equal(highlighted.length, 2);
-        assert.ok(cardColors.filter(card => !card.active).every(card => card.color !== highlighted[0].color));
-        assert.match(await failover.locator('.panel-gateway-route--active').innerText(), /main-upstream/);
+        const highlighted = page.locator('.panel-balancer-card--active');
+        assert.equal(await highlighted.count(), 1);
+        assert.equal(await failover.locator('.panel-balancer-summary').getByText('main-upstream', { exact: true }).count(), 2);
         assert.equal(await rotation.getByText('Preferred route', { exact: true }).count(), 0);
-        assert.match(await latency.locator('.panel-gateway-route').filter({ hasText: 'Preferred route' }).innerText(), /fast/);
-        assert.equal(await page.locator('.panel-balancer-card').filter({ hasText: 'Eligible' })
-            .getByText('Eligible', { exact: true }).count(), 2);
-        const active = page.locator('.panel-gateway-route').filter({ hasText: 'Active' });
-        assert.match(await active.innerText(), /emergency/i);
-        const emergencyTitle = page.getByRole('heading', { name: 'Emergency outbounds' });
+        assert.match(await latency.locator('.panel-balancer-summary').innerText(), /fast/);
+        const routes = tunnel.locator('details');
+        assert.equal(await routes.evaluate(element => element.open), false);
+        assert.match(await tunnel.locator('.panel-balancer-summary').innerText(), /emergency/i);
+        await routes.locator('summary').click();
+        const emergencyTitle = tunnel.getByRole('heading', { name: 'Emergency outbounds' });
+        await emergencyTitle.waitFor();
         assert.ok(await emergencyTitle.evaluate(element => {
             const reference = document.createElement('span');
             reference.style.color = 'var(--text-2)';
             element.append(reference);
             return getComputedStyle(element).color === getComputedStyle(reference).color;
         }), 'the emergency heading matches the theme text');
-
-        assert.deepEqual(await tunnel.locator('.panel-gateway-route bdi').allTextContents(), ['master', 'backup', 'emergency']);
+        assert.deepEqual(await routes.locator('.panel-gateway-route bdi').allTextContents(), ['master', 'backup', 'emergency']);
         gatewayTarget = 'backup';
         recentlyUsedBalancers.delete('tunnel');
+        recentlyUsedBalancers.add('backup-balancer');
         await page.getByRole('button', { name: 'Refresh' }).click();
-        await active.filter({ hasText: 'backup' }).waitFor();
-        await tunnel.getByText('Recently used', { exact: true }).waitFor({ state: 'detached' });
-        assert.equal(await page.locator('.panel-balancer-card--active').count(), 2);
-        assert.match(await tunnel.locator('.panel-gateway-route--active').innerText(), /backup/);
+        await failover.getByText('Recently used', { exact: true }).waitFor();
+        assert.equal(await highlighted.count(), 1);
+        assert.match(await tunnel.locator('.panel-balancer-summary').innerText(), /Preferred route\s+backup/);
         recentlyUsedBalancers.clear();
         await page.getByRole('button', { name: 'Refresh' }).click();
-        await failover.getByText('Recently used', { exact: true }).waitFor({ state: 'detached' });
-        assert.equal(await page.locator('.panel-balancer-card--active').count(), 1);
-        gatewayTarget = '';
-        await page.getByRole('button', { name: 'Refresh' }).click();
-        await page.locator('.panel-balancer-card--active').waitFor({ state: 'detached' });
+        await highlighted.waitFor({ state: 'detached' });
         assert.deepEqual(errors, []);
     } finally {
         await browser.close();

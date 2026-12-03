@@ -331,6 +331,10 @@ func exerciseGatewayTraffic(t *testing.T, binary string, cfg *xray.Config, addre
 
 	setPath("primary", 260, false)
 	expect("backup-a")
+	setPath("primary", 90, false)
+	expect("primary") // recover even while the faster backup remains healthy
+	setPath("primary", 260, false)
+	expect("backup-a")
 	setPath("backup-a", 300, false)
 	expect("backup-b")
 	for _, tag := range []string{"primary", "backup-a", "backup-b"} {
@@ -340,6 +344,9 @@ func exerciseGatewayTraffic(t *testing.T, binary string, cfg *xray.Config, addre
 	setPath("emergency-b", 270, false)
 	expect("primary-extra")
 	setPath("backup-a", 30, false)
+	setPath("primary", 90, false)
+	expect("primary")
+	setPath("primary", 0, true)
 	expect("backup-a")
 	for _, tag := range []string{"backup-a", "primary-extra", "emergency-b"} {
 		setPath(tag, 0, true)

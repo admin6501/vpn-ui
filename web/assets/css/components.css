@@ -2976,7 +2976,7 @@ button.bo-renew-status:focus-visible { outline:2px solid currentColor; outline-o
 .panel-balancer-grid {
   display:grid;
   grid-template-columns:repeat(auto-fit, minmax(min(100%, 340px), 1fr));
-  align-items:start;
+  align-items:stretch;
   gap:12px;
 }
 .panel-balancer-grid .panel-balancer-card { min-width:0; margin:0; }
@@ -2985,6 +2985,9 @@ button.bo-renew-status:focus-visible { outline:2px solid currentColor; outline-o
   border-color:var(--ok);
 }
 .panel-balancer-grid .panel-balancer-card--active .ant-card-head { background:var(--ok-weak); }
+.panel-balancer-summary { display:grid; gap:6px; margin-block:0 10px; }
+.panel-balancer-outbounds summary { cursor:pointer; color:var(--text-2); }
+.panel-balancer-outbounds[open] { max-height:16rem; overflow:auto; }
 .panel-gateway-route--active { color:var(--ok); }
 .panel-balancer-card .ant-card-head-title { white-space:normal; }
 .panel-balancer-title { display:flex; flex-wrap:wrap; align-items:center; gap:8px; overflow-wrap:anywhere; }
@@ -3036,6 +3039,9 @@ button.bo-renew-status:focus-visible { outline:2px solid currentColor; outline-o
 .connection-detail-list > li { padding: 10px 12px; min-width: 0; }
 .connection-detail-value { font-weight: 650; overflow-wrap: anywhere; display: inline-block; max-width: 100%; }
 .connection-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(126px, 100%), 1fr)); gap: 6px 12px; margin-block-start: 6px; }
+.connection-detail-toolbar, .connection-refresh-options { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.connection-detail-toolbar { justify-content:space-between; }
+.connection-refresh-options .ant-input-number { width:5rem; }
 .connection-detail-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 @media (max-width: 800px) {
   .connection-client { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }

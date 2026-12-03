@@ -616,7 +616,8 @@ type clientActivityDomain struct {
 
 type clientActivitySession struct {
 	model.ClientActivitySession
-	Online bool `json:"online" gorm:"-"`
+	Online      bool   `json:"online" gorm:"-"`
+	InboundName string `json:"inboundName,omitempty" gorm:"-"`
 }
 
 type ClientActivityDetails struct {
@@ -645,8 +646,31 @@ func ClientActivityDetailsFor(ctx context.Context, user *model.User, id int, ipP
 				Order("started_at DESC, id DESC").Offset(max(0, sessionPage-1) * pageSize).Limit(pageSize + 1).Find(&out.Sessions).Error; err != nil {
 				return err
 			}
+			tags := make(map[string]bool)
+			for _, row := range out.Sessions {
+				if row.Tag != "" {
+					tags[row.Tag] = true
+				}
+			}
+			names := make(map[string]string)
+			if len(tags) > 0 {
+				keys := make([]string, 0, len(tags))
+				for tag := range tags {
+					keys = append(keys, tag)
+				}
+				var inbounds []model.Inbound
+				if err := tx.Model(&model.Inbound{}).Select("tag", "MIN(remark) AS remark").
+					Where("tag IN ?", keys).Group("tag").Having("COUNT(DISTINCT remark) = 1").
+					Scan(&inbounds).Error; err != nil {
+					return err
+				}
+				for _, inbound := range inbounds {
+					names[inbound.Tag] = strings.TrimSpace(inbound.Remark)
+				}
+			}
 			for i := range out.Sessions {
 				row := &out.Sessions[i]
+				row.InboundName = names[row.Tag]
 				row.Online = account.ActivitySince > 0 && row.Epoch == account.ActivitySince && row.EndedAt == 0 && row.LastSeen >= time.Now().Add(-50*time.Second).UnixMilli()
 			}
 			activity := tx.Model(&model.ClientConnectionActivity{}).Where("account_id = ? AND last_seen >= ?", id, cutoff)

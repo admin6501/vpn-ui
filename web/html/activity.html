@@ -139,33 +139,52 @@
             </template>
             <p v-if="!balancer.available" class="panel-balancer-note">{{ i18n "pages.activity.balancerUnavailable" }}</p>
             <p v-else-if="isGateway(balancer) && !balancer.preferred" class="panel-balancer-note">{{ i18n "pages.activity.gatewayNoRoute" }}</p>
-            <ul class="panel-gateway-routes">
-              <li v-for="tag in balancerRoutes(balancer)" :key="tag" class="panel-gateway-route"
-                :class="{ 'panel-gateway-route--active': tag === activeBalancerOutbound(balancer) }">
-                <bdi v-text="tag"></bdi>
-                <a-tag v-if="isGateway(balancer) && tag === balancer.members[0]">{{ i18n "pages.xray.balancer.gatewayMaster" }}</a-tag>
-                <a-tag v-else-if="isGateway(balancer) && balancer.members.includes(tag)">{{ i18n "pages.xray.balancer.gatewaySlaves" }}</a-tag>
-                <a-tag v-if="tag === balancer.fallback">{{ i18n "pages.interface.fallback" }}</a-tag>
-                <a-tag v-if="tag === balancer.override" color="blue">{{ i18n "pages.activity.balancerOverride" }}</a-tag>
-                <a-tag v-if="tag === balancer.preferred" :color="tag === activeBalancerOutbound(balancer) ? 'green' : 'cyan'">
-                  <a-icon v-if="tag === activeBalancerOutbound(balancer)" type="check"></a-icon>
-                  <span v-if="isGateway(balancer)">{{ i18n "pages.activity.gatewayActive" }}</span>
-                  <span v-else>{{ i18n "pages.activity.balancerPreferred" }}</span>
-                </a-tag>
-                <a-tag v-else-if="!balancer.override && (balancer.eligible || []).includes(tag)" color="cyan">{{ i18n "pages.activity.balancerEligible" }}</a-tag>
-              </li>
-            </ul>
-            <template v-if="gatewayEmergencyRoutes(balancer).length">
-              <h3 class="panel-gateway-group-title">{{ i18n "pages.xray.balancer.gatewayEmergency" }}</h3>
+            <div class="panel-balancer-summary">
+              <div v-if="balancerMaster(balancer)" class="panel-gateway-route">
+                <a-tag>{{ i18n "pages.xray.balancer.gatewayMaster" }}</a-tag>
+                <bdi v-text="balancerMaster(balancer)"></bdi>
+              </div>
+              <div v-if="activeBalancerOutbound(balancer) || balancer.preferred" class="panel-gateway-route">
+                <a-tag v-if="activeBalancerOutbound(balancer)" color="green">{{ i18n "pages.activity.gatewayActive" }}</a-tag>
+                <a-tag v-else color="cyan">{{ i18n "pages.activity.balancerPreferred" }}</a-tag>
+                <bdi v-text="activeBalancerOutbound(balancer) || balancer.preferred"></bdi>
+              </div>
+            </div>
+            <details class="panel-balancer-outbounds" v-if="balancerRoutes(balancer).length || gatewayEmergencyRoutes(balancer).length">
+              <summary>{{ i18n "pages.xray.Outbounds" }}
+                <span v-text="'(' + (balancerRoutes(balancer).length + gatewayEmergencyRoutes(balancer).length) + ')'"></span>
+              </summary>
               <ul class="panel-gateway-routes">
-                <li v-for="tag in gatewayEmergencyRoutes(balancer)" :key="tag" class="panel-gateway-route"
+                <li v-for="tag in balancerRoutes(balancer)" :key="tag" class="panel-gateway-route"
                   :class="{ 'panel-gateway-route--active': tag === activeBalancerOutbound(balancer) }">
                   <bdi v-text="tag"></bdi>
+                  <a-tag v-if="tag === balancerMaster(balancer)">{{ i18n "pages.xray.balancer.gatewayMaster" }}</a-tag>
+                  <a-tag v-else-if="isGateway(balancer) && balancer.members.includes(tag)">{{ i18n "pages.xray.balancer.gatewaySlaves" }}</a-tag>
+                  <a-tag v-if="tag === balancer.fallback">{{ i18n "pages.interface.fallback" }}</a-tag>
                   <a-tag v-if="tag === balancer.override" color="blue">{{ i18n "pages.activity.balancerOverride" }}</a-tag>
-                  <a-tag v-if="tag === balancer.preferred" color="green"><a-icon type="check"></a-icon> {{ i18n "pages.activity.gatewayActive" }}</a-tag>
+                  <a-tag v-if="tag === balancer.preferred || tag === activeBalancerOutbound(balancer)" :color="tag === activeBalancerOutbound(balancer) ? 'green' : 'cyan'">
+                    <a-icon v-if="tag === activeBalancerOutbound(balancer)" type="check"></a-icon>
+                    <span v-if="tag === activeBalancerOutbound(balancer)">{{ i18n "pages.activity.gatewayActive" }}</span>
+                    <span v-else>{{ i18n "pages.activity.balancerPreferred" }}</span>
+                  </a-tag>
+                  <a-tag v-else-if="!balancer.override && (balancer.eligible || []).includes(tag)" color="cyan">{{ i18n "pages.activity.balancerEligible" }}</a-tag>
                 </li>
               </ul>
-            </template>
+              <template v-if="gatewayEmergencyRoutes(balancer).length">
+                <h3 class="panel-gateway-group-title">{{ i18n "pages.xray.balancer.gatewayEmergency" }}</h3>
+                <ul class="panel-gateway-routes">
+                  <li v-for="tag in gatewayEmergencyRoutes(balancer)" :key="tag" class="panel-gateway-route"
+                    :class="{ 'panel-gateway-route--active': tag === activeBalancerOutbound(balancer) }">
+                    <bdi v-text="tag"></bdi>
+                    <a-tag v-if="tag === balancer.override" color="blue">{{ i18n "pages.activity.balancerOverride" }}</a-tag>
+                    <a-tag v-if="tag === balancer.preferred || tag === activeBalancerOutbound(balancer)" :color="tag === activeBalancerOutbound(balancer) ? 'green' : 'cyan'">
+                      <span v-if="tag === activeBalancerOutbound(balancer)">{{ i18n "pages.activity.gatewayActive" }}</span>
+                      <span v-else>{{ i18n "pages.activity.balancerPreferred" }}</span>
+                    </a-tag>
+                  </li>
+                </ul>
+              </template>
+            </details>
             <dl v-if="balancer.last" class="panel-balancer-selection">
               <dt>{{ i18n "pages.activity.balancerLastSelection" }}</dt>
               <dd>
@@ -367,10 +386,10 @@
       quotaValue(value) { return clientAudit.quotaValue(value); },
       expiryRelative(deadline) { return IntlUtil.formatRelativeTime(deadline); },
       isGateway(balancer) { return balancer.strategy === 'gateway'; },
+      balancerMaster(balancer) {
+        return this.isGateway(balancer) || balancer.strategy === 'failover' ? balancer.members?.[0] : '';
+      },
       activeBalancerOutbound(balancer) {
-        if (this.isGateway(balancer)) {
-          return balancer.available && balancer.preferred && this.showGatewayOutbound(balancer.preferred) ? balancer.preferred : '';
-        }
         return balancer.recentlyUsed && !balancer.lastBlocked ? (balancer.last?.outbound || '') : '';
       },
       showGatewayOutbound(tag) {

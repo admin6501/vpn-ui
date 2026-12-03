@@ -121,7 +121,6 @@ func (s *XrayService) BalancerStatuses(ctx context.Context) (BalancerOverview, e
 		}
 		if selected, ok := selections[state.Tag]; ok {
 			state.Last, state.LastBlocked = &selected, internal[selected.Outbound]
-			state.RecentlyUsed = state.usedRecently(now)
 		}
 		if connected {
 			preference, err := api.BalancerPreference(ctx, state.Tag)
@@ -139,7 +138,28 @@ func (s *XrayService) BalancerStatuses(ctx context.Context) (BalancerOverview, e
 		}
 		result.Balancers = append(result.Balancers, state)
 	}
+	markLatestBalancer(result.Balancers, now)
 	return result, nil
+}
+
+func markLatestBalancer(rows []BalancerStatus, now time.Time) {
+	latest := -1
+	tied := false
+	for i := range rows {
+		rows[i].RecentlyUsed = false
+		if rows[i].Last == nil || rows[i].Last.At > now.UnixMilli() {
+			continue
+		}
+		if latest < 0 || rows[i].Last.At > rows[latest].Last.At {
+			latest = i
+			tied = false
+		} else if rows[i].Last.At == rows[latest].Last.At {
+			tied = true
+		}
+	}
+	if latest >= 0 && !tied {
+		rows[latest].RecentlyUsed = rows[latest].usedRecently(now)
+	}
 }
 
 func (b BalancerStatus) usedRecently(now time.Time) bool {
