@@ -3039,6 +3039,7 @@ button.bo-renew-status:focus-visible { outline:2px solid currentColor; outline-o
 .connection-detail-list > li { padding: 10px 12px; min-width: 0; }
 .connection-detail-value { font-weight: 650; overflow-wrap: anywhere; display: inline-block; max-width: 100%; }
 .connection-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(126px, 100%), 1fr)); gap: 6px 12px; margin-block-start: 6px; }
+.connection-recording-controls { display:flex; flex-wrap:wrap; align-items:center; gap:4px; }
 .connection-detail-toolbar, .connection-refresh-options { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
 .connection-detail-toolbar { justify-content:space-between; }
 .connection-refresh-options .ant-input-number { width:5rem; }

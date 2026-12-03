@@ -141,6 +141,22 @@ func TestClientActivityPurgeDeletesOnlyAuthorizedLogs(t *testing.T) {
 	if err := PurgeClientActivity(operator, accounts[0].Id); err != nil {
 		t.Fatal(err)
 	}
+	if rows, err := ClientActivityList(operator, 0, "first@"); err != nil || len(rows) != 0 {
+		t.Fatalf("fully purged client remained listed: %+v %v", rows, err)
+	}
+	fresh := events[0]
+	future := time.Now().Add(time.Second)
+	fresh.Start = future.UnixMilli()
+	if err := persistClientActivity([]clientActivityEvent{fresh}, future); err != nil {
+		t.Fatal(err)
+	}
+	if rows, err := ClientActivityList(operator, 0, "first@"); err != nil || len(rows) != 1 || !rows[0].Enabled {
+		t.Fatalf("fresh logs did not restore the collecting client: %+v %v", rows, err)
+	}
+	if err := PurgeClientActivity(operator, accounts[0].Id); err != nil {
+		t.Fatal(err)
+	}
+
 	checkIDs := func(want ...int) {
 		t.Helper()
 		var ids []int

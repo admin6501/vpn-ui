@@ -74,7 +74,7 @@ func SetClientActivity(user *model.User, email string, enabled bool) error {
 		if enabled {
 			since = time.Now().UnixNano()
 		}
-		return tx.Table("accounts").Where("id = ?", row.Id).UpdateColumn("activity_since", since).Error
+		return tx.Table("accounts").Where("id = ?", row.Id).UpdateColumns(map[string]any{"activity_since": since, "activity_hidden": false}).Error
 	})
 	if err == nil {
 		requestClientActivityRefresh()
@@ -146,7 +146,12 @@ func PurgeClientActivityFiltered(user *model.User, accountID int, filter ClientA
 			}
 		}
 		if filter.Sessions {
-			return purge(true, "started_at", &model.ClientActivitySession{})
+			if err := purge(true, "started_at", &model.ClientActivitySession{}); err != nil {
+				return err
+			}
+		}
+		if accountID > 0 && filter.Sessions && filter.Details && filter.From == 0 && filter.Before == 0 {
+			return tx.Table("accounts").Where("id = ?", accountID).UpdateColumn("activity_hidden", true).Error
 		}
 		return nil
 	})
@@ -560,7 +565,7 @@ func ClientActivityList(user *model.User, before int, search string) ([]ClientAc
 	// Page the account rows before aggregating, keeping the query bounded on large panels.
 	query := clientActivityScope(database.GetDB(), user).
 		Select("a.id,a.email,a.comment,(a.activity_since>0) AS enabled").
-		Where("(a.activity_since>0 OR EXISTS (SELECT 1 FROM client_connection_activities WHERE account_id=a.id AND last_seen>=?) OR EXISTS (SELECT 1 FROM client_activity_sessions WHERE account_id=a.id AND started_at>=?))", cutoff, cutoff)
+		Where("((a.activity_since>0 AND NOT a.activity_hidden) OR EXISTS (SELECT 1 FROM client_connection_activities WHERE account_id=a.id AND last_seen>=?) OR EXISTS (SELECT 1 FROM client_activity_sessions WHERE account_id=a.id AND started_at>=?))", cutoff, cutoff)
 	if before > 0 {
 		query = query.Where("a.id < ?", before)
 	}

@@ -50,6 +50,22 @@ func registerClientActivityRoutes(g *gin.RouterGroup) {
 		enabled, err := service.ClientActivitySetting(user, c.Param("email"))
 		jsonObj(c, enabled, err)
 	})
+	g.POST("/preference/:email", func(c *gin.Context) {
+		user := session.GetLoginUser(c)
+		if !user.Can(model.PermEditClient) && !user.IsPanelOwner {
+			denyNotFound(c)
+			return
+		}
+		var input struct{ Enabled *bool }
+		if !bindActivity(c, &input) {
+			return
+		}
+		if input.Enabled == nil {
+			pureJsonMsg(c, http.StatusBadRequest, false, I18nWeb(c, "somethingWentWrong"))
+			return
+		}
+		respondClientActivityWrite(c, service.SetClientActivity(user, c.Param("email"), *input.Enabled))
+	})
 	g.GET("/:id/onlineIPs", func(c *gin.Context) {
 		id, _ := strconv.Atoi(c.Param("id"))
 		ips, err := service.ClientActivityOnlineIPs(c.Request.Context(), session.GetLoginUser(c), id)
@@ -88,7 +104,7 @@ func registerClientActivityRoutes(g *gin.RouterGroup) {
 	})
 
 	g.POST("/purge", func(c *gin.Context) {
-		respondClientActivityPurge(c, service.PurgeClientActivity(session.GetLoginUser(c), 0))
+		respondClientActivityWrite(c, service.PurgeClientActivity(session.GetLoginUser(c), 0))
 	})
 	g.POST("/:id/purge", func(c *gin.Context) {
 		id, _ := strconv.Atoi(c.Param("id"))
@@ -120,11 +136,11 @@ func registerClientActivityRoutes(g *gin.RouterGroup) {
 			pureJsonMsg(c, http.StatusBadRequest, false, I18nWeb(c, "pages.activity.selectActivityLogs"))
 			return
 		}
-		respondClientActivityPurge(c, service.PurgeClientActivityFiltered(session.GetLoginUser(c), id, filter))
+		respondClientActivityWrite(c, service.PurgeClientActivityFiltered(session.GetLoginUser(c), id, filter))
 	})
 }
 
-func respondClientActivityPurge(c *gin.Context, err error) {
+func respondClientActivityWrite(c *gin.Context, err error) {
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		denyNotFound(c)
 		return

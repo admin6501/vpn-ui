@@ -21,18 +21,21 @@ const { chromium } = require('playwright');
             const purged = [];
             const purgeFilters = [];
             const geoChanges = [];
+            let recording = true;
             let detailRequests = 0;
             await page.route('**/panel/api/activity/**', async route => {
                 const url = new URL(route.request().url());
                 let obj = {};
                 if (route.request().method() === 'POST' && url.pathname.endsWith('/clientConnections/geo')) {
                     geoChanges.push(route.request().postDataJSON().enabled);
+                } else if (route.request().method() === 'POST' && url.pathname.includes('/clientConnections/preference/')) {
+                    recording = route.request().postDataJSON().enabled;
                 } else if (route.request().method() === 'POST' && url.pathname.endsWith('/purge')) {
                     purged.push(url.pathname);
                     purgeFilters.push(route.request().postDataJSON());
                 } else if (url.pathname.endsWith('/clientConnections')) {
                     obj = { more: false, rows: [
-                        { id: 8, email: 'long-client-name-for-browser@example.test', comment: 'Client note', enabled: true, ips: 2, lastSeen: now },
+                        { id: 8, email: 'long-client-name-for-browser@example.test', comment: 'Client note', enabled: recording, ips: 2, lastSeen: now },
                     ] };
                 } else if (url.pathname.endsWith('/clientConnections/8/onlineIPs')) {
                     obj = ['2001:4860:4860:0000:abcd:ef01:2345:6789'];
@@ -56,14 +59,27 @@ const { chromium } = require('playwright');
                 await route.fulfill({ json: { success: true, obj } });
             });
             await page.goto(process.env.CONNECTION_ACTIVITY_URL);
-            const geo = page.locator('.connection-activity button[role="switch"]');
+            const geo = page.locator('.connection-activity .panel-activity-inline button[role="switch"]');
             if (width === 1440) {
                 for (const enabled of [true, false]) {
                     await geo.click();
                     await page.waitForFunction(value =>
-                        (document.querySelector('.connection-activity button[role="switch"]').getAttribute('aria-checked') === 'true') === value, enabled, { timeout: 5000 });
+                        (document.querySelector('.connection-activity .panel-activity-inline button[role="switch"]').getAttribute('aria-checked') === 'true') === value, enabled, { timeout: 5000 });
                 }
                 assert.deepEqual(geoChanges, [true, false]);
+            }
+            const recordingSwitch = page.locator('.connection-recording-toggle');
+            if (width === 1440) {
+                await Promise.all([
+                    page.waitForResponse(response => response.request().method() === 'POST' &&
+                        response.url().includes('/clientConnections/preference/')),
+                    recordingSwitch.click(),
+                ]);
+                await page.waitForFunction(() => {
+                    const toggle = document.querySelector('.connection-recording-toggle');
+                    return toggle && toggle.getAttribute('aria-checked') !== 'true';
+                }, null, { timeout: 5000 });
+                assert.equal(recording, false);
             }
             await page.locator('.connection-open').click();
             const modal = page.locator('.connection-details');

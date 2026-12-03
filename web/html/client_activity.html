@@ -34,7 +34,14 @@
         </div>
         <dl class="connection-client-stat connection-client-status">
           <dt>{{ i18n "pages.activity.recordClientConnections" }}</dt>
-          <dd><a-tag :color="row.enabled ? 'green' : ''">[[ row.enabled ? labels.enabled : labels.disabled ]]</a-tag></dd>
+          <dd class="connection-recording-controls">
+            <a-tag :color="row.enabled ? 'green' : ''">[[ row.enabled ? labels.enabled : labels.disabled ]]</a-tag>
+            {{ if or .perms.panelOwner .perms.editClient }}
+            <a-switch size="small" class="connection-recording-toggle" :checked="row.enabled"
+              :aria-label="labels.recording + ' ' + row.email" :loading="savingRecording === row.id"
+              :disabled="savingRecording !== null || purging || busy" @change="setRecording(row, $event)"></a-switch>
+            {{ end }}
+          </dd>
         </dl>
         <dl class="connection-client-stat">
           <dt>{{ i18n "pages.activity.observedIPs" }}</dt><dd v-text="number.format(row.ips)"></dd>
@@ -206,8 +213,9 @@
         sessions: { enabled: false, interval: 30, unit: 'seconds' },
         details: { enabled: false, interval: 30, unit: 'seconds' },
       },
-      onlineGeo: {{ if .onlineGeo }}true{{ else }}false{{ end }}, savingGeo: false,
+      onlineGeo: {{ if .onlineGeo }}true{{ else }}false{{ end }}, savingGeo: false, savingRecording: null,
       labels: {
+        recording: '{{ i18n "pages.activity.recordClientConnections" }}',
         onlineGeo: '{{ i18n "pages.activity.connectionOnlineGeo" }}',
         online: '{{ i18n "online" }}', offline: '{{ i18n "offline" }}',
         unknownEnd: '{{ i18n "pages.activity.unknownSessionEnd" }}',
@@ -303,6 +311,17 @@
         const current = this.detail;
         this.loadDetails(current, { ipPage: current.ipPage, sitePage: current.sitePage, sessionPage: current.sessionPage, [key]: current[key] + direction });
       },
+      async setRecording(row, enabled) {
+        if (this.savingRecording !== null || this.purging) return;
+        this.savingRecording = row.id;
+        try {
+          const path = 'clientConnections/preference/' + encodeURIComponent(row.email);
+          if (await panelActivityWrite(path, { enabled })) {
+            row.enabled = enabled;
+            await this.load(this.cursors);
+          }
+        } finally { this.savingRecording = null; }
+      },
       async setOnlineGeo(enabled) {
         if (this.savingGeo) return;
         this.savingGeo = true;
@@ -314,15 +333,20 @@
         return (sessions || details) && ((!from && !through) || (from && through && from <= through));
       },
       async purge(current) {
-        if (this.purging || (current && !this.validPurge(current.purge))) return;
+        if (this.purging || this.savingRecording !== null || (current && !this.validPurge(current.purge))) return;
         this.purging = true;
         try {
           const path = current ? '/' + current.row.id + '/purge' : '/purge';
           const ok = await panelActivityWrite('clientConnections' + path, current ? current.purge : {});
           if (!ok) return;
           if (current && this.detail === current) {
-            Object.assign(current, emptyConnectionDetails(), { row: current.row, visible: true, tab: current.tab });
-            this.loadDetails(current);
+            if (current.purge.sessions && current.purge.details && !current.purge.from && !current.purge.through) {
+              this.rows = this.rows.filter(row => row.id !== current.row.id);
+              this.closeDetails();
+            } else {
+              Object.assign(current, emptyConnectionDetails(), { row: current.row, visible: true, tab: current.tab });
+              this.loadDetails(current);
+            }
           }
           await this.load([0]);
         } finally { this.purging = false; }

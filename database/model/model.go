@@ -699,6 +699,7 @@ type Account struct {
 	LastRenewedAt        int64  `json:"lastRenewedAt" gorm:"not null;default:0"`
 	LastRenewalAutomatic bool   `json:"-" gorm:"not null;default:false"`
 	ActivitySince        int64  `json:"-" gorm:"->;not null;default:0;index"`
+	ActivityHidden       bool   `json:"-" gorm:"->;not null;default:false"`
 	AutoRenew            bool   `json:"autoRenew" gorm:"not null;default:false;index"`
 	AutoRenewActorID     int    `json:"-" gorm:"->;not null;default:0"`
 	AutoRenewLimit       int    `json:"autoRenewLimit" gorm:"->;not null;default:0"`
