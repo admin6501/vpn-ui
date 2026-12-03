@@ -448,7 +448,12 @@ func registerTrashRoutes(g *gin.RouterGroup) {
 				jsonMsg(c, I18nWeb(c, "somethingWentWrong"), errors.New("invalid trash entry"))
 				return
 			}
-			jsonMsg(c, "", trash.Purge(session.GetLoginUser(c), kind, input.ID))
+			err := trash.Purge(session.GetLoginUser(c), kind, input.ID)
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				pureJsonMsg(c, http.StatusOK, false, I18nWeb(c, "pages.activity.trashUnavailable"))
+				return
+			}
+			jsonMsg(c, "", err)
 		})
 		scope.POST("/empty", func(c *gin.Context) {
 			var input struct{ Confirm bool }

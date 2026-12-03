@@ -71,8 +71,8 @@ func TestTrashClientPrivacyAndRestoreWithNewAllowance(t *testing.T) {
 		if _, err := trash.Restore(forbidden, TrashClient, rows[0].Id, plan); !errors.Is(err, gorm.ErrRecordNotFound) {
 			t.Fatalf("cross-owner restore: %v", err)
 		}
-		if err := trash.Purge(forbidden, TrashClient, rows[0].Id); err != nil {
-			t.Fatal(err)
+		if err := trash.Purge(forbidden, TrashClient, rows[0].Id); !errors.Is(err, gorm.ErrRecordNotFound) {
+			t.Fatalf("cross-owner purge must report unavailable: %v", err)
 		}
 	}
 	if _, err := trash.Restore(&admin, TrashClient, rows[0].Id, nil); !errors.Is(err, ErrTrashClientPlan) {
@@ -268,5 +268,34 @@ func TestTrashRepresentativeBundleSurvivesNativeBackup(t *testing.T) {
 	var payment model.PanelPaymentReminder
 	if err := db.First(&payment, "account_id = ?", account.Id).Error; err != nil || payment.Revision != 5 {
 		t.Fatalf("restored pending payment: %+v %v", payment, err)
+	}
+}
+
+func TestBulkDeleteArchivesLastClientAndKeepsInbound(t *testing.T) {
+	accounts := newAccountsDB(t)
+	db := database.GetDB()
+	inbound := model.Inbound{Tag: "bulk-last", Protocol: model.VLESS, Port: 32412,
+		Settings: `{"clients":[{"email":"last-bulk-client","id":"last-bulk-id","enable":true}]}`}
+	if err := db.Create(&inbound).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := accounts.SyncInboundAccounts(db, inbound.Id); err != nil {
+		t.Fatal(err)
+	}
+	result, _, err := (&InboundService{}).BulkUpdateClients(BulkClientUpdateRequest{
+		Op: "delete", Targets: []BulkClientTarget{{InboundId: inbound.Id, Email: "last-bulk-client"}},
+	})
+	if err != nil || result.Applied != 1 || result.Skipped != 0 {
+		t.Fatalf("delete last client: %+v %v", result, err)
+	}
+	if err := db.First(&inbound, inbound.Id).Error; err != nil {
+		t.Fatal(err)
+	}
+	if clients, err := (&InboundService{}).GetClients(&inbound); err != nil || len(clients) != 0 {
+		t.Fatalf("expected a valid empty inbound: %v, %v", clients, err)
+	}
+	var archived int64
+	if err := db.Model(&model.PanelTrash{}).Where("kind=? AND name=?", TrashClient, "last-bulk-client").Count(&archived).Error; err != nil || archived != 1 {
+		t.Fatalf("client should be archived exactly once: %d, %v", archived, err)
 	}
 }

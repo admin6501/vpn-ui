@@ -1397,22 +1397,10 @@
           class: themeSwitcher.currentTheme,
           okType: 'danger',
           onOk: async () => {
-            const stuck = await this.deleteAccount(row);
-            await this.getDBInbounds();
-            this.reportStuck(row.email, stuck);
+            const response = await HttpUtil.post(
+              `/panel/api/inbounds/trashAccount/${encodeURIComponent(row.email)}`);
+            if (response?.success) await this.getDBInbounds();
           },
-        });
-      },
-      async deleteAccount(row) {
-        const msg = await HttpUtil.post(
-          `/panel/api/inbounds/trashAccount/${encodeURIComponent(row.email)}`);
-        return msg?.success ? [] : [row.email];
-      },
-      reportStuck(email, stuck) {
-        if (!stuck.length) return;
-        this.$error({
-          title: '{{ i18n "pages.clients.partialDeleteTitle" }}',
-          content: email + ': ' + stuck.join(', '),
         });
       },
     },

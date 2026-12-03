@@ -3223,28 +3223,20 @@ func (s *InboundService) BulkUpdateClients(req BulkClientUpdateRequest, audit ..
 		changed := false
 		if req.Op == "delete" {
 			// Delete removes targeted clients entirely (honouring the skip toggles) and
-			// cleans up their stats + saved IPs. Never empty an inbound — an inbound must
-			// keep >=1 client — so if every client is targeted, one is retained (skipped).
+			// archives the account when its last membership is removed.
 			del := map[string]bool{}
-			total := 0
 			for i := range clientsAny {
 				cm, ok := clientsAny[i].(map[string]any)
 				if !ok {
 					continue
 				}
-				total++
 				email, _ := cm["email"].(string)
 				if email != "" && emails[email] && !bulkClientSkipped(cm, req) {
 					del[email] = true
 				}
 			}
-			if total > 0 && len(del) >= total {
-				for e := range del { // keep one client back so the inbound isn't emptied
-					delete(del, e)
-					break
-				}
-			}
-			var kept []any
+
+			kept := make([]any, 0, len(clientsAny))
 			for i := range clientsAny {
 				cm, _ := clientsAny[i].(map[string]any)
 				email, _ := cm["email"].(string)
@@ -3255,7 +3247,7 @@ func (s *InboundService) BulkUpdateClients(req BulkClientUpdateRequest, audit ..
 				} else {
 					kept = append(kept, clientsAny[i])
 					if email != "" && emails[email] {
-						result.Skipped++ // targeted but retained (skip toggle or last-client guard)
+						result.Skipped++ // retained by a skip filter
 					}
 				}
 			}

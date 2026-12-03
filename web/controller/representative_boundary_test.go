@@ -144,3 +144,40 @@ func TestRepresentativeBoundaryPreservesAdministratorAccess(t *testing.T) {
 		})
 	}
 }
+
+func TestRepresentativeCanTrashOnlyOwnedClient(t *testing.T) {
+	f := newResellerFixture(t)
+	if err := accountService.SyncInboundAccounts(database.GetDB(), f.aliInbound.Id); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, target := range []struct {
+		email string
+		want  bool
+	}{{f.aliEmail, false}, {f.saraEmail, true}} {
+		w := f.as(t, f.sara, http.MethodPost, "/panel/api/inbounds/trashAccount/"+target.email, "")
+		var response struct{ Success bool }
+		if err := json.Unmarshal(w.Body.Bytes(), &response); err != nil || response.Success != target.want {
+			t.Fatalf("trash own=%t: %s (%v)", target.want, w.Body.String(), err)
+		}
+	}
+}
+
+func TestRepresentativeTelegramDisconnectKeepsClientOwnershipBoundary(t *testing.T) {
+	f := newResellerFixture(t)
+	if err := accountService.SyncInboundAccounts(database.GetDB(), f.aliInbound.Id); err != nil {
+		t.Fatal(err)
+	}
+	for _, target := range []struct {
+		email string
+		want  bool
+	}{{f.aliEmail, false}, {f.saraEmail, true}} {
+		for _, path := range []struct{ method, suffix string }{{http.MethodGet, ""}, {http.MethodPost, "/disconnect"}} {
+			w := f.as(t, f.sara, path.method, "/panel/api/inbounds/telegramConnection/"+target.email+path.suffix, "")
+			var result struct{ Success bool }
+			if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil || result.Success != target.want {
+				t.Fatalf("Telegram %s own=%t: %s (%v)", path.method, target.want, w.Body.String(), err)
+			}
+		}
+	}
+}

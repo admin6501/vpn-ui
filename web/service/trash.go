@@ -385,7 +385,7 @@ func (TrashService) DeleteClient(user *model.User, email string) ([]int, error) 
 		if err != nil {
 			return err
 		}
-		if user.IsReseller && owner != user.Id || len(ids) == 0 && !user.IsSuperAdmin && owner != user.Id {
+		if (user.IsRepresentativeAccount() || len(ids) == 0 && !user.IsSuperAdmin) && owner != user.Id {
 			return gorm.ErrRecordNotFound
 		}
 		if err := checkTrashInboundAccess(tx, user, ids); err != nil {
@@ -457,7 +457,11 @@ func (TrashService) Purge(user *model.User, kind string, id int64) error {
 	if id > 0 {
 		q = q.Where("id = ?", id)
 	}
-	return q.Delete(&model.PanelTrash{}).Error
+	result := q.Delete(&model.PanelTrash{})
+	if result.Error == nil && id > 0 && result.RowsAffected == 0 {
+		return gorm.ErrRecordNotFound
+	}
+	return result.Error
 }
 
 func (TrashService) Restore(user *model.User, kind string, id int64, plan *TrashClientPlan) ([]int, error) {
