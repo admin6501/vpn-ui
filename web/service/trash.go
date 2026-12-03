@@ -616,6 +616,24 @@ func restoreTrashClient(tx *gorm.DB, c trashClientSnapshot) ([]int, error) {
 			return nil, err
 		}
 	}
+	// Recycle-bin snapshots can restore configuration, but must never revive
+	// a connection link or take over a Telegram user linked while it was deleted.
+	c.Account["telegram_link_hash"] = nil
+	c.Account["telegram_link_expires"] = 0
+	if telegramID := c.Account.integer("tg_id"); telegramID > 0 {
+		query := tx.Table("accounts").Where("tg_id=? AND (telegram_connected_at>0 OR ?>0)", telegramID, c.Account.integer("telegram_connected_at"))
+		if err := query.Count(&n).Error; err != nil {
+			return nil, err
+		}
+		if n > 0 {
+			c.Account["tg_id"] = 0
+			c.Account["telegram_username"] = ""
+			c.Account["telegram_connected_at"] = -1
+			c.Account["telegram_low_quota_sent_to"] = 0
+			c.Account["telegram_low_time_sent_to"] = 0
+			c.Account["telegram_low_quota_attempt_at"] = 0
+		}
+	}
 	if err := insertTrashRows(tx, "accounts", c.Account); err != nil {
 		return nil, err
 	}

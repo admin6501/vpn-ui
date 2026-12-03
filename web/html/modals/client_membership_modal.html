@@ -91,8 +91,44 @@
             </a-tooltip>
           </a-input>
         </div>
+        <section v-if="clientMembershipModal.canManageTelegram" class="bo-cf-field">
+          <label>{{ i18n "pages.clients.telegramConnection" }}</label>
+          <div v-if="!clientMembershipModal.telegram.status" aria-live="polite">
+            <a-spin size="small" v-if="clientMembershipModal.telegram.busy"></a-spin>
+            <a-button size="small" v-else @click="clientMembershipModal.refreshTelegram()">{{ i18n "pages.clients.telegramRefresh" }}</a-button>
+          </div>
+          <div v-else aria-live="polite">
+            <a-tag :color="clientMembershipModal.telegram.status.connectedAt ? 'green' : ''">
+              <span v-if="clientMembershipModal.telegram.status.connectedAt">{{ i18n "pages.clients.telegramConnected" }}</span>
+              <span v-else>{{ i18n "pages.clients.telegramDisconnected" }}</span>
+            </a-tag>
+            <div class="bo-cf-d" v-if="clientMembershipModal.telegram.status.userId !== '0'">
+              {{ i18n "pages.clients.telegramId" }}
+              <bdi>[[ clientMembershipModal.telegram.status.userId ]]</bdi>
+              <bdi v-if="clientMembershipModal.telegram.status.username">@[[ clientMembershipModal.telegram.status.username ]]</bdi>
+            </div>
+            <div class="bo-cf-d" v-if="clientMembershipModal.telegram.status.connectedAt">
+              [[ new Date(clientMembershipModal.telegram.status.connectedAt).toLocaleString() ]]
+            </div>
+            <div class="bo-cf-d" v-else-if="clientMembershipModal.telegram.status.linkExpires > Date.now()">
+              {{ i18n "pages.clients.telegramLinkExpires" }} [[ new Date(clientMembershipModal.telegram.status.linkExpires).toLocaleString() ]]
+            </div>
+            <a-input v-if="clientMembershipModal.telegram.link" :value="clientMembershipModal.telegram.link" readonly dir="ltr"></a-input>
+            <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px">
+              <a-button v-if="!clientMembershipModal.telegram.status.connectedAt" size="small" :loading="clientMembershipModal.telegram.busy"
+                @click="clientMembershipModal.changeTelegram('generate')">{{ i18n "pages.clients.telegramGenerate" }}</a-button>
+              <a-button v-if="clientMembershipModal.telegram.link" size="small"
+                @click="clientMembershipModal.copyTelegramLink()">{{ i18n "pages.clients.telegramCopy" }}</a-button>
+              <a-popconfirm v-if="clientMembershipModal.telegram.status.userId !== '0' || clientMembershipModal.telegram.status.linkExpires > Date.now()"
+                title='{{ i18n "pages.clients.telegramDisconnect" }}' @confirm="clientMembershipModal.changeTelegram('disconnect')">
+                <a-button size="small" type="danger" :disabled="clientMembershipModal.telegram.busy">{{ i18n "pages.clients.telegramDisconnect" }}</a-button>
+              </a-popconfirm>
+            </div>
+          </div>
+        </section>
+
         <a-row :gutter="12">
-          <a-col :xs="24" :sm="12">
+          <a-col v-if="!clientMembershipModal.isEdit" :xs="24" :sm="12">
             <div class="bo-cf-field">
               <label>{{ i18n "pages.clients.telegramId" }}</label>
               <a-input-number v-model="clientMembershipModal.client.tgId" :min="0"
@@ -502,6 +538,66 @@
     selected: [],
     totalGb: 0,
     resettingTraffic: false,
+    telegram: { status: null, link: '', timer: null, busy: false, revision: 0 },
+    get canManageTelegram() {
+      return this.isEdit && typeof PERMS !== 'undefined' && PERMS.editClient && !!this.row;
+    },
+    telegramURL() {
+      return '/panel/api/inbounds/telegramConnection/' + encodeURIComponent(this.row.email);
+    },
+    async refreshTelegram() {
+      if (!this.visible || !this.canManageTelegram) return;
+      const state = this.telegram;
+      const url = this.telegramURL();
+      const revision = state.revision;
+      clearTimeout(state.timer);
+      const schedule = () => {
+        if (state === this.telegram && revision === state.revision && state.status && state.status.linkExpires > Date.now()) {
+          state.timer = setTimeout(() => this.refreshTelegram(), 3000);
+        }
+      };
+      if (state.busy) { schedule(); return; }
+      state.busy = !state.status;
+      try {
+        const response = state.status
+          ? (await axios.get(url)).data
+          : await HttpUtil.get(url);
+        if (state !== this.telegram || revision !== state.revision || !response?.success) return;
+        const next = response.obj;
+        if (state.status?.linkExpires !== next.linkExpires || next.linkExpires <= Date.now()) state.link = '';
+        state.status = next;
+        this.client.tgId = Number(next.userId) || 0;
+      } catch {
+        // A temporary connection failure does not invalidate the issued link.
+      } finally {
+        if (revision === state.revision) state.busy = false;
+        schedule();
+      }
+    },
+    async changeTelegram(action) {
+      const state = this.telegram;
+      if (state.busy) return;
+      clearTimeout(state.timer);
+      state.revision++;
+      state.busy = true;
+      try {
+        const response = await HttpUtil.post(this.telegramURL() + '/' + action);
+        if (state !== this.telegram || !response?.success) return;
+        state.link = response.obj?.link || '';
+        state.status.linkExpires = response.obj?.linkExpires || 0;
+      } finally {
+        state.busy = false;
+        if (state === this.telegram) await this.refreshTelegram();
+      }
+    },
+    async copyTelegramLink() {
+      try {
+        await navigator.clipboard.writeText(this.telegram.link);
+        clientMembershipModalApp.$message.success('{{ i18n "pages.clients.telegramCopied" }}');
+      } catch {
+        clientMembershipModalApp.$message.info('{{ i18n "pages.clients.telegramCopyManually" }}');
+      }
+    },
     get canResetTraffic() {
       return this.isEdit && typeof PERMS !== 'undefined' && PERMS.editClient
         && this.row && (this.row.memberships || []).length > 0;
@@ -723,7 +819,10 @@
         this.limitUp = '';
         this.limitDevices = '';
       }
+      clearTimeout(this.telegram.timer);
+      this.telegram = { status: null, link: '', timer: null, busy: false, revision: 0 };
       this.visible = true;
+      if (this.canManageTelegram) void this.refreshTelegram();
     },
 
     // A stored override as the box shows it. Absent stays absent; anything else,
@@ -1198,6 +1297,8 @@
     // the picker and takes its body-level dropdown with it. Left set, the dropdown
     // survived the modal and sat over the page swallowing clicks.
     close() {
+      clearTimeout(this.telegram.timer);
+      this.telegram = { status: null, link: '', timer: null, busy: false, revision: 0 };
       this.visible = false;
       this.pickDate = false;
       this.confirmLoading = false;

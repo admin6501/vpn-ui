@@ -76,6 +76,14 @@
             <template #title>{{ i18n "pages.settings.tgSupportUsername" }}</template>
             <template #control><a-input v-model="allSetting.tgSupportUsername" placeholder="@username" :max-length="33" dir="ltr"></a-input></template>
         </a-setting-list-item>
+        <a-setting-list-item paddings="small">
+            <template #title>{{ i18n "pages.settings.tgBrandName" }}</template>
+            <template #control><a-input v-model="allSetting.tgBrandName" :max-length="80"></a-input></template>
+        </a-setting-list-item>
+        <a-setting-list-item paddings="small">
+            <template #title>{{ i18n "pages.settings.tgBrandAdvertisement" }}</template>
+            <template #control><a-textarea v-model="allSetting.tgBrandAdvertisement" :max-length="1500" :rows="5"></a-textarea></template>
+        </a-setting-list-item>
     </a-collapse-panel>
     <a-collapse-panel key="3" header='{{ i18n "pages.settings.proxyAndServer" }}'>
         <a-setting-list-item paddings="small">

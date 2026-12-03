@@ -21,6 +21,8 @@ class AllSetting {
         this.tgQuotaWarningGB = 1;
         this.tgExpiryWarningDays = 1;
         this.tgSupportUsername = "";
+        this.tgBrandName = "";
+        this.tgBrandAdvertisement = "";
         this.tgBotChatId = "";
         this.tgRunTime = "@daily";
         this.tgBotBackup = false;

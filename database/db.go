@@ -90,6 +90,19 @@ func initModels() error {
 	for _, statement := range []string{
 		"CREATE INDEX IF NOT EXISTS idx_accounts_email_key ON accounts(LOWER(TRIM(email)))",
 		"CREATE INDEX IF NOT EXISTS idx_client_traffics_email_key ON client_traffics(LOWER(TRIM(email)))",
+		`CREATE INDEX IF NOT EXISTS idx_accounts_telegram_user ON accounts(tg_id) WHERE tg_id>0`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_accounts_verified_telegram_user ON accounts(tg_id)
+			WHERE telegram_connected_at>0 AND tg_id>0`,
+		`CREATE TRIGGER IF NOT EXISTS prevent_duplicate_telegram_binding_insert BEFORE INSERT ON accounts
+			WHEN NEW.tg_id>0 AND EXISTS (SELECT 1 FROM accounts WHERE tg_id=NEW.tg_id AND (NEW.telegram_connected_at>0 OR telegram_connected_at>0))
+			BEGIN SELECT RAISE(ABORT, 'Telegram account already connected'); END`,
+		`CREATE TRIGGER IF NOT EXISTS prevent_duplicate_telegram_binding_update BEFORE UPDATE OF tg_id ON accounts
+			WHEN NEW.tg_id>0 AND NEW.tg_id IS NOT OLD.tg_id AND EXISTS (
+				SELECT 1 FROM accounts WHERE id<>OLD.id AND tg_id=NEW.tg_id AND (NEW.telegram_connected_at>0 OR telegram_connected_at>0))
+			BEGIN SELECT RAISE(ABORT, 'Telegram account already connected'); END`,
+		`CREATE TRIGGER IF NOT EXISTS protect_verified_telegram_binding BEFORE UPDATE OF tg_id ON accounts
+			WHEN OLD.telegram_connected_at<>0 AND NEW.telegram_connected_at=OLD.telegram_connected_at AND NEW.tg_id IS NOT OLD.tg_id
+			BEGIN SELECT RAISE(ABORT, 'Use Telegram Connection to change the linked account'); END`,
 	} {
 		if err := db.Exec(statement).Error; err != nil {
 			return err

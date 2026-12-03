@@ -75,7 +75,7 @@ func (s *AccountService) ConfigureAutoRenewPlan(email string, enabled bool, limi
 			WHERE id=? AND (auto_renew<>? OR auto_renew_limit<>? OR auto_renew_quota IS NOT ? OR auto_renew_duration IS NOT ?)`,
 			enabled, newLimit, newLimit, enabled, enabled, actorID, plan.Quota, plan.Duration,
 			account.Id, enabled, newLimit, plan.Quota, plan.Duration)
-		if result.Error != nil || result.RowsAffected == 0 || !confirmReservation || account.TgID <= 0 {
+		if result.Error != nil || result.RowsAffected == 0 || !confirmReservation || account.TgID <= 0 || account.TelegramConnectedAt <= 0 {
 			return result.Error
 		}
 		quota, period, err := plan.PackageFor(account)

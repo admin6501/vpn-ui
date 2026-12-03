@@ -51,6 +51,8 @@ var defaultValueMap = map[string]string{
 	"tgQuotaWarningGB":            "1",
 	"tgExpiryWarningDays":         "1",
 	"tgSupportUsername":           "",
+	"tgBrandName":                 "",
+	"tgBrandAdvertisement":        "",
 	"tgBotChatId":                 "",
 	"tgRunTime":                   "@daily",
 	"tgBotBackup":                 "false",

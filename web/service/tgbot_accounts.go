@@ -300,6 +300,9 @@ func (t *Tgbot) editTelegramAccount(email string, edit func(*model.Account) erro
 
 func (t *Tgbot) assignTelegramAccountUser(email string, telegramID int64) (bool, error) {
 	return t.editTelegramAccount(email, func(a *model.Account) error {
+		if a.TelegramConnectedAt != 0 {
+			return errors.New("Use Telegram Connection to change the linked account")
+		}
 		a.TgID = telegramID
 		return nil
 	}, func() (bool, error) {

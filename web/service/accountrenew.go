@@ -140,7 +140,7 @@ func (s *AccountService) renewAccountTx(tx *gorm.DB, user *model.User, account *
 		"last_renewed_at": max(now, account.LastRenewedAt+1), "last_renewal_automatic": automatic,
 		"imported_reset_disabled": false, "imported_last_reset_at": now,
 	}
-	if account.TgID > 0 {
+	if account.TgID > 0 && account.TelegramConnectedAt > 0 {
 		if account.TelegramLowQuotaSentTo != 0 || account.TelegramLowTimeSentTo != 0 {
 			quotaThreshold, timeThreshold := telegramWarningLimits(tx)
 			warningReset := map[string]any{}

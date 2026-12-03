@@ -21,7 +21,7 @@ func TestTelegramSubscriptionNoticesTargetLinkedClientAndDoNotRepeat(t *testing.
 	const gb = 1 << 30
 	account := renewFixture(t, accounts, 10*gb, now.Add(12*time.Hour).UnixMilli(), 30*telegramDay, true)
 	account.TgID = 67890
-	if err := db.Model(account).Update("tg_id", account.TgID).Error; err != nil {
+	if err := db.Table("accounts").Where("id=?", account.Id).UpdateColumns(map[string]any{"tg_id": account.TgID, "telegram_connected_at": now.UnixMilli()}).Error; err != nil {
 		t.Fatal(err)
 	}
 	setUsage := func(up, expiry int64) {

@@ -324,7 +324,7 @@ func TestAutomaticRenewalPackageOverridesPersistAndInherit(t *testing.T) {
 	oldExpiry := time.Now().Add(14 * 24 * time.Hour).UnixMilli()
 	account := renewFixture(t, svc, 10*gb, oldExpiry, 30*dayMillis, true)
 	const telegramID = int64(123456)
-	if err := database.GetDB().Model(account).Update("tg_id", telegramID).Error; err != nil {
+	if err := database.GetDB().Table("accounts").Where("id=?", account.Id).UpdateColumns(map[string]any{"tg_id": telegramID, "telegram_connected_at": time.Now().UnixMilli()}).Error; err != nil {
 		t.Fatal(err)
 	}
 	quota, duration := int64(20*gb), int64(30*dayMillis)

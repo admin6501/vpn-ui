@@ -619,6 +619,9 @@ func (s *AccountService) upsertAccountFromEntry(tx *gorm.DB, entry map[string]an
 		return nil, err
 	}
 	updated.Id = account.Id
+	if account.TelegramConnectedAt != 0 {
+		updated.TgID = account.TgID
+	}
 	updated.OwnerAdminID = account.OwnerAdminID
 	updated.OwnerConfirmed = account.OwnerConfirmed
 	updated.ProtocolCredentials = account.ProtocolCredentials

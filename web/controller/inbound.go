@@ -127,6 +127,9 @@ func (a *InboundController) initRouter(g *gin.RouterGroup) {
 	// Account-addressed so an unassigned client can be renewed too.
 	g.POST("/renewClient/:email", requirePerm(model.PermEditClient), requireRenewResetPermission(), ownsClient, a.renewClient)
 	g.POST("/autoRenewClient/:email", requirePerm(model.PermEditClient), requireRenewResetPermission(), ownsClient, a.setClientAutoRenew)
+	g.GET("/telegramConnection/:email", requirePerm(model.PermEditClient), ownsClient, a.telegramConnection)
+	g.POST("/telegramConnection/:email/generate", requirePerm(model.PermEditClient), ownsClient, a.generateTelegramConnection)
+	g.POST("/telegramConnection/:email/disconnect", requirePerm(model.PermEditClient), ownsClient, a.disconnectTelegramConnection)
 	g.POST("/resetAllTraffics", requirePerm(model.PermBulkOperation), a.resetAllTraffics)
 	g.POST("/resetAllClientTraffics/:id", requirePerm(model.PermBulkOperation), owns, a.resetAllClientTraffics)
 	g.POST("/delDepletedClients/:id", requirePerm(model.PermDeleteClient), owns, a.delDepletedClients)

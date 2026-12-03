@@ -50,7 +50,40 @@ func (t *Tgbot) sendTelegramMessage(id int64, message string, keyboard *telego.I
 
 var telegramSupportUsernamePattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]{3,30}[A-Za-z0-9]$`)
 
+const telegramBrandAdvertisement = "brand_advertisement"
+
+func (t *Tgbot) brandAdvertisement() string {
+	if database.GetDB() == nil {
+		return ""
+	}
+	text, _ := t.settingService.getString("tgBrandAdvertisement")
+	return strings.TrimSpace(text)
+}
+
+func (t *Tgbot) telegramBrandSignature() string {
+	if database.GetDB() == nil {
+		return ""
+	}
+	name, _ := t.settingService.getString("tgBrandName")
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return ""
+	}
+	return "\n\n— " + html.EscapeString(name)
+}
+
+func (t *Tgbot) telegramUserFooter() string {
+	support := ""
+	if username := t.supportUsername(); username != "" {
+		support = "\n\n👤 " + username
+	}
+	return support + t.telegramBrandSignature()
+}
+
 func (t *Tgbot) supportUsername() string {
+	if database.GetDB() == nil {
+		return ""
+	}
 	value, _ := t.settingService.getString("tgSupportUsername")
 	username := strings.TrimPrefix(strings.TrimSpace(value), "@")
 	if !telegramSupportUsernamePattern.MatchString(username) {
@@ -131,13 +164,13 @@ func (t *Tgbot) SendSubscriptionNotices() {
 	if err := db.Where("attempt_at < ?", retryBefore).Order("id").Limit(10).Find(&renewals).Error; err == nil {
 		for _, notice := range renewals {
 			var account model.Account
-			if err := db.Select("id,email,tg_id").First(&account, notice.AccountID).Error; err != nil {
+			if err := db.Select("id,tg_id,telegram_connected_at").First(&account, notice.AccountID).Error; err != nil {
 				if errors.Is(err, gorm.ErrRecordNotFound) {
 					db.Delete(&notice)
 				}
 				continue
 			}
-			if account.TgID != notice.TelegramID || notice.CreatedAt < now.Add(-telegramRenewalNoticeRetention).UnixMilli() {
+			if account.TelegramConnectedAt <= 0 || account.TgID != notice.TelegramID || account.TelegramConnectedAt > notice.CreatedAt || notice.CreatedAt < now.Add(-telegramRenewalNoticeRetention).UnixMilli() {
 				db.Delete(&notice)
 				continue
 			}
@@ -160,7 +193,7 @@ func (t *Tgbot) SendSubscriptionNotices() {
 			if username := t.supportUsername(); username != "" {
 				support = "\n👤 پشتیبانی: " + username
 			}
-			message := fmt.Sprintf(template, telegramTraffic(quota), telegramValidity(period), support)
+			message := fmt.Sprintf(template, telegramTraffic(quota), telegramValidity(period), support) + t.telegramBrandSignature()
 			if t.sendTelegramMessage(account.TgID, message, t.withMainMenu(nil)) {
 				db.Delete(&notice)
 			} else {
@@ -212,7 +245,7 @@ func (t *Tgbot) sendServiceWarnings(db *gorm.DB, now, retryBefore int64) {
 			CASE WHEN t.total<=0 THEN -1 ELSE MAX(0,t.total-COALESCE(t.up,0)-COALESCE(t.down,0)) END AS volume,
 			CASE WHEN t.expiry_time=0 THEN -1 WHEN t.expiry_time<0 THEN -t.expiry_time ELSE MAX(0,t.expiry_time-?) END AS validity
 		FROM accounts a JOIN client_traffics t ON LOWER(TRIM(t.email))=LOWER(TRIM(a.email))
-		WHERE a.enable AND NOT a.representative_blocked AND a.tg_id>0
+		WHERE a.enable AND NOT a.representative_blocked AND a.tg_id>0 AND a.telegram_connected_at>0
 			AND a.telegram_low_quota_attempt_at<? AND (a.telegram_low_quota_sent_to<>a.tg_id OR a.telegram_low_time_sent_to<>a.tg_id)
 	), flagged AS (
 		SELECT *, volume BETWEEN 0 AND ? AS low_quota, validity BETWEEN 0 AND ? AS low_time FROM current
@@ -228,12 +261,13 @@ func (t *Tgbot) sendServiceWarnings(db *gorm.DB, now, retryBefore int64) {
 	if username := t.supportUsername(); username != "" {
 		support = "\nدر صورت نیاز به راهنمایی یا پشتیبانی:\n👤 " + username
 	}
+	brand := t.telegramBrandSignature()
 	for _, row := range warnings {
-		account := db.Table("accounts").Where("id=? AND tg_id=? AND enable AND telegram_low_quota_attempt_at<?", row.ID, row.TgID, retryBefore)
+		account := db.Table("accounts").Where("id=? AND tg_id=? AND telegram_connected_at>0 AND enable AND telegram_low_quota_attempt_at<?", row.ID, row.TgID, retryBefore)
 		if account.UpdateColumn("telegram_low_quota_attempt_at", now).RowsAffected != 1 {
 			continue
 		}
-		message := fmt.Sprintf(telegramServiceWarning, telegramTraffic(row.Volume), telegramValidity(row.Validity), support)
+		message := fmt.Sprintf(telegramServiceWarning, telegramTraffic(row.Volume), telegramValidity(row.Validity), support) + brand
 		if t.sendTelegramMessage(row.TgID, message, t.withMainMenu(nil)) {
 			sent := map[string]any{"telegram_low_quota_attempt_at": 0}
 			if row.LowQuota {

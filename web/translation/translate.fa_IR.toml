@@ -617,6 +617,16 @@ kernelRuntime = "کرنل سیستم‌عامل"
 "frozen" = "مسدود"
 
 [pages.clients]
+telegramConnection = "اتصال تلگرام"
+telegramRefresh = "به‌روزرسانی وضعیت تلگرام"
+telegramConnected = "متصل"
+telegramDisconnected = "متصل نیست"
+telegramLinkExpires = "انقضای لینک"
+telegramGenerate = "تولید لینک جدید"
+telegramCopy = "کپی لینک اتصال"
+telegramDisconnect = "قطع اتصال تلگرام"
+telegramCopied = "لینک اتصال کپی شد"
+telegramCopyManually = "لینک اتصال را از کادر انتخاب و کپی کنید"
 "autoRenewPlanHelp" = "برای استفاده از حجم یا اعتبار بستهٔ فعلی، کادر مربوط را خالی بگذارید. صفر یعنی بدون محدودیت."
 autoRenewLimit = "سقف دفعات تمدید خودکار"
 autoRenewLimitHelp = "۰ یعنی تمدید خودکار نامحدود"
@@ -820,6 +830,8 @@ summaryYears = "سال"
 "serverMaxHeaderBytesNegative" = "این مقدار نمی‌تواند منفی باشد. برای واگذاری به هسته، ۰ بگذارید."
 
 [pages.settings]
+tgBrandName = "نام برند ربات"
+tgBrandAdvertisement = "معرفی و تبلیغات برند"
 tgQuotaWarningGB = "هشدار حجم باقی‌مانده (گیگابایت)"
 tgExpiryWarningDays = "هشدار اعتبار باقی‌مانده (روز)"
 tgSupportUsername = "شناسه پشتیبانی"
@@ -1442,6 +1454,10 @@ gatewayInUse = "قبل از حذف، این اوت‌باند را از گیت�
 "idDesc" = "نمایش شناسه تلگرام شما"
 
 [tgbot.messages]
+connectionSucceeded = "تلگرام شما با موفقیت به اشتراک وصل شد."
+connectionAlreadyUsed = "حساب تلگرام شما از قبل به اشتراک دیگری وصل است."
+connectionInvalid = "این لینک نامعتبر یا منقضی است یا قبلاً استفاده شده. لینک جدید بگیرید."
+advertisementUnavailable = "معرفی خدمات فعلاً در دسترس نیست."
 "cpuThreshold" = "🔴 بار ‌پردازنده {{ .Percent }}% بیشتر از آستانه است {{ .Threshold }}%"
 "selectUserFailed" = "❌ خطا در انتخاب کاربر!"
 "userSaved" = "✅ کاربر تلگرام ذخیره شد."
@@ -1509,6 +1525,7 @@ gatewayInUse = "قبل از حذف، این اوت‌باند را از گیت�
 "FinishProcess" = "🔚 فرآیند بازنشانی ترافیک برای همه مشتریان به پایان رسید."
 
 [tgbot.buttons]
+brandAdvertisement = "📢 معرفی و خدمات ما"
 "mainMenu" = "منوی اصلی"
 "closeKeyboard" = "❌ بستن کیبورد"
 "cancel" = "❌ لغو"

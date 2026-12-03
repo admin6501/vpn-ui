@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/mhsanaei/3x-ui/v2/config"
+	"github.com/mhsanaei/3x-ui/v2/database"
 	"github.com/mhsanaei/3x-ui/v2/database/model"
 	"github.com/mhsanaei/3x-ui/v2/logger"
 	"github.com/mhsanaei/3x-ui/v2/util/common"
@@ -544,7 +545,7 @@ func (t *Tgbot) OnReceive() {
 			updatesMu.Lock()
 			defer updatesMu.Unlock()
 			chat := query.Message.GetChat()
-			if receiveCtx.Err() != nil || chat.Type != "private" {
+			if receiveCtx.Err() != nil || chat.Type != "private" || chat.ID != query.From.ID {
 				return nil
 			}
 			delete(states, chat.ID)
@@ -554,6 +555,15 @@ func (t *Tgbot) OnReceive() {
 				delete(drafts, chat.ID)
 				t.sendCallbackAnswerTgBot(query.ID, "")
 				t.SendAnswer(chat.ID, t.I18nBot("tgbot.commands.pleaseChoose"), isAdmin)
+				return nil
+			}
+			if query.Data == telegramBrandAdvertisement {
+				t.sendCallbackAnswerTgBot(query.ID, "")
+				text := t.brandAdvertisement()
+				if text == "" {
+					text = t.I18nBot("tgbot.messages.advertisementUnavailable")
+				}
+				t.sendTelegramMessage(chat.ID, html.EscapeString(text), t.withMainMenu(nil))
 				return nil
 			}
 			decoded, err := t.decodeQuery(query.Data)
@@ -683,6 +693,21 @@ func (t *Tgbot) answerCommand(message *telego.Message, chatId int64, isAdmin boo
 		msg += t.I18nBot("tgbot.commands.help")
 		msg += t.I18nBot("tgbot.commands.pleaseChoose")
 	case "start":
+		if len(commandArgs) > 0 && strings.HasPrefix(commandArgs[0], telegramLinkPrefix) &&
+			message.From != nil && !message.From.IsBot && message.Chat.Type == "private" && chatId == message.From.ID {
+			err := consumeTelegramLink(database.GetDB(), commandArgs[0], message.From.ID, message.From.Username, time.Now())
+			switch {
+			case err == nil:
+				msg += t.I18nBot("tgbot.messages.connectionSucceeded") + "\n\n"
+				websocket.BroadcastInvalidate(websocket.MessageTypeInbounds)
+			case errors.Is(err, errTelegramIDInUse):
+				msg += t.I18nBot("tgbot.messages.connectionAlreadyUsed") + "\n\n"
+			case errors.Is(err, errTelegramLinkInvalid):
+				msg += t.I18nBot("tgbot.messages.connectionInvalid") + "\n\n"
+			default:
+				msg += t.I18nBot("tgbot.answers.errorOperation") + "\n\n"
+			}
+		}
 		msg += t.I18nBot("tgbot.commands.start", "Firstname=="+html.EscapeString(message.From.FirstName))
 		if isAdmin {
 			msg += t.I18nBot("tgbot.commands.welcome", "Hostname=="+hostname)
@@ -2155,19 +2180,23 @@ func (t *Tgbot) SendAnswer(chatId int64, msg string, isAdmin bool) {
 		),
 	)
 
-	var ReplyMarkup telego.ReplyMarkup
+	keyboard := numericKeyboardClient
 	if isAdmin {
-		ReplyMarkup = numericKeyboard
-	} else {
-		ReplyMarkup = numericKeyboardClient
+		keyboard = numericKeyboard
 	}
-	t.SendMsgToTgbot(chatId, msg, ReplyMarkup)
+	if t.brandAdvertisement() != "" {
+		keyboard.InlineKeyboard = append(keyboard.InlineKeyboard, tu.InlineKeyboardRow(
+			tu.InlineKeyboardButton(t.I18nBot("tgbot.buttons.brandAdvertisement")).WithCallbackData(telegramBrandAdvertisement),
+		))
+	}
+	t.SendMsgToTgbot(chatId, msg, keyboard)
 }
 
 // SendMsgToTgbot sends a message to the Telegram bot with optional reply markup.
 func (t *Tgbot) SendMsgToTgbot(chatId int64, msg string, replyMarkup ...telego.ReplyMarkup) {
 	tgBotMutex.Lock()
 	running, client := isRunning, bot
+	isAdmin := slices.Contains(adminIds, chatId)
 	tgBotMutex.Unlock()
 	if !running || client == nil {
 		return
@@ -2176,6 +2205,10 @@ func (t *Tgbot) SendMsgToTgbot(chatId int64, msg string, replyMarkup ...telego.R
 	if msg == "" {
 		logger.Info("[tgbot] message is empty!")
 		return
+	}
+
+	if chatId > 0 && !isAdmin {
+		msg += t.telegramUserFooter()
 	}
 
 	var allMessages []string

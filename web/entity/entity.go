@@ -39,19 +39,21 @@ type AllSetting struct {
 	Datepicker  string `json:"datepicker" form:"datepicker"`   // Date picker format
 
 	// Telegram bot settings
-	TgBotEnable         bool   `json:"tgBotEnable" form:"tgBotEnable"`       // Enable Telegram bot notifications
-	TgBotToken          string `json:"tgBotToken" form:"tgBotToken"`         // Telegram bot token
-	TgBotProxy          string `json:"tgBotProxy" form:"tgBotProxy"`         // Proxy URL for Telegram bot
-	TgBotAPIServer      string `json:"tgBotAPIServer" form:"tgBotAPIServer"` // Custom API server for Telegram bot
-	TgQuotaWarningGB    int    `json:"tgQuotaWarningGB" form:"tgQuotaWarningGB"`
-	TgExpiryWarningDays int    `json:"tgExpiryWarningDays" form:"tgExpiryWarningDays"`
-	TgSupportUsername   string `json:"tgSupportUsername" form:"tgSupportUsername"`
-	TgBotChatId         string `json:"tgBotChatId" form:"tgBotChatId"`           // Telegram chat ID for notifications
-	TgRunTime           string `json:"tgRunTime" form:"tgRunTime"`               // Cron schedule for Telegram notifications
-	TgBotBackup         bool   `json:"tgBotBackup" form:"tgBotBackup"`           // Enable database backup via Telegram
-	TgBotLoginNotify    bool   `json:"tgBotLoginNotify" form:"tgBotLoginNotify"` // Send login notifications
-	TgCpu               int    `json:"tgCpu" form:"tgCpu"`                       // CPU usage threshold for alerts
-	TgLang              string `json:"tgLang" form:"tgLang"`                     // Telegram bot language
+	TgBotEnable          bool   `json:"tgBotEnable" form:"tgBotEnable"`       // Enable Telegram bot notifications
+	TgBotToken           string `json:"tgBotToken" form:"tgBotToken"`         // Telegram bot token
+	TgBotProxy           string `json:"tgBotProxy" form:"tgBotProxy"`         // Proxy URL for Telegram bot
+	TgBotAPIServer       string `json:"tgBotAPIServer" form:"tgBotAPIServer"` // Custom API server for Telegram bot
+	TgQuotaWarningGB     int    `json:"tgQuotaWarningGB" form:"tgQuotaWarningGB"`
+	TgExpiryWarningDays  int    `json:"tgExpiryWarningDays" form:"tgExpiryWarningDays"`
+	TgSupportUsername    string `json:"tgSupportUsername" form:"tgSupportUsername"`
+	TgBrandName          string `json:"tgBrandName" form:"tgBrandName"`
+	TgBrandAdvertisement string `json:"tgBrandAdvertisement" form:"tgBrandAdvertisement"`
+	TgBotChatId          string `json:"tgBotChatId" form:"tgBotChatId"`           // Telegram chat ID for notifications
+	TgRunTime            string `json:"tgRunTime" form:"tgRunTime"`               // Cron schedule for Telegram notifications
+	TgBotBackup          bool   `json:"tgBotBackup" form:"tgBotBackup"`           // Enable database backup via Telegram
+	TgBotLoginNotify     bool   `json:"tgBotLoginNotify" form:"tgBotLoginNotify"` // Send login notifications
+	TgCpu                int    `json:"tgCpu" form:"tgCpu"`                       // CPU usage threshold for alerts
+	TgLang               string `json:"tgLang" form:"tgLang"`                     // Telegram bot language
 
 	// Security settings
 	TimeLocation    string `json:"timeLocation" form:"timeLocation"`       // Time zone location
@@ -116,6 +118,13 @@ type AllSetting struct {
 
 // CheckValid validates all settings in the AllSetting struct, checking IP addresses, ports, SSL certificates, and other configuration values.
 func (s *AllSetting) CheckValid() error {
+	s.TgBrandName = strings.TrimSpace(s.TgBrandName)
+	if len([]rune(s.TgBrandName)) > 80 || strings.IndexFunc(s.TgBrandName, unicode.IsControl) >= 0 {
+		return common.NewError("Telegram brand name must be a single line of at most 80 characters")
+	}
+	if len([]rune(s.TgBrandAdvertisement)) > 1500 {
+		return common.NewError("Telegram brand advertisement must be at most 1500 characters")
+	}
 	s.BrandName = strings.TrimSpace(s.BrandName)
 	if len([]rune(s.BrandName)) > 80 || strings.IndexFunc(s.BrandName, unicode.IsControl) >= 0 {
 		return common.NewError("brand name must be a single line of at most 80 characters")
