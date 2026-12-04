@@ -2,6 +2,7 @@ package service
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -9,6 +10,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/mhsanaei/3x-ui/v2/database/model"
 	"github.com/mhsanaei/3x-ui/v2/logger"
@@ -17,6 +19,8 @@ import (
 )
 
 const nftConfigFile = "/etc/vpn-ui/vpn.nft"
+
+var vpnNftApplyMu sync.Mutex
 
 // vpnAddrSpace is the covering /13 (10.0.0.0-10.7.255.255) for the protocol /16s
 // VPN clients live in (10.0 L2TP, 10.1 PPTP, 10.2/10.3 OpenVPN, 10.4 OpenConnect —
@@ -498,6 +502,11 @@ func writeCrossInboundRules(b *strings.Builder, nets []vpnNet) {
 // Accounting chains (<proto>_acct_in / <proto>_acct_out) are NEVER flushed: their dynamic
 // per-client rules survive across regenerations.
 func (s *NftService) ApplyNftRules() error {
+	// Every native VPN regenerates the same table. Serialize the snapshot and
+	// kernel update so a later call cannot install an earlier set of rules.
+	vpnNftApplyMu.Lock()
+	defer vpnNftApplyMu.Unlock()
+
 	l2tp := L2tpService{}
 	pptp := PptpService{}
 	ovpn := OpenVpnService{}
@@ -701,10 +710,7 @@ func (s *NftService) ApplyNftRules() error {
 		}
 		srcs := subnetCIDRs(l2tp.GetSubnetsForInbound(inbound))
 		writeClientToClientRules(&b, srcs, c2c)
-		for _, src := range srcs {
-			b.WriteString(fmt.Sprintf("add rule ip vpn prerouting ip saddr %s meta mark != 0xff ip protocol tcp tproxy to :%d meta mark set mark or 0x1 accept\n", src, port))
-			b.WriteString(fmt.Sprintf("add rule ip vpn prerouting ip saddr %s meta mark != 0xff ip protocol udp tproxy to :%d meta mark set mark or 0x1 accept\n", src, port))
-		}
+		writeVpnTproxyRules(&b, srcs, port)
 	}
 
 	// PPTP TPROXY rules
@@ -719,10 +725,7 @@ func (s *NftService) ApplyNftRules() error {
 		}
 		srcs := subnetCIDRs(pptp.GetSubnetsForInbound(inbound))
 		writeClientToClientRules(&b, srcs, c2c)
-		for _, src := range srcs {
-			b.WriteString(fmt.Sprintf("add rule ip vpn prerouting ip saddr %s meta mark != 0xff ip protocol tcp tproxy to :%d meta mark set mark or 0x1 accept\n", src, port))
-			b.WriteString(fmt.Sprintf("add rule ip vpn prerouting ip saddr %s meta mark != 0xff ip protocol udp tproxy to :%d meta mark set mark or 0x1 accept\n", src, port))
-		}
+		writeVpnTproxyRules(&b, srcs, port)
 	}
 
 	// SSTP TPROXY rules — PPP-family like L2TP/PPTP (client /24s in 10.5.x). accel-ppp
@@ -740,10 +743,7 @@ func (s *NftService) ApplyNftRules() error {
 		}
 		srcs := subnetCIDRs(sstp.GetSubnetsForInbound(inbound))
 		writeClientToClientRules(&b, srcs, c2c)
-		for _, src := range srcs {
-			b.WriteString(fmt.Sprintf("add rule ip vpn prerouting ip saddr %s meta mark != 0xff ip protocol tcp tproxy to :%d meta mark set mark or 0x1 accept\n", src, port))
-			b.WriteString(fmt.Sprintf("add rule ip vpn prerouting ip saddr %s meta mark != 0xff ip protocol udp tproxy to :%d meta mark set mark or 0x1 accept\n", src, port))
-		}
+		writeVpnTproxyRules(&b, srcs, port)
 	}
 
 	// Raw L2TP filter: block non-IPsec L2TP when ipsecEnable && !allowRaw
@@ -785,10 +785,7 @@ func (s *NftService) ApplyNftRules() error {
 		// when the toggle is off (the directive alone can't, since Xray would
 		// still bridge the two clients).
 		writeClientToClientRules(&b, srcs, settings.ClientToClient)
-		for _, src := range srcs {
-			b.WriteString(fmt.Sprintf("add rule ip vpn prerouting ip saddr %s meta mark != 0xff ip protocol tcp tproxy to :%d meta mark set mark or 0x1 accept\n", src, port))
-			b.WriteString(fmt.Sprintf("add rule ip vpn prerouting ip saddr %s meta mark != 0xff ip protocol udp tproxy to :%d meta mark set mark or 0x1 accept\n", src, port))
-		}
+		writeVpnTproxyRules(&b, srcs, port)
 	}
 
 	// OpenConnect TPROXY rules — same model as OpenVPN, single block in 10.4.{id}
@@ -805,10 +802,7 @@ func (s *NftService) ApplyNftRules() error {
 		port := ocserv.GetTproxyPort(inbound)
 		srcs := ocservCIDRs(inbound, settings)
 		writeClientToClientRules(&b, srcs, settings.ClientToClient)
-		for _, src := range srcs {
-			b.WriteString(fmt.Sprintf("add rule ip vpn prerouting ip saddr %s meta mark != 0xff ip protocol tcp tproxy to :%d meta mark set mark or 0x1 accept\n", src, port))
-			b.WriteString(fmt.Sprintf("add rule ip vpn prerouting ip saddr %s meta mark != 0xff ip protocol udp tproxy to :%d meta mark set mark or 0x1 accept\n", src, port))
-		}
+		writeVpnTproxyRules(&b, srcs, port)
 	}
 
 	// IKEv2 TPROXY rules — same single-block model as OpenConnect, in 10.6.{id}. The one
@@ -844,10 +838,7 @@ func (s *NftService) ApplyNftRules() error {
 				src, mss, mss))
 		}
 		writeClientToClientRules(&b, srcs, settings.ClientToClient)
-		for _, src := range srcs {
-			b.WriteString(fmt.Sprintf("add rule ip vpn prerouting ip saddr %s meta mark != 0xff ip protocol tcp tproxy to :%d meta mark set mark or 0x1 accept\n", src, port))
-			b.WriteString(fmt.Sprintf("add rule ip vpn prerouting ip saddr %s meta mark != 0xff ip protocol udp tproxy to :%d meta mark set mark or 0x1 accept\n", src, port))
-		}
+		writeVpnTproxyRules(&b, srcs, port)
 	}
 
 	// WireGuard (C) TPROXY rules — same single-block model as IKEv2, in 10.7.{id}. The
@@ -864,10 +855,7 @@ func (s *NftService) ApplyNftRules() error {
 		port := wg.GetTproxyPort(inbound)
 		srcs := wgcCIDRs(inbound, settings)
 		writeClientToClientRules(&b, srcs, settings.ClientToClient)
-		for _, src := range srcs {
-			b.WriteString(fmt.Sprintf("add rule ip vpn prerouting ip saddr %s meta mark != 0xff ip protocol tcp tproxy to :%d meta mark set mark or 0x1 accept\n", src, port))
-			b.WriteString(fmt.Sprintf("add rule ip vpn prerouting ip saddr %s meta mark != 0xff ip protocol udp tproxy to :%d meta mark set mark or 0x1 accept\n", src, port))
-		}
+		writeVpnTproxyRules(&b, srcs, port)
 	}
 
 	// AmneziaWG TPROXY rules — same single-block model as WireGuard (C), in 10.8.{id}.
@@ -882,10 +870,7 @@ func (s *NftService) ApplyNftRules() error {
 		port := awg.GetTproxyPort(inbound)
 		srcs := awgCIDRs(inbound, settings)
 		writeClientToClientRules(&b, srcs, settings.ClientToClient)
-		for _, src := range srcs {
-			b.WriteString(fmt.Sprintf("add rule ip vpn prerouting ip saddr %s meta mark != 0xff ip protocol tcp tproxy to :%d meta mark set mark or 0x1 accept\n", src, port))
-			b.WriteString(fmt.Sprintf("add rule ip vpn prerouting ip saddr %s meta mark != 0xff ip protocol udp tproxy to :%d meta mark set mark or 0x1 accept\n", src, port))
-		}
+		writeVpnTproxyRules(&b, srcs, port)
 	}
 
 	// GRE rules — in 10.9.{id}. The kernel strips the GRE header before nftables sees
@@ -969,10 +954,7 @@ func (s *NftService) ApplyNftRules() error {
 				src, mss, mss))
 		}
 		writeClientToClientRules(&b, srcs, settings.ClientToClient)
-		for _, src := range srcs {
-			b.WriteString(fmt.Sprintf("add rule ip vpn prerouting ip saddr %s meta mark != 0xff ip protocol tcp tproxy to :%d meta mark set mark or 0x1 accept\n", src, port))
-			b.WriteString(fmt.Sprintf("add rule ip vpn prerouting ip saddr %s meta mark != 0xff ip protocol udp tproxy to :%d meta mark set mark or 0x1 accept\n", src, port))
-		}
+		writeVpnTproxyRules(&b, srcs, port)
 	}
 
 	// GRE raw-vs-IPsec filter. Mirrors the L2TP gate above, on protocol 47 instead of
@@ -1044,15 +1026,8 @@ func (s *NftService) ApplyNftRules() error {
 		}
 	}
 
-	// Write and load atomically
-	if err := os.MkdirAll("/etc/vpn-ui", 0755); err != nil {
+	if err := applyVpnNftConfig(nftConfigFile, b.String(), s.runCmd); err != nil {
 		return err
-	}
-	if err := os.WriteFile(nftConfigFile, []byte(b.String()), 0644); err != nil {
-		return err
-	}
-	if err := s.runCmd("nft", "-f", nftConfigFile); err != nil {
-		return fmt.Errorf("failed to load nft rules: %w", err)
 	}
 
 	// Best-effort: drop the legacy OpenVPN NAT chain left by older versions that
@@ -1072,6 +1047,37 @@ func (s *NftService) ApplyNftRules() error {
 
 	logger.Infof("nft: loaded VPN rules (%d L2TP, %d PPTP, %d OpenVPN inbounds)", len(l2tpInbounds), len(pptpInbounds), len(ovpnInbounds))
 	return nil
+}
+
+// The local routing rule matches the whole mark, so preserve the outbound
+// skip mark but replace other marks on packets redirected to the local socket.
+func writeVpnTproxyRules(b *strings.Builder, sources []string, port int) {
+	for _, source := range sources {
+		for _, protocol := range []string{"tcp", "udp"} {
+			fmt.Fprintf(b, "add rule ip vpn prerouting ip saddr %s meta mark != 0xff ip protocol %s tproxy to :%d meta mark set %#x accept\n", source, protocol, port, vpnPolicyMark)
+		}
+	}
+}
+
+// Keep the last accepted config on disk if the kernel rejects a new batch.
+func applyVpnNftConfig(path, rules string, run func(string, ...string) error) error {
+	directory := filepath.Dir(path)
+	if err := os.MkdirAll(directory, 0755); err != nil {
+		return err
+	}
+	file, err := os.CreateTemp(directory, ".vpn-nft-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(file.Name())
+	_, writeErr := file.WriteString(rules)
+	if err := errors.Join(writeErr, file.Chmod(0644), file.Close()); err != nil {
+		return err
+	}
+	if err := run("nft", "-f", file.Name()); err != nil {
+		return fmt.Errorf("failed to load nft rules: %w", err)
+	}
+	return os.Rename(file.Name(), path)
 }
 
 // nftCounterOutput represents the JSON output of `nft -j reset counters`.
