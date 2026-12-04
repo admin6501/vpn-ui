@@ -5,6 +5,7 @@ package sub
 import (
 	"context"
 	"crypto/tls"
+	"github.com/mhsanaei/3x-ui/v2/database/model"
 	"html/template"
 	"io"
 	"io/fs"
@@ -401,4 +402,94 @@ func (s *Server) TelegramAccountLinks(subID, email, host string) ([]string, erro
 	}
 	links, _, _, err := NewSubService(false, remark).forResponse().getSubs(subID, host, false, email, nil)
 	return links, err
+}
+
+// TelegramAccountConnections uses the same scoped membership and renderers as
+// the subscription page. Only the selected inbound receives secret material.
+func (s *Server) TelegramAccountConnections(subID, email, host string, selected int) ([]service.TelegramConnectionProfile, error) {
+	if subID == "" || strings.TrimSpace(email) == "" {
+		return nil, nil
+	}
+	remark, err := s.settingService.GetRemarkModel()
+	if err != nil {
+		return nil, err
+	}
+	renderer := NewSubService(false, remark).forResponse()
+	var profiles []service.TelegramConnectionProfile
+	seen := map[int]bool{}
+	_, _, _, err = renderer.getSubs(subID, host, true, email, nil, func(inbound *model.Inbound, client model.Client, link string) {
+		if seen[inbound.Id] || (selected != 0 && selected != inbound.Id) {
+			return
+		}
+		seen[inbound.Id] = true
+		profile := service.TelegramConnectionProfile{ID: inbound.Id, Label: inbound.Remark + " (" + protocolLabel(inbound.Protocol) + ")"}
+		if selected != 0 {
+			profile.Links = strings.Fields(link)
+			if card, ok := renderer.nativeConnection(inbound, client); ok {
+				server := card.Host
+				if card.Port > 0 {
+					server = net.JoinHostPort(strings.Trim(server, "[]"), strconv.Itoa(card.Port))
+				}
+				for _, field := range []service.TelegramConnectionField{
+					{Name: "connectionServer", Value: server},
+					{Name: "connectionUsername", Value: card.Username},
+					{Name: "connectionPassword", Value: card.Password},
+					{Name: "connectionPSK", Value: card.PSK},
+					{Name: "connectionSecret", Value: card.Secret},
+					{Name: "connectionAlternatives", Value: strings.Join(card.OtherEndpoints, ", ")},
+				} {
+					if field.Value != "" {
+						profile.Fields = append(profile.Fields, field)
+					}
+				}
+			}
+			for _, file := range renderer.inboundConfigFiles(inbound, client.Email, host) {
+				content := file.Content
+				if inbound.Protocol == model.OPENVPN {
+					if card, ok := renderer.nativeConnection(inbound, client); ok {
+						content = telegramOpenVPNProfile(content, card.Username, card.Password)
+					}
+				}
+				profile.Files = append(profile.Files, service.TelegramConnectionFile{
+					Name: file.Filename, Content: content, QR: inbound.Protocol == model.WGC,
+				})
+			}
+			switch inbound.Protocol {
+			case model.IKEV2:
+				if remoteID, err := (&service.Ikev2Service{}).ResolveServerID(inbound); err == nil && remoteID != "" {
+					profile.Fields = append(profile.Fields, service.TelegramConnectionField{Name: "connectionRemoteID", Value: remoteID})
+				}
+			case model.WireGuard:
+				if configs, err := service.RenderWireguardXrayConfigs(inbound, client.Email, renderer.resolveInboundAddress(inbound)); err == nil {
+					for _, config := range configs {
+						name := configFilename(inbound.Remark, "wg", strconv.Itoa(config.DeviceIndex), "conf")
+						profile.Files = append(profile.Files, service.TelegramConnectionFile{Name: name, Content: config.Config, QR: true})
+					}
+				}
+			case model.HTTP, model.Mixed, model.Tunnel:
+				address := net.JoinHostPort(strings.Trim(renderer.resolveInboundAddress(inbound), "[]"), strconv.Itoa(inbound.Port))
+				profile.Fields = append(profile.Fields, service.TelegramConnectionField{Name: "connectionServer", Value: address})
+				// These protocols can also use inbound-wide accounts. Never export
+				// a shared credential to an unrelated client.
+				if client.Username != "" {
+					profile.Fields = append(profile.Fields, service.TelegramConnectionField{Name: "connectionUsername", Value: client.Username})
+					if client.Password != "" {
+						profile.Fields = append(profile.Fields, service.TelegramConnectionField{Name: "connectionPassword", Value: client.Password})
+					}
+				}
+			}
+		}
+		profiles = append(profiles, profile)
+	})
+	return profiles, err
+}
+
+// OpenVPN 2.6 accepts an inline auth-user-pass file. Keep the original prompt
+// for values that cannot safely be represented as two plain credential lines.
+func telegramOpenVPNProfile(profile, username, password string) string {
+	if username == "" || password == "" || strings.ContainsAny(username+password, "\r\n<>") {
+		return profile
+	}
+	auth := "<auth-user-pass>\n" + username + "\n" + password + "\n</auth-user-pass>\n"
+	return strings.Replace(profile, "auth-user-pass\n", auth, 1)
 }

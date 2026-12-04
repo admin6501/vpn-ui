@@ -2,6 +2,7 @@ package service
 
 import (
 	"errors"
+	"reflect"
 	"sort"
 	"time"
 
@@ -52,7 +53,7 @@ func (s *AccountService) ConfigureAutoRenewPlan(email string, enabled bool, limi
 		if account == nil {
 			return gorm.ErrRecordNotFound
 		}
-		confirmReservation := enabled && plan != nil
+		confirmReservation := enabled && plan != nil && (plan.Quota != nil || plan.Duration != nil)
 		effectivePlan := plan
 		if effectivePlan == nil {
 			effectivePlan = &AutoRenewPlan{Quota: account.AutoRenewQuota, Duration: account.AutoRenewDuration}
@@ -74,12 +75,18 @@ func (s *AccountService) ConfigureAutoRenewPlan(email string, enabled bool, limi
 			count = 0
 		}
 		active := enabled && (newLimit == 0 || count < newLimit)
+		reservedAt := account.AutoRenewReservedAt
+		if !active || (plan != nil && !confirmReservation) {
+			reservedAt = 0
+		} else if confirmReservation && (reservedAt == 0 || !reflect.DeepEqual(account.AutoRenewQuota, effectivePlan.Quota) || !reflect.DeepEqual(account.AutoRenewDuration, effectivePlan.Duration)) {
+			reservedAt = time.Now().UnixMilli()
+		}
 		result := tx.Exec(`UPDATE accounts SET auto_renew=?,auto_renew_limit=?,auto_renew_count=?,
 			auto_renew_actor_id=CASE WHEN ? THEN COALESCE(NULLIF(?,0), auto_renew_actor_id) ELSE 0 END,
-			auto_renew_quota=?, auto_renew_duration=?
-			WHERE id=? AND (auto_renew<>? OR auto_renew_limit<>? OR auto_renew_count<>? OR auto_renew_quota IS NOT ? OR auto_renew_duration IS NOT ?)`,
-			active, newLimit, count, active, actorID, effectivePlan.Quota, effectivePlan.Duration,
-			account.Id, active, newLimit, count, effectivePlan.Quota, effectivePlan.Duration)
+			auto_renew_quota=?, auto_renew_duration=?, auto_renew_reserved_at=?
+			WHERE id=? AND (auto_renew<>? OR auto_renew_limit<>? OR auto_renew_count<>? OR auto_renew_quota IS NOT ? OR auto_renew_duration IS NOT ? OR auto_renew_reserved_at<>?)`,
+			active, newLimit, count, active, actorID, effectivePlan.Quota, effectivePlan.Duration, reservedAt,
+			account.Id, active, newLimit, count, effectivePlan.Quota, effectivePlan.Duration, reservedAt)
 		if result.Error != nil || result.RowsAffected == 0 || !confirmReservation || !active || account.TgID <= 0 || account.TelegramConnectedAt <= 0 {
 			return result.Error
 		}

@@ -14,7 +14,6 @@ import (
 	"net"
 	"net/url"
 	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -856,6 +855,10 @@ func telegramNumericCallback(query string, maxArgs int) []string {
 // answerCallback processes callback queries from inline keyboards.
 func (t *Tgbot) answerCallback(callbackQuery *telego.CallbackQuery, isAdmin bool) {
 	chatId := callbackQuery.Message.GetChat().ID
+
+	if decoded, err := t.decodeQuery(callbackQuery.Data); err == nil && t.handleTelegramConnectionCallback(callbackQuery, decoded, isAdmin) {
+		return
+	}
 
 	if !isAdmin {
 		decoded, err := t.decodeQuery(callbackQuery.Data)
@@ -2168,8 +2171,7 @@ func (t *Tgbot) SendAnswer(chatId int64, msg string, isAdmin bool) {
 		),
 		tu.InlineKeyboardRow(
 			tu.InlineKeyboardButton(t.I18nBot("pages.settings.subSettings")).WithCallbackData(t.encodeQuery("admin_client_sub_links")),
-			tu.InlineKeyboardButton(t.I18nBot("subscription.individualLinks")).WithCallbackData(t.encodeQuery("admin_client_individual_links")),
-			tu.InlineKeyboardButton(t.I18nBot("qrCode")).WithCallbackData(t.encodeQuery("admin_client_qr_links")),
+			tu.InlineKeyboardButton(t.I18nBot("tgbot.connectionMenu")).WithCallbackData(t.encodeQuery("connection_clients")),
 		),
 		// TODOOOOOOOOOOOOOO: Add restart button here.
 	)
@@ -2180,10 +2182,7 @@ func (t *Tgbot) SendAnswer(chatId int64, msg string, isAdmin bool) {
 		),
 		tu.InlineKeyboardRow(
 			tu.InlineKeyboardButton(t.I18nBot("pages.settings.subSettings")).WithCallbackData(t.encodeQuery("client_sub_links")),
-			tu.InlineKeyboardButton(t.I18nBot("subscription.individualLinks")).WithCallbackData(t.encodeQuery("client_individual_links")),
-		),
-		tu.InlineKeyboardRow(
-			tu.InlineKeyboardButton(t.I18nBot("qrCode")).WithCallbackData(t.encodeQuery("client_qr_links")),
+			tu.InlineKeyboardButton(t.I18nBot("tgbot.connectionMenu")).WithCallbackData(t.encodeQuery("connection_clients")),
 		),
 	)
 
@@ -2384,10 +2383,7 @@ func (t *Tgbot) sendClientSubLinks(chatId int64, email string) {
 	}
 	inlineKeyboard := tu.InlineKeyboard(
 		tu.InlineKeyboardRow(
-			tu.InlineKeyboardButton(t.I18nBot("subscription.individualLinks")).WithCallbackData(t.encodeQuery("client_individual_links "+email)),
-		),
-		tu.InlineKeyboardRow(
-			tu.InlineKeyboardButton(t.I18nBot("qrCode")).WithCallbackData(t.encodeQuery("client_qr_links "+email)),
+			tu.InlineKeyboardButton(t.I18nBot("tgbot.connectionMenu")).WithCallbackData(t.encodeQuery("connection_inbounds " + email)),
 		),
 	)
 	t.SendMsgToTgbot(chatId, msg, inlineKeyboard)
@@ -2481,6 +2477,13 @@ func (t *Tgbot) SendMsgToTgbotAdmins(msg string, replyMarkup ...telego.ReplyMark
 
 // SendReport sends a periodic report to admin chats.
 func (t *Tgbot) SendReport() {
+	backupEnabled, err := t.settingService.GetTgBotBackup()
+	if err == nil && backupEnabled {
+		if err := t.SendBackupToAdmins(); err != nil {
+			t.SendMsgToTgbotAdmins(t.I18nBot("tgbot.answers.errorOperation"))
+		}
+		return
+	}
 	runTime, err := t.settingService.GetTgbotRuntime()
 	if err == nil && len(runTime) > 0 {
 		msg := ""
@@ -2493,25 +2496,30 @@ func (t *Tgbot) SendReport() {
 	t.SendMsgToTgbotAdmins(info)
 
 	t.sendExhaustedToAdmins()
-
-	backupEnable, err := t.settingService.GetTgBotBackup()
-	if err == nil && backupEnable {
-		t.SendBackupToAdmins()
-	}
 }
 
-// SendBackupToAdmins sends a database backup to admin chats.
-func (t *Tgbot) SendBackupToAdmins() {
-	if !t.IsRunning() {
-		return
+// SendBackupToAdmins builds one archive for all configured operator chats.
+func (t *Tgbot) SendBackupToAdmins() error {
+	tgBotMutex.Lock()
+	recipients := slices.Clone(adminIds)
+	running := isRunning
+	tgBotMutex.Unlock()
+	if !running || len(recipients) == 0 {
+		return errors.New("Telegram backup has no active operator chat")
 	}
-	for i, adminId := range adminIds {
-		t.sendBackup(int64(adminId))
-		// Add delay between sends to avoid Telegram rate limits
-		if i < len(adminIds)-1 {
-			time.Sleep(1 * time.Second)
+	data, err := t.serverService.BuildPanelBackup()
+	if err != nil {
+		return err
+	}
+	report := t.telegramBackupReport(time.Now())
+	var deliveryErr error
+	for i, chatID := range recipients {
+		deliveryErr = errors.Join(deliveryErr, t.sendPanelBackup(chatID, data, report))
+		if i < len(recipients)-1 {
+			time.Sleep(time.Second)
 		}
 	}
+	return deliveryErr
 }
 
 // sendExhaustedToAdmins sends notifications about exhausted clients to admins.
@@ -2772,6 +2780,9 @@ func (t *Tgbot) clientInfoMsg(
 		output += t.I18nBot("tgbot.messages.download", "Download=="+common.FormatTraffic(traffic.Down))
 		output += t.I18nBot("tgbot.messages.total", "UpDown=="+common.FormatTraffic((traffic.Up+traffic.Down)), "Total=="+total)
 	}
+	if printTraffic {
+		output += t.telegramClientRenewalDetails(traffic.Email)
+	}
 	if printRefreshed {
 		output += t.I18nBot("tgbot.messages.refreshedOn", "Time=="+t.formatMessageTime(time.Now()))
 	}
@@ -2805,15 +2816,10 @@ func (t *Tgbot) getClientUsage(chatId int64, tgUserID int64, email ...string) {
 		return
 	}
 
-	output := ""
 	for _, traffic := range traffics {
-		output += t.clientInfoMsg(traffic, true, true, true, true, true, false) + "\r\n\r\n"
+		t.SendMsgToTgbot(chatId, t.clientInfoMsg(traffic, true, true, true, true, true, true))
 	}
-
-	output += t.I18nBot("tgbot.messages.refreshedOn", "Time=="+t.formatMessageTime(time.Now()))
-	t.SendMsgToTgbot(chatId, output)
-	output = t.I18nBot("tgbot.commands.pleaseChoose")
-	t.SendAnswer(chatId, output, false)
+	t.SendAnswer(chatId, t.I18nBot("tgbot.commands.pleaseChoose"), false)
 }
 
 // searchClientIps searches and sends client IP addresses for the given email.
@@ -2966,8 +2972,7 @@ func (t *Tgbot) searchClient(chatId int64, email string, messageID ...int) {
 			tu.InlineKeyboardButton(t.I18nBot("subscription.title")).WithCallbackData(t.encodeQuery("client_sub_links "+email)),
 		),
 		tu.InlineKeyboardRow(
-			tu.InlineKeyboardButton(t.I18nBot("qrCode")).WithCallbackData(t.encodeQuery("client_qr_links "+email)),
-			tu.InlineKeyboardButton(t.I18nBot("subscription.individualLinks")).WithCallbackData(t.encodeQuery("client_individual_links "+email)),
+			tu.InlineKeyboardButton(t.I18nBot("tgbot.connectionMenu")).WithCallbackData(t.encodeQuery("connection_inbounds "+email)),
 		),
 		tu.InlineKeyboardRow(
 			tu.InlineKeyboardButton(t.I18nBot("tgbot.buttons.refresh")).WithCallbackData(t.encodeQuery("client_refresh "+email)),
@@ -3225,45 +3230,42 @@ func (t *Tgbot) onlineClients(chatId int64, page, messageID int) {
 	}
 }
 
-// sendBackup sends a backup of the database and configuration files.
-func (t *Tgbot) sendBackup(chatId int64) {
-	output := t.I18nBot("tgbot.messages.backupTime", "Time=="+t.formatMessageTime(time.Now()))
-	t.SendMsgToTgbot(chatId, output)
+// sendBackup sends the same archive exported by the web panel.
+func (t *Tgbot) sendBackup(chatID int64) {
+	data, err := t.serverService.BuildPanelBackup()
+	if err == nil {
+		err = t.sendPanelBackup(chatID, data, t.telegramBackupReport(time.Now()))
+	}
+	if err != nil {
+		logger.Error("Telegram panel backup:", err)
+		t.SendMsgToTgbot(chatID, t.I18nBot("tgbot.answers.errorOperation"))
+	}
+}
 
+func (t *Tgbot) sendPanelBackup(chatID int64, data []byte, messages []string) error {
+	document := tu.Document(tu.ID(chatID), tu.FileFromBytes(data, "vpn-ui-backup"+PanelBackupExtension(data)))
+	document.Caption, document.ParseMode = messages[0], telego.ModeHTML
+	document.ProtectContent = true
+	if err := telegramSendDocument(document); err != nil {
+		return errors.New("Telegram did not accept the backup document")
+	}
+	for _, message := range messages[1:] {
+		t.SendMsgToTgbot(chatID, message)
+	}
+	return nil
+}
+
+func telegramSendDocument(document *telego.SendDocumentParams) error {
 	tgBotMutex.Lock()
 	client := bot
 	tgBotMutex.Unlock()
 	if client == nil {
-		return
+		return errors.New("Telegram bot is unavailable")
 	}
-
-	send := func(data []byte, name string) error {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		_, err := client.SendDocument(ctx, tu.Document(tu.ID(chatId), tu.FileFromBytes(data, name)))
-		return err
-	}
-	db, err := t.serverService.GetDb()
-	if err == nil {
-		err = send(db, filepath.Base(config.GetDBPath()))
-	}
-	if err != nil {
-		logger.Error("Telegram database backup:", err)
-		t.SendMsgToTgbot(chatId, t.I18nBot("tgbot.answers.errorOperation"))
-	}
-
-	xrayConfig, err := t.serverService.GetConfigJson()
-	if err == nil {
-		var data []byte
-		data, err = json.MarshalIndent(xrayConfig, "", "  ")
-		if err == nil {
-			err = send(data, "config.json")
-		}
-	}
-	if err != nil {
-		logger.Error("Telegram Xray config backup:", err)
-		t.SendMsgToTgbot(chatId, t.I18nBot("tgbot.answers.errorOperation"))
-	}
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	_, err := client.SendDocument(ctx, document)
+	return err
 }
 
 // sendBanLogs sends the ban logs to the specified chat.

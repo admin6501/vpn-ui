@@ -1,11 +1,13 @@
 package controller
 
 import (
+	"archive/zip"
 	"bytes"
 	"encoding/json"
 	"errors"
 	"mime/multipart"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -112,5 +114,42 @@ func TestRestoreSchedulesRestartInAuthorizedRequestAfterCredentialReplacement(t 
 	ctrl.restartAfterRestore = func(time.Duration) error { return errors.New("restart unavailable") }
 	if result := post(snapshots[0]); result["success"] != false {
 		t.Fatal("restart failure was hidden", result)
+	}
+}
+
+func TestManualPanelBackupDownloadsArchiveAndPreservesLegacyDB(t *testing.T) {
+	newPermTestDB(t)
+	t.Cleanup(func() { _ = database.CloseDB() })
+	t.Setenv("VPNUI_DB_FOLDER", t.TempDir())
+	t.Setenv("VPNUI_BACKUP_PASSWORD_FILE", "")
+	router := gin.New()
+	router.Use(withUser(&model.User{Enable: true, IsSuperAdmin: true, IsPanelOwner: true}))
+	(&ServerController{}).initRouter(router.Group("/panel/api/server"))
+	download := func(query string) *httptest.ResponseRecorder {
+		t.Helper()
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, httptest.NewRequest("GET", "/panel/api/server/getDb"+query, nil))
+		if w.Code != 200 {
+			t.Fatalf("unexpected download status: %d", w.Code)
+		}
+		return w
+	}
+	full := download("?format=zip&time=false")
+	archive, err := zip.NewReader(bytes.NewReader(full.Body.Bytes()), int64(full.Body.Len()))
+	if err != nil || len(archive.File) < 3 || !strings.HasSuffix(full.Header().Get("Content-Disposition"), ".zip") ||
+		full.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("incomplete or mislabelled backup response: %v", err)
+	}
+	names := map[string]bool{}
+	for _, entry := range archive.File {
+		names[entry.Name] = true
+	}
+	if !names["panel.db"] || !names["cert/"] || !names["manifest.json"] {
+		t.Fatal("manual backup is missing its database, certificate tree, or manifest")
+	}
+	raw := download("")
+	if !bytes.HasPrefix(raw.Body.Bytes(), []byte("SQLite format 3\x00")) ||
+		!strings.HasSuffix(raw.Header().Get("Content-Disposition"), ".db") {
+		t.Fatal("legacy database endpoint is no longer compatible")
 	}
 }

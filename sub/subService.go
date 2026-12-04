@@ -141,13 +141,13 @@ func (s *SubService) GetPageSubs(subId string, host string) ([]string, int64, xr
 }
 
 // getSubs renders links and cards on the instance created by forResponse.
-func (s *SubService) getSubs(subId string, host string, page bool, onlyEmail string, cards *[]nativeConnection) ([]string, int64, xray.ClientTraffic, error) {
+func (s *SubService) getSubs(subId string, host string, page bool, onlyEmail string, cards *[]nativeConnection, visitors ...func(*model.Inbound, model.Client, string)) ([]string, int64, xray.ClientTraffic, error) {
 	s.address = host
 	s.showInfo = s.showInfo || page
 	var result []string
 	var traffic xray.ClientTraffic
 	usage := newSubUsage()
-	inbounds, err := s.getInboundsBySubId(subId)
+	inbounds, err := s.getInboundsBySubId(subId, len(visitors) > 0)
 	if err != nil {
 		return nil, 0, traffic, err
 	}
@@ -205,6 +205,9 @@ func (s *SubService) getSubs(subId string, host string, page bool, onlyEmail str
 					if link != "" {
 						result = append(result, link)
 					}
+					for _, visit := range visitors {
+						visit(inbound, client, link)
+					}
 				}
 			}
 		}
@@ -228,7 +231,7 @@ func (s *SubService) getSubs(subId string, host string, page bool, onlyEmail str
 // "Error!", not just the one broken inbound's. Guarding the argument itself rather
 // than adding a WHERE term is deliberate: a WHERE term only works while the planner
 // happens to evaluate it first.
-func (s *SubService) getInboundsBySubId(subId string) ([]*model.Inbound, error) {
+func (s *SubService) getInboundsBySubId(subId string, includeManual ...bool) ([]*model.Inbound, error) {
 	db := database.GetDB()
 	var inbounds []*model.Inbound
 	// allow "hysteria2" so imports stored with the literal v2 protocol
@@ -245,9 +248,9 @@ func (s *SubService) getInboundsBySubId(subId string) ([]*model.Inbound, error) 
 			JSON_EACH(CASE WHEN JSON_VALID(inbounds.settings)
 				THEN JSON_EXTRACT(inbounds.settings, '$.clients') ELSE '[]' END) AS client
 		WHERE
-			protocol in ('vmess','vless','trojan','shadowsocks','hysteria','hysteria2','anytls','tuic','naive','mtproto','ssh','wg-c','awg','gre','openvpn','l2tp','pptp','openconnect','sstp','ikev2')
+			(protocol in ('vmess','vless','trojan','shadowsocks','hysteria','hysteria2','anytls','tuic','naive','mtproto','ssh','wg-c','awg','gre','openvpn','l2tp','pptp','openconnect','sstp','ikev2') OR (? AND protocol IN ('wireguard','http','mixed','tunnel')))
 			AND JSON_EXTRACT(client.value, '$.subId') = ? AND enable = ?
-	)`, subId, true).Order("id ASC").Find(&inbounds).Error
+	)`, len(includeManual) > 0 && includeManual[0], subId, true).Order("id ASC").Find(&inbounds).Error
 	if err != nil {
 		return nil, err
 	}

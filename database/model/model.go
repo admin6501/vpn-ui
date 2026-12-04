@@ -705,6 +705,7 @@ type Account struct {
 	AutoRenewActorID     int    `json:"-" gorm:"->;not null;default:0"`
 	AutoRenewLimit       int    `json:"autoRenewLimit" gorm:"->;not null;default:0"`
 	AutoRenewCount       int    `json:"autoRenewCount" gorm:"->;not null;default:0"`
+	AutoRenewReservedAt  int64  `json:"autoRenewReservedAt" gorm:"->;not null;default:0"`
 	AutoRenewQuota       *int64 `json:"autoRenewQuota" gorm:"->"`
 	AutoRenewDuration    *int64 `json:"autoRenewDuration" gorm:"->"`
 	// NO gorm default, deliberately. `default:1` makes GORM treat Go's false as

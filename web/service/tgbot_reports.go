@@ -1,12 +1,16 @@
 package service
 
 import (
+	"fmt"
+	"github.com/mhsanaei/3x-ui/v2/util/common"
+	"html"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/mhsanaei/3x-ui/v2/database"
 	"github.com/mhsanaei/3x-ui/v2/database/model"
+	"github.com/mhsanaei/3x-ui/v2/logger"
 	"github.com/mhsanaei/3x-ui/v2/xray"
 )
 
@@ -161,4 +165,123 @@ func (t *Tgbot) telegramSubscriptionOwnedBy(email string, id int64) bool {
 		}
 	}
 	return true
+}
+
+// telegramBackupReport uses the web reports' eligibility filters. Backup
+// recipients are panel operators, so the report includes all account owners.
+func (t *Tgbot) telegramBackupReport(now time.Time) []string {
+	title := t.I18nBot("tgbot.messages.backupTime", "Time=="+t.formatMessageTime(now))
+	serverName, _ := t.settingService.GetServerName()
+	if strings.TrimSpace(serverName) == "" {
+		serverName = hostname
+	}
+	title += "\n" + t.I18nBot("tgbot.messages.hostname", "Hostname=="+html.EscapeString(serverName))
+	var quota, validity []ClientThresholdRow
+	quotaErr := lowQuotaQuery(now).Select("a.id,a.email," + lowQuotaRemainingSQL + " AS remaining").Order("a.id").Scan(&quota).Error
+	validityErr := lowValidityQuery(now).Select("a.id,a.email," + thresholdExpirySQL + " AS expiry_time").Order("a.id").Scan(&validity).Error
+
+	messages := []string{strings.TrimSpace(title)}
+	appendLine := func(line string) {
+		index := len(messages) - 1
+		limit := 950 // Telegram document captions allow 1024 characters.
+		if index > 0 {
+			limit = 1900 // keep a continuation intact in SendMsgToTgbot.
+		}
+		if len(messages[index])+len(line)+1 <= limit {
+			messages[index] += "\n" + line
+		} else {
+			messages = append(messages, line)
+		}
+	}
+	if schedule, err := t.settingService.GetTgbotRuntime(); err == nil && schedule != "" {
+		appendLine(strings.TrimSpace(t.I18nBot("tgbot.messages.report", "RunTime=="+html.EscapeString(schedule))))
+	}
+	inbounds, err := t.inboundService.GetAllInbounds()
+	if err == nil {
+		active := 0
+		for _, inbound := range inbounds {
+			if inbound.Enable {
+				active++
+			}
+		}
+		appendLine(fmt.Sprintf("%s %d/%d", t.I18nBot("tgbot.inbounds"), active, len(inbounds)))
+	}
+	for _, report := range []struct {
+		title string
+		rows  []ClientThresholdRow
+		err   error
+	}{
+		{"tgbot.backupLowQuota", quota, quotaErr},
+		{"tgbot.backupLowValidity", validity, validityErr},
+	} {
+		label := t.I18nBot(report.title)
+		if report.err != nil {
+			logger.Warning("Telegram backup report:", report.err)
+			appendLine("\n<b>" + label + "</b>")
+			appendLine(t.I18nBot("tgbot.answers.errorOperation"))
+			continue
+		}
+		appendLine(fmt.Sprintf("\n<b>%s (%d)</b>", label, len(report.rows)))
+		if len(report.rows) == 0 {
+			appendLine(t.I18nBot("tgbot.backupNoResults"))
+		}
+		for _, row := range report.rows {
+			value := common.FormatTraffic(row.Remaining)
+			if row.ExpiryTime > 0 {
+				value = t.formatMessageTime(time.UnixMilli(row.ExpiryTime))
+			}
+			name := []rune(strings.Join(strings.Fields(row.Email), " "))
+			if len(name) > 160 {
+				name = append(name[:160], '…')
+			}
+			appendLine("• " + html.EscapeString(string(name)) + " — " + value)
+		}
+	}
+	for _, line := range strings.Split(strings.TrimSpace(t.sendServerUsage()), "\n") {
+		line = strings.TrimSpace(line)
+		if line != "" && len(line) < 950 {
+			appendLine(line)
+		}
+	}
+	return messages
+}
+
+func (t *Tgbot) telegramClientRenewalDetails(email string) string {
+	account, err := (&AccountService{}).GetAccountByEmail(email)
+	if err != nil || account == nil {
+		// Legacy entries without a central account do not have renewal data.
+		return ""
+	}
+	status := t.I18nBot("tgbot.renewalDisabled")
+	if account.AutoRenew {
+		status = t.I18nBot("tgbot.renewalEnabled")
+	}
+	lines := []string{
+		"",
+		t.I18nBot("tgbot.autoRenewStatus") + " " + status,
+		fmt.Sprintf("%s %d", t.I18nBot("tgbot.autoRenewUsed"), account.AutoRenewCount),
+	}
+	if account.AutoRenewLimit > 0 {
+		lines = append(lines,
+			fmt.Sprintf("%s %d", t.I18nBot("tgbot.autoRenewRemaining"), max(0, account.AutoRenewLimit-account.AutoRenewCount)),
+			fmt.Sprintf("%s %d", t.I18nBot("tgbot.autoRenewLimit"), account.AutoRenewLimit))
+	} else {
+		lines = append(lines, t.I18nBot("tgbot.autoRenewLimit")+" "+t.I18nBot("tgbot.unlimited"))
+	}
+	reservation := t.I18nBot("tgbot.backupNoReservation")
+	if account.AutoRenew && account.AutoRenewReservedAt > 0 {
+		reservation = t.I18nBot("tgbot.reservationSaved") + "\n" + t.formatMessageTime(time.UnixMilli(account.AutoRenewReservedAt))
+		plan := AutoRenewPlan{Quota: account.AutoRenewQuota, Duration: account.AutoRenewDuration}
+		if quota, duration, err := plan.PackageFor(account); err == nil {
+			quotaLabel, durationLabel := t.I18nBot("tgbot.unlimited"), t.I18nBot("tgbot.unlimited")
+			if quota > 0 {
+				quotaLabel = common.FormatTraffic(quota)
+			}
+			if duration > 0 {
+				durationLabel = (time.Duration(duration) * time.Millisecond).String()
+			}
+			reservation += " | " + quotaLabel + " | " + durationLabel
+		}
+	}
+	return strings.Join(append(lines, t.I18nBot("tgbot.reservationStatus")+" "+reservation, ""), "\n")
 }

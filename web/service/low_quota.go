@@ -19,18 +19,30 @@ type ClientThresholdRow struct {
 const lowQuotaRemainingSQL = "t.total-COALESCE(t.up,0)-COALESCE(t.down,0)"
 
 func lowQuotaClients(user *model.User) *gorm.DB {
+	return scopeThresholdClients(lowQuotaQuery(time.Now()), user)
+}
+
+func lowQuotaQuery(now time.Time) *gorm.DB {
 	return database.GetDB().Table("accounts a").
 		Joins("JOIN client_traffics t ON LOWER(TRIM(t.email))=LOWER(TRIM(a.email))").
 		Where("a.enable AND NOT a.representative_blocked AND t.total>0 AND "+lowQuotaRemainingSQL+">0 AND "+lowQuotaRemainingSQL+"<?", 1<<30).
-		Where("(t.expiry_time<=0 OR t.expiry_time>?) AND "+database.ActivityOwnerSQL+"=?", time.Now().UnixMilli(), user.Id)
+		Where("(t.expiry_time<=0 OR t.expiry_time>?)", now.UnixMilli())
 }
 
 const thresholdExpirySQL = "COALESCE(t.expiry_time,a.expiry_time)"
 
+func scopeThresholdClients(query *gorm.DB, user *model.User) *gorm.DB {
+	return query.Where(database.ActivityOwnerSQL+"=?", user.Id)
+}
+
 func lowValidityClients(user *model.User, now time.Time) *gorm.DB {
+	return scopeThresholdClients(lowValidityQuery(now), user)
+}
+
+func lowValidityQuery(now time.Time) *gorm.DB {
 	return database.GetDB().Table("accounts a").
 		Joins("LEFT JOIN client_traffics t ON LOWER(TRIM(t.email))=LOWER(TRIM(a.email))").
-		Where("a.enable AND NOT a.representative_blocked AND "+database.ActivityOwnerSQL+"=?", user.Id).
+		Where("a.enable AND NOT a.representative_blocked").
 		Where(thresholdExpirySQL+">? AND "+thresholdExpirySQL+"<=?", now.UnixMilli(), now.Add(24*time.Hour).UnixMilli()).
 		Where("(COALESCE(t.total,a.total_gb)<=0 OR COALESCE(t.total,a.total_gb)>COALESCE(t.up,0)+COALESCE(t.down,0))")
 }

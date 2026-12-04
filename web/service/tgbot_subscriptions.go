@@ -75,7 +75,7 @@ func (t *Tgbot) telegramBrandSignature() string {
 func (t *Tgbot) telegramUserFooter() string {
 	support := ""
 	if username := t.supportUsername(); username != "" {
-		support = "\n\n👤 " + username
+		support = "\n\n👤 " + t.I18nBot("tgbot.supportContact") + " " + username
 	}
 	return support + t.telegramBrandSignature()
 }

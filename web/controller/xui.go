@@ -91,6 +91,7 @@ func (a *XUIController) index(c *gin.Context) {
 	html(c, "index.html", "pages.index.title", gin.H{
 		"backup_panel_name": panelName,
 		"backup_domain":     domain,
+		"backup_extension":  service.PanelBackupPreviewExtension(),
 	})
 }
 

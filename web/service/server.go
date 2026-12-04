@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"mime/multipart"
@@ -1158,18 +1159,26 @@ func (s *ServerService) GetConfigJson() (any, error) {
 }
 
 func (s *ServerService) GetDb() ([]byte, error) {
-	// Both manual downloads and Telegram use this consistent SQLite snapshot,
-	// including committed WAL pages and all panel tables.
-	dir, err := os.MkdirTemp("", "vpn-ui-db-backup-")
+	path, cleanup, err := panelDatabaseSnapshot()
 	if err != nil {
 		return nil, err
 	}
-	defer os.RemoveAll(dir)
+	defer cleanup()
+	return os.ReadFile(path)
+}
+
+func panelDatabaseSnapshot() (string, func(), error) {
+	dir, err := os.MkdirTemp("", "vpn-ui-db-backup-")
+	if err != nil {
+		return "", nil, err
+	}
+	cleanup := func() { _ = os.RemoveAll(dir) }
 	path := filepath.Join(dir, "panel.db")
 	if err := database.GetDB().Exec("VACUUM INTO ?", path).Error; err != nil {
-		return nil, err
+		cleanup()
+		return "", nil, err
 	}
-	return os.ReadFile(path)
+	return path, cleanup, nil
 }
 
 // BackupNameOptions selects which components a backup filename carries. A struct
@@ -1297,6 +1306,36 @@ func sanitizeBackupNamePart(part string) string {
 func (s *ServerService) ImportDB(file multipart.File) error {
 	databaseImportMu.Lock()
 	defer databaseImportMu.Unlock()
+	var magic [4]byte
+	if _, err := file.ReadAt(magic[:], 0); err != nil {
+		return err
+	}
+	format := string(magic[:])
+	if format == "PK\x03\x04" || format == panelBackupEncryptedMagic {
+		size, err := file.Seek(0, io.SeekEnd)
+		if err != nil {
+			return err
+		}
+		if size > maxPanelBackupBytes {
+			return fmt.Errorf("uploaded panel backup exceeds the size limit")
+		}
+		if format == panelBackupEncryptedMagic {
+			data := make([]byte, size)
+			if _, err = file.ReadAt(data, 0); err != nil {
+				return err
+			}
+			archive, err := openProtectedPanelBackup(data)
+			if err != nil {
+				return err
+			}
+			return s.importPanelBackup(bytes.NewReader(archive), int64(len(archive)))
+		}
+		return s.importPanelBackup(file, size)
+	}
+	return s.importNativeDB(file, nil)
+}
+
+func (s *ServerService) importNativeDB(file multipart.File, installSSL func() (func() error, error)) error {
 	// Check if the file is a SQLite database
 	isValidDb, err := database.IsSQLiteDB(file)
 	if err != nil {
@@ -1420,12 +1459,23 @@ func (s *ServerService) ImportDB(file multipart.File) error {
 	}
 	ReconcileAllWireguardXrayKeys()
 
+	var restoreSSL func() error
+	if installSSL != nil {
+		restoreSSL, err = installSSL()
+		if err != nil {
+			return s.rollbackDBRestore(fallbackPath, fmt.Errorf("installing restored certificates: %w", err))
+		}
+	}
+
 	// Regenerate L2TP/PPTP on-disk configs from the imported DB and restart services
 	s.l2tpService.InitL2tp()
 	s.pptpService.InitPptp()
 
 	// Start Xray
 	if err = s.RestartXrayService(); err != nil {
+		if restoreSSL != nil {
+			err = errors.Join(err, restoreSSL())
+		}
 		return s.rollbackDBRestore(fallbackPath, fmt.Errorf("starting restored Xray: %w", err))
 	}
 

@@ -2,6 +2,7 @@ package service
 
 import (
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -123,5 +124,41 @@ func TestTelegramBackupScheduleAndMessageTime(t *testing.T) {
 	}
 	if _, err := ParseTelegramSchedule("70 8 * * *"); err == nil {
 		t.Fatal("invalid minute accepted")
+	}
+}
+
+func TestTelegramClientDetailsShowOnlyTheAccountsPendingReservation(t *testing.T) {
+	accounts := newAccountsDB(t)
+	mk := func(email string) *model.Account {
+		t.Helper()
+		account, err := accounts.SaveAccountWithoutInbound(map[string]any{
+			"email": email, "enable": true, "totalGB": float64(10 * gb),
+			"renewalDuration": float64(30 * telegramDay),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return account
+	}
+	withPlan, withoutPlan := mk("reserved"), mk("auto-only")
+	quota, duration, limit := int64(20*gb), int64(30*telegramDay), 2
+	if err := accounts.ConfigureAutoRenewPlan(withPlan.Email, true, &limit, &AutoRenewPlan{Quota: &quota, Duration: &duration}); err != nil {
+		t.Fatal(err)
+	}
+	if err := accounts.SetAutoRenew(withoutPlan.Email, true); err != nil {
+		t.Fatal(err)
+	}
+	bot := &Tgbot{}
+	details := bot.telegramClientRenewalDetails(withPlan.Email)
+	if !strings.Contains(details, "20.00GB") || !strings.Contains(details, bot.I18nBot("tgbot.reservationSaved")) {
+		t.Fatalf("missing actual reservation: %s", details)
+	}
+	other := bot.telegramClientRenewalDetails(withoutPlan.Email)
+	if !strings.Contains(other, bot.I18nBot("tgbot.renewalEnabled")) || !strings.Contains(other, bot.I18nBot("tgbot.backupNoReservation")) {
+		t.Fatalf("auto-renew without a plan was treated as a reservation: %s", other)
+	}
+	text := bot.clientInfoMsg(&xray.ClientTraffic{Email: withPlan.Email, Total: 10 * gb}, false, false, false, false, true, true)
+	if index := strings.Index(text, details); index <= 0 || strings.TrimSpace(text[index+len(details):]) == "" {
+		t.Fatalf("renewal and reservation must appear between traffic and its timestamp: %s", text)
 	}
 }

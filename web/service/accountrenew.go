@@ -164,6 +164,7 @@ func (s *AccountService) renewAccountTx(tx *gorm.DB, user *model.User, account *
 	}
 	if automatic {
 		updates["updated_at"] = now
+		updates["auto_renew_reserved_at"] = 0
 		updates["auto_renew_count"] = gorm.Expr("auto_renew_count + 1")
 		updates["auto_renew"] = gorm.Expr("auto_renew_limit = 0 OR auto_renew_count + 1 < auto_renew_limit")
 		result := tx.Table("accounts").Where("id=? AND auto_renew AND (auto_renew_limit=0 OR auto_renew_count<auto_renew_limit)", account.Id).

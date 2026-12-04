@@ -983,3 +983,116 @@ func TestTelegramRendererFiltersSharedSubscriptionByAccount(t *testing.T) {
 		t.Fatal("renderer returned a different account's credential")
 	}
 }
+
+func TestTelegramConnectionProfilesStayScopedToAccountAndInbound(t *testing.T) {
+	newSubTestDB(t)
+	const token = "shared-token"
+	user := subClient("owner", token)
+	user["id"] = "owner-login"
+	other := subClient("other", token)
+	ownTrojan := seedSubInbound(t, model.Trojan, 20443, "Xray", user, other)
+	unowned := seedSubInbound(t, model.Trojan, 21443, "Other user", other)
+	l2tp := seedSubInbound(t, model.L2TP, 21701, "L2TP", user, other)
+	pptp := seedSubInbound(t, model.PPTP, 21723, "PPTP", user, other)
+	sstp := seedSubInbound(t, model.SSTP, 22443, "SSTP", user, other)
+	server := &Server{}
+	profiles, err := server.TelegramAccountConnections(token, "owner", "vpn.example.test", 0)
+	if err != nil || len(profiles) != 4 {
+		t.Fatalf("wrong inbound list: %v, %v", profiles, err)
+	}
+	for _, profile := range profiles {
+		if profile.ID == unowned.Id || len(profile.Links)+len(profile.Fields)+len(profile.Files) != 0 {
+			t.Fatal("account list contains unrelated inbound or secret material")
+		}
+	}
+	profiles, err = server.TelegramAccountConnections(token, "owner", "vpn.example.test", ownTrojan.Id)
+	if err != nil || len(profiles) != 1 || len(profiles[0].Links) != 1 || !strings.Contains(profiles[0].Links[0], "pw-owner") {
+		t.Fatalf("Xray selection has wrong profile: %+v, %v", profiles, err)
+	}
+	for _, id := range []int{l2tp.Id, pptp.Id, sstp.Id} {
+		profiles, err = server.TelegramAccountConnections(token, "owner", "vpn.example.test", id)
+		if err != nil || len(profiles) != 1 || len(profiles[0].Links) != 0 || len(profiles[0].Fields) != 3 {
+			t.Fatalf("native profile shape: %+v, %v", profiles, err)
+		}
+		fields := profiles[0].Fields
+		if !strings.HasPrefix(fields[0].Value, "vpn.example.test:") || fields[1].Value != "owner-login" || fields[2].Value != "pw-owner" {
+			t.Fatalf("native profile returned wrong credentials or address: %+v", fields)
+		}
+	}
+	if profiles, err := server.TelegramAccountConnections(token, "owner", "vpn.example.test", unowned.Id); err != nil || len(profiles) != 0 {
+		t.Fatalf("unassigned inbound was returned: %v, %v", profiles, err)
+	}
+}
+
+func TestTelegramOpenVPNProfileUsesActualCredentialsWithoutConfigInjection(t *testing.T) {
+	base := "client\nauth-user-pass\n<ca>\nbundle\n</ca>\n"
+	profile := telegramOpenVPNProfile(base, "owner", "secret")
+	if !strings.Contains(profile, "<auth-user-pass>\nowner\nsecret\n</auth-user-pass>\n") || !strings.Contains(profile, "<ca>\nbundle\n</ca>") {
+		t.Fatal("profile is missing account credentials or the original CA")
+	}
+	if got := telegramOpenVPNProfile(base, "name\n</auth-user-pass>", "secret"); got != base {
+		t.Fatal("profile accepted unsafe inline values")
+	}
+}
+
+func TestTelegramConnectionDownloadsGeneratedOpenVPNAndWireGuardFiles(t *testing.T) {
+	newSubTestDB(t)
+	const token = "shared-token"
+	user := subClient("owner", token)
+	user["id"] = "owner-login"
+	other := subClient("other", token)
+	openvpn := seedSubInbound(t, model.OPENVPN, 2194, "OpenVPN", user, other)
+	ca, _, _, _, crypt, err := (&service.OpenVpnService{}).GenerateSelfSignedCA()
+	if err != nil {
+		t.Fatal(err)
+	}
+	withSettings := func(inbound *model.Inbound, fields map[string]any) {
+		t.Helper()
+		var settings map[string]any
+		if err := json.Unmarshal([]byte(inbound.Settings), &settings); err != nil {
+			t.Fatal(err)
+		}
+		for key, value := range fields {
+			settings[key] = value
+		}
+		data, err := json.Marshal(settings)
+		if err != nil {
+			t.Fatal(err)
+		}
+		inbound.Settings = string(data)
+		if err := database.GetDB().Model(inbound).Update("settings", inbound.Settings).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	withSettings(openvpn, map[string]any{"caCert": ca, "tlsCrypt": crypt})
+	wireguard := seedSubInbound(t, model.WireGuard, 51820, "WG", user, other)
+	withSettings(wireguard, map[string]any{"clientNetwork": "10.10.0.0/24", "userLimit": 2})
+	if _, err := service.ReconcileWireguardXrayKeys(wireguard); err != nil {
+		t.Fatal(err)
+	}
+	if err := database.GetDB().Model(wireguard).Update("settings", wireguard.Settings).Error; err != nil {
+		t.Fatal(err)
+	}
+	server := &Server{}
+	profiles, err := server.TelegramAccountConnections(token, "owner", "vpn.example.test", openvpn.Id)
+	if err != nil || len(profiles) != 1 || len(profiles[0].Files) != 2 {
+		t.Fatalf("OpenVPN did not provide both transports: %v", err)
+	}
+	for _, file := range profiles[0].Files {
+		if file.QR || !strings.HasSuffix(file.Name, ".ovpn") || !strings.Contains(file.Content, "<ca>") ||
+			!strings.Contains(file.Content, "<tls-crypt>") || !strings.Contains(file.Content, "owner-login\npw-owner") ||
+			strings.Contains(file.Content, "pw-other") {
+			t.Fatal("wrong OpenVPN attachment")
+		}
+	}
+	profiles, err = server.TelegramAccountConnections(token, "owner", "vpn.example.test", wireguard.Id)
+	if err != nil || len(profiles) != 1 || len(profiles[0].Files) != 2 {
+		t.Fatalf("WireGuard did not provide device profiles: %v", err)
+	}
+	for _, file := range profiles[0].Files {
+		if !file.QR || !strings.HasSuffix(file.Name, ".conf") || !strings.Contains(file.Content, "PrivateKey = ") ||
+			!strings.Contains(file.Content, "Endpoint = vpn.example.test:51820") {
+			t.Fatal("wrong WireGuard attachment")
+		}
+	}
+}

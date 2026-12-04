@@ -631,15 +631,20 @@ func (a *ServerController) getConfigJson(c *gin.Context) {
 // plain navigation rather than an XHR, so Content-Disposition is the only place a
 // filename can come from, and the picker's choices have to travel as query params.
 func (a *ServerController) getDb(c *gin.Context) {
-	db, err := a.serverService.GetDb()
+	filename := a.serverService.BuildBackupFilename(backupNameOptions(c), browserHost(c))
+	var db []byte
+	var err error
+	if c.Query("format") == "zip" {
+		db, err = a.serverService.BuildPanelBackup()
+		filename = strings.TrimSuffix(filename, ".db") + service.PanelBackupExtension(db)
+		c.Header("Cache-Control", "no-store")
+	} else {
+		db, err = a.serverService.GetDb()
+	}
 	if err != nil {
 		jsonMsg(c, I18nWeb(c, "pages.index.getDatabaseError"), err)
 		return
 	}
-
-	// Still gated below: the builder sanitizes every component it assembles, but this
-	// endpoint's guarantee is the gate, not the caller's good manners.
-	filename := a.serverService.BuildBackupFilename(backupNameOptions(c), browserHost(c))
 
 	if !isValidFilename(filename) {
 		c.AbortWithError(http.StatusBadRequest, fmt.Errorf("invalid filename"))
@@ -690,6 +695,7 @@ func isValidFilename(filename string) bool {
 // importDB imports a database file and restarts the Xray service.
 func (a *ServerController) importDB(c *gin.Context) {
 	// Get the file from the request body
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 513<<20)
 	file, _, err := c.Request.FormFile("db")
 	if err != nil {
 		jsonMsg(c, I18nWeb(c, "pages.index.readDatabaseError"), err)
