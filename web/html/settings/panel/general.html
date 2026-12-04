@@ -137,7 +137,15 @@
             <template #title>{{ i18n "pages.settings.timeZone"}}</template>
             <template #description>{{ i18n "pages.settings.timeZoneDesc"}}</template>
             <template #control>
-                <a-input type="text" v-model="allSetting.timeLocation"></a-input>
+                <div id="panel-time-zone">
+                    <a-select v-model="allSetting.timeLocation" show-search option-filter-prop="value"
+                        :dropdown-class-name="themeSwitcher.currentTheme"
+                        aria-label='{{ i18n "pages.settings.timeZone" }}' style="width: 100%; direction: ltr">
+                        <a-select-option v-for="zone in panelTimeZones" :key="zone" :value="zone">[[ zone ]]</a-select-option>
+                        <a-select-option v-if="allSetting.timeLocation && !panelTimeZones.includes(allSetting.timeLocation)"
+                            :value="allSetting.timeLocation">[[ allSetting.timeLocation ]]</a-select-option>
+                    </a-select>
+                </div>
             </template>
         </a-setting-list-item>
         <a-setting-list-item paddings="small">

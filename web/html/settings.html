@@ -185,6 +185,7 @@
 <script src="{{ .base_path }}assets/qrcode/qrious2.min.js?{{ .asset_ver }}"></script>
 <script src="{{ .base_path }}assets/otpauth/otpauth.umd.min.js?{{ .asset_ver }}"></script>
 <script src="{{ .base_path }}assets/js/model/setting.js?{{ .asset_ver }}"></script>
+<script src="{{ .base_path }}assets/js/model/time-zones.js?{{ .asset_ver }}"></script>
 <script src="{{ .base_path }}assets/js/util/section-nav.js?{{ .asset_ver }}"></script>
 {{template "component/aSidebar" .}}
 {{template "component/aThemeSwitch" .}}
@@ -288,6 +289,7 @@
       inboundOptions: [],
       remarkModels: { i: 'Inbound', e: 'Email', o: 'Other' },
       remarkSeparators: [' ', '-', '_', '@', ':', '~', '|', ',', '.', '/'],
+      panelTimeZones,
       datepickerList: [{ name: 'Gregorian (Standard)', value: 'gregorian' }, { name: 'Jalalian (شمسی)', value: 'jalalian' }],
       remarkSample: '',
       defaultFragment: {
