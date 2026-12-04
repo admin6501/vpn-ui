@@ -72,27 +72,31 @@ func clientThresholdNotice(query *gorm.DB, order string) (ActivityNotice, error)
 }
 
 func (ActivityService) LowQuotaClients(user *model.User, before int64) ([]ClientThresholdRow, error) {
-	if !user.Can(model.PermAccessInbounds) {
-		return nil, nil
-	}
-	query := lowQuotaClients(user).Select("a.id,a.email,a.comment," + lowQuotaRemainingSQL + " AS remaining")
-	return clientThresholdPage(query, before)
+	return clientThresholdRows(user, time.Now(), false, before, ActivityPageSize+1)
 }
 
 func (ActivityService) LowValidityClients(user *model.User, before int64) ([]ClientThresholdRow, error) {
+	return clientThresholdRows(user, time.Now(), true, before, ActivityPageSize+1)
+}
+
+// A zero limit exports every matching row in the same order as the panel pages.
+func clientThresholdRows(user *model.User, now time.Time, validity bool, before int64, limit int) ([]ClientThresholdRow, error) {
 	if !user.Can(model.PermAccessInbounds) {
 		return nil, nil
 	}
-	query := lowValidityClients(user, time.Now()).Select("a.id,a.email,a.comment," + thresholdExpirySQL + " AS expiry_time")
-	return clientThresholdPage(query, before)
-}
-
-func clientThresholdPage(query *gorm.DB, before int64) ([]ClientThresholdRow, error) {
-	var rows []ClientThresholdRow
+	query := lowQuotaQuery(now).Select("a.id,a.email,a.comment," + lowQuotaRemainingSQL + " AS remaining")
+	if validity {
+		query = lowValidityQuery(now).Select("a.id,a.email,a.comment," + thresholdExpirySQL + " AS expiry_time")
+	}
+	query = scopeThresholdClients(query, user).Order("a.id DESC")
 	if before > 0 {
 		query = query.Where("a.id<?", before)
 	}
-	err := query.Order("a.id DESC").Limit(ActivityPageSize + 1).Scan(&rows).Error
+	if limit > 0 {
+		query = query.Limit(limit)
+	}
+	var rows []ClientThresholdRow
+	err := query.Scan(&rows).Error
 	return rows, err
 }
 

@@ -18,6 +18,7 @@ import (
 
 	"github.com/mhsanaei/3x-ui/v2/config"
 	"github.com/mhsanaei/3x-ui/v2/database"
+	"github.com/mhsanaei/3x-ui/v2/database/model"
 	"github.com/mhsanaei/3x-ui/v2/logger"
 	"github.com/mhsanaei/3x-ui/v2/xray"
 	"github.com/op/go-logging"
@@ -236,20 +237,31 @@ func TestScheduledTelegramBackupSendsArchiveAndThresholdDetails(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Now()
+	db := database.GetDB()
+	var owner model.User
+	if err := db.Where("is_panel_owner").First(&owner).Error; err != nil {
+		t.Fatal(err)
+	}
+	delegate := model.User{Username: "backup-delegate", Enable: true}
+	if err := db.Create(&delegate).Error; err != nil {
+		t.Fatal(err)
+	}
 	for _, entry := range []struct {
 		email     string
 		enabled   bool
 		remaining int64
 		expiry    int64
+		ownerID   int
 	}{
-		{"near-both", true, gb / 2, now.Add(12 * time.Hour).UnixMilli()},
-		{"expired", true, gb / 2, now.Add(-time.Hour).UnixMilli()},
-		{"disabled", false, gb / 2, now.Add(time.Hour).UnixMilli()},
-		{"exact-quota", true, gb, now.Add(72 * time.Hour).UnixMilli()},
+		{"near-both", true, gb / 2, now.Add(12 * time.Hour).UnixMilli(), owner.Id},
+		{"expired", true, gb / 2, now.Add(-time.Hour).UnixMilli(), owner.Id},
+		{"disabled", false, gb / 2, now.Add(time.Hour).UnixMilli(), owner.Id},
+		{"delegate-near-both", true, gb / 2, now.Add(12 * time.Hour).UnixMilli(), delegate.Id},
+		{"exact-quota", true, gb, now.Add(72 * time.Hour).UnixMilli(), owner.Id},
 	} {
 		account, err := accounts.SaveAccountWithoutInbound(map[string]any{
 			"email": entry.email, "enable": entry.enabled, "totalGB": float64(2 * gb), "expiryTime": float64(entry.expiry),
-		})
+		}, entry.ownerID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -323,7 +335,14 @@ func TestScheduledTelegramBackupSendsArchiveAndThresholdDetails(t *testing.T) {
 	for len(deliveries) > 0 {
 		report += (<-deliveries).message
 	}
-	if strings.Count(report, "near-both") != 2 || strings.Contains(report, "exact-quota") || strings.Contains(report, "• disabled") || strings.Contains(report, "• expired") {
+	pages := ActivityService{}
+	quota, quotaErr := pages.LowQuotaClients(&owner, 0)
+	validity, validityErr := pages.LowValidityClients(&owner, 0)
+	if quotaErr != nil || validityErr != nil || len(quota) != 1 || len(validity) != 1 ||
+		quota[0].Email != "near-both" || validity[0].Email != "near-both" {
+		t.Fatalf("unexpected panel lists: quota=%v (%v), validity=%v (%v)", quota, quotaErr, validity, validityErr)
+	}
+	if strings.Count(report, "• near-both") != 2 || strings.Contains(report, "delegate-near-both") || strings.Contains(report, "exact-quota") || strings.Contains(report, "• disabled") || strings.Contains(report, "• expired") {
 		t.Fatalf("wrong threshold report clients: %s", report)
 	}
 }

@@ -2,7 +2,6 @@ package service
 
 import (
 	"fmt"
-	"github.com/mhsanaei/3x-ui/v2/util/common"
 	"html"
 	"slices"
 	"strings"
@@ -11,6 +10,7 @@ import (
 	"github.com/mhsanaei/3x-ui/v2/database"
 	"github.com/mhsanaei/3x-ui/v2/database/model"
 	"github.com/mhsanaei/3x-ui/v2/logger"
+	"github.com/mhsanaei/3x-ui/v2/util/common"
 	"github.com/mhsanaei/3x-ui/v2/xray"
 )
 
@@ -167,8 +167,7 @@ func (t *Tgbot) telegramSubscriptionOwnedBy(email string, id int64) bool {
 	return true
 }
 
-// telegramBackupReport uses the web reports' eligibility filters. Backup
-// recipients are panel operators, so the report includes all account owners.
+// telegramBackupReport exports the two Activity lists as seen by the panel owner.
 func (t *Tgbot) telegramBackupReport(now time.Time) []string {
 	title := t.I18nBot("tgbot.messages.backupTime", "Time=="+t.formatMessageTime(now))
 	serverName, _ := t.settingService.GetServerName()
@@ -176,9 +175,15 @@ func (t *Tgbot) telegramBackupReport(now time.Time) []string {
 		serverName = hostname
 	}
 	title += "\n" + t.I18nBot("tgbot.messages.hostname", "Hostname=="+html.EscapeString(serverName))
+	var owner model.User
+	ownerErr := database.GetDB().Where("is_panel_owner OR is_super_admin").
+		Order("is_panel_owner DESC, id ASC").First(&owner).Error
 	var quota, validity []ClientThresholdRow
-	quotaErr := lowQuotaQuery(now).Select("a.id,a.email," + lowQuotaRemainingSQL + " AS remaining").Order("a.id").Scan(&quota).Error
-	validityErr := lowValidityQuery(now).Select("a.id,a.email," + thresholdExpirySQL + " AS expiry_time").Order("a.id").Scan(&validity).Error
+	quotaErr, validityErr := ownerErr, ownerErr
+	if ownerErr == nil {
+		quota, quotaErr = clientThresholdRows(&owner, now, false, 0, 0)
+		validity, validityErr = clientThresholdRows(&owner, now, true, 0, 0)
+	}
 
 	messages := []string{strings.TrimSpace(title)}
 	appendLine := func(line string) {
