@@ -365,16 +365,32 @@ func persistClientActivity(events []clientActivityEvent, now time.Time) error {
 		for _, client := range clients {
 			byEmail[accountKey(client.Email)] = client
 		}
-		var purges []model.ClientActivityPurge
 		cutoff := now.Add(-clientActivityRetention).UnixMilli()
-		// A single read keeps the write batch consistent with a concurrent purge.
-		// The range cutoff excludes markers for connections outside retention.
-		if err := tx.Where("deleted_at >= ?", cutoff).Find(&purges).Error; err != nil {
-			return err
+		activeAccounts := make(map[int]bool)
+		var accountIDs []int
+		for _, event := range events {
+			client := byEmail[event.Email]
+			if client.ID != 0 && client.Epoch == event.Epoch && event.Start >= cutoff && event.Start <= now.UnixMilli()+5000 && !activeAccounts[client.ID] {
+				activeAccounts[client.ID] = true
+				accountIDs = append(accountIDs, client.ID)
+			}
 		}
+		if len(accountIDs) == 0 {
+			return nil
+		}
+
+		// Read only markers for accounts in this batch, in the same transaction
+		// as the activity writes so a concurrent purge still invalidates the batch.
 		byAccount := make(map[int][]model.ClientActivityPurge)
-		for _, purge := range purges {
-			byAccount[purge.AccountID] = append(byAccount[purge.AccountID], purge)
+		for start := 0; start < len(accountIDs); start += 400 {
+			ids := accountIDs[start:min(start+400, len(accountIDs))]
+			var purges []model.ClientActivityPurge
+			if err := tx.Where("account_id IN ? AND deleted_at >= ?", ids, cutoff).Find(&purges).Error; err != nil {
+				return err
+			}
+			for _, purge := range purges {
+				byAccount[purge.AccountID] = append(byAccount[purge.AccountID], purge)
+			}
 		}
 		inboundIDs := map[int]bool{}
 		socksTags := map[string]bool{}

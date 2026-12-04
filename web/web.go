@@ -311,6 +311,7 @@ func (s *Server) initRouter() (*gin.Engine, error) {
 	s.index = controller.NewIndexController(g)
 	s.panel = controller.NewXUIController(g)
 	s.api = controller.NewAPIController(g, s.customGeoService)
+	s.cron.AddFunc("@every 1s", s.api.EnableClientEditReconciliation())
 
 	// Initialize WebSocket hub
 	s.wsHub = websocket.NewHub()

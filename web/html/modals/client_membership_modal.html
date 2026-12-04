@@ -1444,6 +1444,9 @@
       // defaults it to the email for a membership it is creating).
       const m = ((this.row && this.row.memberships) || []).find(x => x.inboundId === ib.inboundId);
       const client = this.entryFor('mtproto', email, ib.inboundId);
+      const stored = m && this.storedBy && this.storedBy[ib.inboundId];
+      if (stored && email === this.row.email &&
+          !!stored.adtagEnable === client.adtagEnable && (stored.adtag || '') === client.adtag) return null;
       return await HttpUtil.post(
         '/panel/api/inbounds/updateClient/' + encodeURIComponent((m && m.clientId) || email),
         { id: ib.inboundId, inboundIds: ids, groupIds: this.selectedGroups.length ? this.selectedGroups : [''], settings: JSON.stringify({ clients: [client] }) });

@@ -190,10 +190,15 @@ func TestGroupsAdministratorGrantFailureRollsBackCredentialsAndPermissions(t *te
 		t.Fatal(err)
 	}
 	db := database.GetDB()
+	replacement := model.ClientGroup{Name: "Replacement grant"}
+	if err := db.Create(&replacement).Error; err != nil {
+		t.Fatal(err)
+	}
+	replacementIDs := []int{replacement.ID}
 	if err := db.Exec(`CREATE TRIGGER reject_admin_grant BEFORE INSERT ON admin_group_accesses BEGIN SELECT RAISE(ABORT,'grant failure'); END`).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.UpdateAdmin(admin.Id, AdminSpec{Username: "changed-name", Password: "changed-password", Enable: true, Permissions: model.PermPanelSettings, GroupIDs: &ids}); err == nil {
+	if err := svc.UpdateAdmin(admin.Id, AdminSpec{Username: "changed-name", Password: "changed-password", Enable: true, Permissions: model.PermPanelSettings, GroupIDs: &replacementIDs}); err == nil {
 		t.Fatal("expected failure")
 	}
 	var stored model.User

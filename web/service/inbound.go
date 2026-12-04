@@ -3,11 +3,15 @@
 package service
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"reflect"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -2023,6 +2027,8 @@ func (s *InboundService) AddInboundClientForAdmin(data *model.Inbound, ownerID i
 }
 
 func (s *InboundService) addInboundClient(data *model.Inbound, ownerID int, syncAccount bool, operation ...database.AccountAudit) (needRestart bool, err error) {
+	defer lockInboundClientMutation(data.Id)()
+
 	// Before anything parses the settings: interfaceClients below is spliced into the
 	// inbound's stored JSON verbatim, so an email left untrimmed here is persisted.
 	data.Settings = normalizeClientEmails(data.Settings)
@@ -2191,50 +2197,25 @@ func (s *InboundService) addInboundClient(data *model.Inbound, ownerID int, sync
 		tx.Rollback()
 		return false, err
 	}
+	derived := hasDerivedXrayInbound(oldInbound.Protocol)
+	needRestart = derived
 	defer func() {
 		if err == nil {
 			err = release()
 		}
 		if err != nil {
 			tx.Rollback()
-		} else {
-			err = tx.Commit().Error
+			return
+		}
+		if err = tx.Commit().Error; err == nil && !derived {
+			needRestart = applyLiveClientAdditions(oldInbound, oldSettings, clients) || needRestart
 		}
 	}()
 
-	derived := hasDerivedXrayInbound(oldInbound.Protocol)
-	needRestart = derived
-	var clientAPI xray.XrayAPI
-	if !derived {
-		_ = clientAPI.Init(p.GetAPIPort())
-		defer clientAPI.Close()
-	}
 	for _, client := range clients {
 		if len(client.Email) > 0 {
 			if err = s.AddClientStat(tx, data.Id, &client); err != nil {
 				return false, err
-			}
-			if client.Enable && !derived {
-				cipher := ""
-				if oldInbound.Protocol == "shadowsocks" {
-					cipher = oldSettings["method"].(string)
-				}
-				err1 := clientAPI.AddUser(string(oldInbound.Protocol), oldInbound.Tag, map[string]any{
-					"email":    client.Email,
-					"id":       client.ID,
-					"auth":     client.Auth,
-					"security": client.Security,
-					"flow":     client.Flow,
-					"password": client.Password,
-					"username": client.Username,
-					"cipher":   cipher,
-				})
-				if err1 == nil {
-					logger.Debug("Client added by api:", client.Email)
-				} else {
-					logger.Debug("Error in adding client by api:", err1)
-					needRestart = true
-				}
 			}
 		} else {
 			needRestart = true
@@ -2734,7 +2715,19 @@ func (s *InboundService) UpdateInboundClient(data *model.Inbound, clientId strin
 	return s.updateInboundClient(data, clientId, false, operation...)
 }
 
+var inboundClientMutationLocks [256]sync.Mutex
+
+// Serialize additions and edits on the same inbound through the live update.
+// SQLite is released before the live update, allowing unrelated writes to proceed.
+func lockInboundClientMutation(inboundID int) func() {
+	lock := &inboundClientMutationLocks[uint(inboundID)%uint(len(inboundClientMutationLocks))]
+	lock.Lock()
+	return lock.Unlock
+}
+
 func (s *InboundService) updateInboundClient(data *model.Inbound, clientId string, syncAccount bool, operation ...database.AccountAudit) (needRestart bool, err error) {
+	defer lockInboundClientMutation(data.Id)()
+
 	// TODO: check if TrafficReset field is updating
 	// Before anything parses the settings: interfaceClients[0] below replaces the
 	// stored client verbatim, so an email left untrimmed here is persisted.
@@ -2866,6 +2859,10 @@ func (s *InboundService) updateInboundClient(data *model.Inbound, clientId strin
 		return false, err
 	}
 	settingsClients := oldSettings["clients"].([]any)
+	oldEntry, _ := settingsClients[clientIndex].(map[string]any)
+	newEntry, _ := interfaceClients[0].(map[string]any)
+	metadataFields := []string{"comment", "tgId", "subId"}
+	skipLiveUpdate := clientEditOnlyChangesFields(oldEntry, newEntry, metadataFields...)
 	// Preserve created_at and set updated_at for the replacing client
 	var preservedCreated any
 	// The account's pool slot is carried from the entry being replaced, by POSITION not
@@ -2918,20 +2915,35 @@ func (s *InboundService) updateInboundClient(data *model.Inbound, clientId strin
 		}
 		if err != nil {
 			tx.Rollback()
-		} else {
-			err = tx.Commit().Error
+			return
+		}
+		if err = tx.Commit().Error; err == nil && (!skipLiveUpdate || hasDerivedXrayInbound(oldInbound.Protocol)) {
+			needRestart = applyLiveClientEdit(oldInbound, oldSettings, oldClients[clientIndex], clients[0]) || needRestart
 		}
 	}()
 
 	if len(clients[0].Email) > 0 {
 		if len(oldEmail) > 0 {
+			if !skipLiveUpdate && !hasDerivedXrayInbound(oldInbound.Protocol) &&
+				clientLimitExtension(oldClients[clientIndex], clients[0]) &&
+				clientEditOnlyChangesFields(oldEntry, newEntry, append(metadataFields, "totalGB", "expiryTime", "renewalDuration")...) {
+				// A depleted or disabled live user may need restoring. Extend
+				// already-active users in SQLite without removing and re-adding them.
+				var active int64
+				err = tx.Model(&xray.ClientTraffic{}).Where("email = ? AND enable = ? AND (total = 0 OR up + down < total) AND (expiry_time <= 0 OR expiry_time > ?)", oldEmail, true, time.Now().UnixMilli()).Count(&active).Error
+				if err != nil {
+					return false, err
+				}
+				skipLiveUpdate = active != 0
+			}
 			err = s.UpdateClientStat(tx, oldEmail, &clients[0])
 			if err != nil {
 				return false, err
 			}
-			err = s.UpdateClientIPs(tx, oldEmail, clients[0].Email)
-			if err != nil {
-				return false, err
+			if oldEmail != clients[0].Email {
+				if err = s.UpdateClientIPs(tx, oldEmail, clients[0].Email); err != nil {
+					return false, err
+				}
 			}
 		} else {
 			if err = s.AddClientStat(tx, data.Id, &clients[0]); err != nil {
@@ -2948,52 +2960,7 @@ func (s *InboundService) updateInboundClient(data *model.Inbound, clientId strin
 			return false, err
 		}
 	}
-	needRestart = false
-	if hasDerivedXrayInbound(oldInbound.Protocol) {
-		needRestart = true
-	} else if len(oldEmail) > 0 {
-		var clientAPI xray.XrayAPI
-		_ = clientAPI.Init(p.GetAPIPort())
-		defer clientAPI.Close()
-		if oldClients[clientIndex].Enable {
-			err1 := clientAPI.RemoveUser(oldInbound.Tag, oldEmail)
-			if err1 == nil {
-				logger.Debug("Old client deleted by api:", oldEmail)
-			} else {
-				if strings.Contains(err1.Error(), fmt.Sprintf("User %s not found.", oldEmail)) {
-					logger.Debug("User is already deleted. Nothing to do more...")
-				} else {
-					logger.Debug("Error in deleting client by api:", err1)
-					needRestart = true
-				}
-			}
-		}
-		if clients[0].Enable {
-			cipher := ""
-			if oldInbound.Protocol == "shadowsocks" {
-				cipher = oldSettings["method"].(string)
-			}
-			err1 := clientAPI.AddUser(string(oldInbound.Protocol), oldInbound.Tag, map[string]any{
-				"email":    clients[0].Email,
-				"id":       clients[0].ID,
-				"security": clients[0].Security,
-				"flow":     clients[0].Flow,
-				"auth":     clients[0].Auth,
-				"password": clients[0].Password,
-				"username": clients[0].Username,
-				"cipher":   cipher,
-			})
-			if err1 == nil {
-				logger.Debug("Client edited by api:", clients[0].Email)
-			} else {
-				logger.Debug("Error in adding client by api:", err1)
-				needRestart = true
-			}
-		}
-	} else {
-		logger.Debug("Client old email not found")
-		needRestart = true
-	}
+
 	if err := tx.Save(oldInbound).Error; err != nil {
 		return needRestart, err
 	}
@@ -3015,6 +2982,108 @@ func (s *InboundService) updateInboundClient(data *model.Inbound, clientId strin
 		}
 	}
 	return needRestart, nil
+}
+
+func clientEditOnlyChangesFields(before, after map[string]any, fields ...string) bool {
+	if before == nil || after == nil {
+		return false
+	}
+	oldRuntime, newRuntime := maps.Clone(before), maps.Clone(after)
+	changed := false
+	for _, key := range fields {
+		oldValue, oldPresent := oldRuntime[key]
+		newValue, newPresent := newRuntime[key]
+		changed = changed || oldPresent != newPresent || !reflect.DeepEqual(oldValue, newValue)
+		delete(oldRuntime, key)
+		delete(newRuntime, key)
+	}
+	for _, key := range []string{"created_at", "updated_at"} {
+		delete(oldRuntime, key)
+		delete(newRuntime, key)
+	}
+	return changed && reflect.DeepEqual(oldRuntime, newRuntime)
+}
+
+func clientLimitExtension(before, after model.Client) bool {
+	if !before.Enable || !after.Enable || (before.TotalGB == after.TotalGB && before.ExpiryTime == after.ExpiryTime) {
+		return false
+	}
+	quotaNonRestrictive := before.TotalGB == after.TotalGB ||
+		(before.TotalGB > 0 && (after.TotalGB == 0 || after.TotalGB > before.TotalGB))
+	expiryNonRestrictive := before.ExpiryTime == after.ExpiryTime ||
+		(before.ExpiryTime > 0 && (after.ExpiryTime == 0 || after.ExpiryTime > before.ExpiryTime))
+	return quotaNonRestrictive && expiryNonRestrictive
+}
+
+// Limit the live edit to one core deadline after SQLite has released its writer.
+func applyLiveClientEdit(inbound *model.Inbound, oldSettings map[string]any, oldClient, client model.Client) (needRestart bool) {
+	if hasDerivedXrayInbound(inbound.Protocol) || oldClient.Email == "" {
+		return true
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	var clientAPI xray.XrayAPI
+	if err := clientAPI.Init(p.GetAPIPort()); err != nil {
+		return oldClient.Enable || client.Enable
+	}
+	defer clientAPI.Close()
+
+	if oldClient.Enable {
+		err := clientAPI.RemoveUserContext(ctx, inbound.Tag, oldClient.Email)
+		if err != nil && !strings.Contains(err.Error(), fmt.Sprintf("User %s not found.", oldClient.Email)) {
+			logger.Debug("Error in deleting client by api:", err)
+			needRestart = true
+		}
+	}
+	if !client.Enable {
+		return needRestart
+	}
+
+	err := addLiveClient(ctx, &clientAPI, inbound, oldSettings, client)
+	if err != nil {
+		logger.Debug("Error in adding client by api:", err)
+		return true
+	}
+	return needRestart
+}
+
+// A batch uses the running core when it is available. If an RPC fails, the
+// existing restart fallback will pick up the whole committed batch from SQLite.
+func applyLiveClientAdditions(inbound *model.Inbound, settings map[string]any, clients []model.Client) bool {
+	var api xray.XrayAPI
+	defer api.Close()
+	for _, client := range clients {
+		if client.Email == "" || !client.Enable {
+			continue
+		}
+		if api.HandlerServiceClient == nil {
+			if err := api.Init(p.GetAPIPort()); err != nil {
+				return true
+			}
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		err := addLiveClient(ctx, &api, inbound, settings, client)
+		cancel()
+		if err != nil {
+			logger.Debug("Error in adding client by api:", err)
+			return true
+		}
+	}
+	return false
+}
+
+func addLiveClient(ctx context.Context, api *xray.XrayAPI, inbound *model.Inbound, settings map[string]any, client model.Client) error {
+	cipher, _ := settings["method"].(string)
+	return api.AddUserContext(ctx, string(inbound.Protocol), inbound.Tag, map[string]any{
+		"email":    client.Email,
+		"id":       client.ID,
+		"security": client.Security,
+		"flow":     client.Flow,
+		"auth":     client.Auth,
+		"password": client.Password,
+		"username": client.Username,
+		"cipher":   cipher,
+	})
 }
 
 // AdmitAccount reports whether one more account can be placed on an inbound.

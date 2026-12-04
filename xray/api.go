@@ -282,7 +282,14 @@ func appendProtoVarint(buf []byte, v uint64) []byte {
 }
 
 // AddUser adds a user to an inbound in the Xray core using the specified protocol and user data.
-func (x *XrayAPI) AddUser(Protocol string, inboundTag string, user map[string]any) error {
+func (x *XrayAPI) AddUser(protocol, inboundTag string, user map[string]any) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	return x.AddUserContext(ctx, protocol, inboundTag, user)
+}
+
+// AddUserContext adds a user using the caller's deadline.
+func (x *XrayAPI) AddUserContext(ctx context.Context, Protocol string, inboundTag string, user map[string]any) error {
 	if x.HandlerServiceClient == nil {
 		return fmt.Errorf("xray api is not connected")
 	}
@@ -437,9 +444,6 @@ func (x *XrayAPI) AddUser(Protocol string, inboundTag string, user map[string]an
 	}
 
 	client := *x.HandlerServiceClient
-
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
 	_, err = client.AlterInbound(ctx, &command.AlterInboundRequest{
 		Tag: inboundTag,
 		Operation: serial.ToTypedMessage(&command.AddUserOperation{
@@ -454,11 +458,16 @@ func (x *XrayAPI) AddUser(Protocol string, inboundTag string, user map[string]an
 
 // RemoveUser removes a user from an inbound in the Xray core by email.
 func (x *XrayAPI) RemoveUser(inboundTag, email string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	return x.RemoveUserContext(ctx, inboundTag, email)
+}
+
+// RemoveUserContext removes a user using the caller's deadline.
+func (x *XrayAPI) RemoveUserContext(ctx context.Context, inboundTag, email string) error {
 	if x.HandlerServiceClient == nil {
 		return fmt.Errorf("xray api is not connected")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
 
 	op := &command.RemoveUserOperation{Email: email}
 	req := &command.AlterInboundRequest{

@@ -23,6 +23,7 @@ import (
 
 // InboundController handles HTTP requests related to Xray inbounds management.
 type InboundController struct {
+	clientEdits    *clientEditReconciliation
 	inboundService service.InboundService
 	xrayService    service.XrayService
 	l2tpService    service.L2tpService
@@ -1215,7 +1216,8 @@ func (a *InboundController) saveAccountClient(c *gin.Context) {
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
 		return
 	}
-	if existing, lookupErr := accountService.GetAccountByEmail(email); lookupErr != nil {
+	existing, lookupErr := accountService.GetAccountByEmail(email)
+	if lookupErr != nil {
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), lookupErr)
 		return
 	} else if existing != nil {
@@ -1265,7 +1267,11 @@ func (a *InboundController) saveAccountClient(c *gin.Context) {
 	// Include current and previous memberships so retrying the same save also
 	// retries the daemon updates.
 	if ids := unionInboundIds(unionInboundIds(membershipIds, previous), projected); len(ids) != 0 {
-		a.reconcileForInbounds(ids, true)
+		var updated *model.Account
+		if a.clientEdits != nil && existing != nil {
+			updated, _ = accountService.GetAccountByEmail(email)
+		}
+		a.reconcileClientEdit(ids, true, existing, updated, previous, perr == nil)
 	}
 }
 
@@ -3282,12 +3288,16 @@ func (a *InboundController) applyClientMemberships(c *gin.Context, email string,
 	if email == "" {
 		return nil, nil
 	}
+	groups, present, err := postedGroupIDs(c)
+	if err != nil {
+		return nil, err
+	}
 	// Which of the account's CURRENT memberships this caller is allowed to drop.
 	// Owning the inbounds being added says nothing about the ones being removed
 	// from, so an admin who simply did not tick an inbound they cannot even see
 	// must not unprovision the account there.
 	var removable []int
-	if explicit {
+	if explicit && !present {
 		current, err := accountService.InboundIdsForEmail(email)
 		if err != nil {
 			return nil, err
@@ -3306,10 +3316,6 @@ func (a *InboundController) applyClientMemberships(c *gin.Context, email string,
 		}
 	}
 	var changed []int
-	groups, present, err := postedGroupIDs(c)
-	if err != nil {
-		return nil, err
-	}
 	if present {
 		changed, err = (&service.GroupService{}).Apply(session.GetLoginUser(c), email, anchorInboundId, groups, clientAuditOperation(c))
 	} else {
@@ -3350,38 +3356,47 @@ func (a *InboundController) reconcileForInbounds(inboundIds []int, needRestart b
 	// client handlers.
 	xrayOnly := needRestart
 	for _, protocol := range protocols {
+		var reconcile func()
 		switch protocol {
 		case model.L2TP:
-			a.onL2tpClientChanged()
+			reconcile = a.onL2tpClientChanged
 		case model.PPTP:
-			a.onPptpClientChanged()
+			reconcile = a.onPptpClientChanged
 		case model.OPENVPN:
-			a.onOpenVpnClientChanged()
+			reconcile = a.onOpenVpnClientChanged
 		case model.OPENCONNECT:
-			a.onOcservClientChanged()
+			reconcile = a.onOcservClientChanged
 		case model.SSTP:
-			a.onSstpClientChanged()
+			reconcile = a.onSstpClientChanged
 		case model.IKEV2:
-			a.onIkev2ClientChanged()
+			reconcile = a.onIkev2ClientChanged
 		case model.WGC:
-			a.onWgcClientChanged()
+			reconcile = a.onWgcClientChanged
 		case model.AWG:
-			a.onAwgClientChanged()
+			reconcile = a.onAwgClientChanged
 		case model.GRE:
-			a.onGreClientChanged()
+			reconcile = a.onGreClientChanged
 		case model.MTPROTO:
-			a.onMtprotoClientChanged()
+			reconcile = a.onMtprotoClientChanged
 		case model.SSH:
-			a.onSshClientChanged()
+			reconcile = a.onSshClientChanged
 		case model.WireGuard:
 			// Xray-native, so it needs the core restarted like every other default
 			// case below, but its peers do not exist until the keys and tunnel
 			// addresses are minted, and the generated config is built from them.
-			a.onWireguardXrayClientChanged()
+			reconcile = a.onWireguardXrayClientChanged
 			xrayOnly = true
 		default:
 			// Nothing to do: the account is already in the running core if the API
 			// call succeeded, and needRestart already says so if it did not.
+			continue
+		}
+		if a.clientEdits != nil {
+			a.clientEdits.apply.Lock()
+			reconcile()
+			a.clientEdits.apply.Unlock()
+		} else {
+			reconcile()
 		}
 	}
 	if xrayOnly {

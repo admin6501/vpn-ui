@@ -1329,13 +1329,17 @@ func (s *AccountService) SaveAccountWithoutInboundAudit(entry map[string]any, ow
 		// Up/Down/AllTime are deliberately untouched on an edit: they are the
 		// customer's usage history, and the whole reason an account may sit on no
 		// inbound rather than being deleted is that this row survives.
-		traffic.Email = account.Email
-		traffic.Enable = account.Enable && !account.RepresentativeBlocked
-		traffic.Total = account.TotalGB
-		traffic.ExpiryTime = account.ExpiryTime
-		traffic.Reset = account.Reset
-		if err := tx.Save(&traffic).Error; err != nil {
-			return err
+		enabled := account.Enable && !account.RepresentativeBlocked
+		if !hasTraffic || traffic.Email != account.Email || traffic.Enable != enabled ||
+			traffic.Total != account.TotalGB || traffic.ExpiryTime != account.ExpiryTime || traffic.Reset != account.Reset {
+			traffic.Email = account.Email
+			traffic.Enable = enabled
+			traffic.Total = account.TotalGB
+			traffic.ExpiryTime = account.ExpiryTime
+			traffic.Reset = account.Reset
+			if err := tx.Save(&traffic).Error; err != nil {
+				return err
+			}
 		}
 		saved = account
 		return nil

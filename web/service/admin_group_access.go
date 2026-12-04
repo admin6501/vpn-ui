@@ -37,15 +37,39 @@ func setAdminGroups(tx *gorm.DB, id int, groups []int) error {
 			return errors.New("group not found")
 		}
 	}
-	if err := tx.Where("user_id = ?", id).Delete(&model.AdminGroupAccess{}).Error; err != nil {
+	current, err := adminGroupIDs(tx, id)
+	if err != nil {
 		return err
 	}
+	wanted := make(map[int]bool, len(groups))
 	for _, gid := range groups {
-		if err := tx.Create(&model.AdminGroupAccess{UserID: id, GroupID: gid}).Error; err != nil {
+		wanted[gid] = true
+	}
+	var removed []int
+	for _, gid := range current {
+		if wanted[gid] {
+			delete(wanted, gid)
+		} else {
+			removed = append(removed, gid)
+		}
+	}
+	if len(removed) != 0 {
+		if err := tx.Where("user_id = ? AND group_id IN ?", id, removed).Delete(&model.AdminGroupAccess{}).Error; err != nil {
 			return err
 		}
 	}
-	return tx.Model(&model.User{}).Where("id = ?", id).Update("group_access", true).Error
+	var added []model.AdminGroupAccess
+	for _, gid := range groups {
+		if wanted[gid] {
+			added = append(added, model.AdminGroupAccess{UserID: id, GroupID: gid})
+		}
+	}
+	if len(added) != 0 {
+		if err := tx.CreateInBatches(&added, 250).Error; err != nil {
+			return err
+		}
+	}
+	return tx.Model(&model.User{}).Where("id = ? AND (group_access IS NULL OR group_access = ?)", id, false).Update("group_access", true).Error
 }
 func writeAdminAccess(tx *gorm.DB, id int, spec AdminSpec, creating bool) error {
 	if !AdminGroupsMigrated(tx) {
