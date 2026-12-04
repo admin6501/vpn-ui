@@ -147,3 +147,84 @@ func TestTelegramSubscriptionNoticesTargetLinkedClientAndDoNotRepeat(t *testing.
 	}
 
 }
+
+func TestTelegramAutoRenewCancellationQueuesOnceAndRetriesFailedSend(t *testing.T) {
+	accounts := newAccountsDB(t)
+	db := database.GetDB()
+	account := renewFixture(t, accounts, 10*gb, time.Now().Add(72*time.Hour).UnixMilli(), 30*telegramDay, false)
+	if err := db.Table("accounts").Where("id=?", account.Id).UpdateColumns(map[string]any{
+		"tg_id": 67890, "telegram_connected_at": time.Now().Add(-time.Minute).UnixMilli(),
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, enabled := range []bool{true, true, false, false} {
+		if err := accounts.SetAutoRenew(account.Email, enabled); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var queued []model.TelegramRenewalNotice
+	if err := db.Order("id").Find(&queued).Error; err != nil || len(queued) != 2 ||
+		queued[0].Kind != model.TelegramAutoRenewEnabled || queued[1].Kind != model.TelegramAutoRenewCancelled {
+		t.Fatalf("expected exactly two state changes in queue: %+v, %v", queued, err)
+	}
+	texts := make(chan string, 8)
+	service := &Tgbot{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var message struct {
+			ChatID int64  `json:"chat_id"`
+			Text   string `json:"text"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&message); err != nil {
+			t.Error(err)
+		}
+		if message.ChatID != 67890 {
+			t.Errorf("unexpected Telegram recipient: %d", message.ChatID)
+		}
+		fail := len(texts) == 1
+		texts <- message.Text
+		w.Header().Set("Content-Type", "application/json")
+		if fail {
+			w.WriteHeader(400)
+			_, _ = w.Write([]byte(`{"ok":false,"error_code":400,"description":"temporary test rejection"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"ok":true,"result":{"message_id":1,"date":1,"chat":{"id":67890,"type":"private"}}}`))
+	}))
+	defer server.Close()
+	client, err := telego.NewBot("123456789:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", telego.WithAPIServer(server.URL), telego.WithHTTPClient(server.Client()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tgBotMutex.Lock()
+	oldBot, oldRunning := bot, isRunning
+	bot, isRunning = client, true
+	tgBotMutex.Unlock()
+	defer func() {
+		tgBotMutex.Lock()
+		bot, isRunning = oldBot, oldRunning
+		tgBotMutex.Unlock()
+	}()
+	service.SendSubscriptionNotices()
+	pending := model.TelegramRenewalNotice{}
+	if err := db.First(&pending, queued[1].ID).Error; err != nil || pending.AttemptAt == 0 {
+		t.Fatalf("failed delivery was lost or marked successful: %+v %v", pending, err)
+	}
+	service.SendSubscriptionNotices()
+	if len(texts) != 2 {
+		t.Fatalf("retried without waiting for the retry window: %d calls", len(texts))
+	}
+	if err := db.Model(&pending).Update("attempt_at", 0).Error; err != nil {
+		t.Fatal(err)
+	}
+	service.SendSubscriptionNotices()
+	service.SendSubscriptionNotices()
+	if len(texts) != 3 {
+		t.Fatalf("incorrect success or duplicate delivery: %d calls", len(texts))
+	}
+	want := []string{"tgbot.autoRenewEnabledNotice", "tgbot.autoRenewCancelledNotice", "tgbot.autoRenewCancelledNotice"}
+	for _, key := range want {
+		if message := <-texts; !strings.Contains(message, service.I18nBot(key)) || !strings.Contains(message, account.Email) {
+			t.Fatalf("bad event notification %s: %q", key, message)
+		}
+	}
+}

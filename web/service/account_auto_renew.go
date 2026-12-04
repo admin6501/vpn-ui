@@ -76,9 +76,12 @@ func (s *AccountService) ConfigureAutoRenewPlan(email string, enabled bool, limi
 		}
 		active := enabled && (newLimit == 0 || count < newLimit)
 		reservedAt := account.AutoRenewReservedAt
+		reservationChanged := confirmReservation && (reservedAt == 0 ||
+			!reflect.DeepEqual(account.AutoRenewQuota, effectivePlan.Quota) ||
+			!reflect.DeepEqual(account.AutoRenewDuration, effectivePlan.Duration))
 		if !active || (plan != nil && !confirmReservation) {
 			reservedAt = 0
-		} else if confirmReservation && (reservedAt == 0 || !reflect.DeepEqual(account.AutoRenewQuota, effectivePlan.Quota) || !reflect.DeepEqual(account.AutoRenewDuration, effectivePlan.Duration)) {
+		} else if reservationChanged {
 			reservedAt = time.Now().UnixMilli()
 		}
 		result := tx.Exec(`UPDATE accounts SET auto_renew=?,auto_renew_limit=?,auto_renew_count=?,
@@ -87,16 +90,25 @@ func (s *AccountService) ConfigureAutoRenewPlan(email string, enabled bool, limi
 			WHERE id=? AND (auto_renew<>? OR auto_renew_limit<>? OR auto_renew_count<>? OR auto_renew_quota IS NOT ? OR auto_renew_duration IS NOT ? OR auto_renew_reserved_at<>?)`,
 			active, newLimit, count, active, actorID, effectivePlan.Quota, effectivePlan.Duration, reservedAt,
 			account.Id, active, newLimit, count, effectivePlan.Quota, effectivePlan.Duration, reservedAt)
-		if result.Error != nil || result.RowsAffected == 0 || !confirmReservation || !active || account.TgID <= 0 || account.TelegramConnectedAt <= 0 {
+		if result.Error != nil || result.RowsAffected == 0 || account.TgID <= 0 || account.TelegramConnectedAt <= 0 {
 			return result.Error
 		}
-		quota, period, err := effectivePlan.PackageFor(account)
-		if err != nil {
-			return err
+		notice := model.TelegramRenewalNotice{AccountID: account.Id, TelegramID: account.TgID}
+		switch {
+		case account.AutoRenew && !active:
+			notice.Kind = model.TelegramAutoRenewCancelled
+		case confirmReservation && active && (reservationChanged || !account.AutoRenew):
+			quota, period, err := effectivePlan.PackageFor(account)
+			if err != nil {
+				return err
+			}
+			notice.Quota, notice.Duration, notice.Reserved = quota, period, true
+		case !account.AutoRenew && active:
+			notice.Kind = model.TelegramAutoRenewEnabled
+		default:
+			return nil
 		}
-		return tx.Create(&model.TelegramRenewalNotice{
-			AccountID: account.Id, TelegramID: account.TgID, Quota: quota, Duration: period, Reserved: true,
-		}).Error
+		return tx.Create(&notice).Error
 	}, audit...)
 }
 

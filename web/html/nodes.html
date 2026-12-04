@@ -1,7 +1,15 @@
 {{ template "page/head_start" .}}
 <link rel="stylesheet" href="{{ .base_path }}assets/codemirror/codemirror.min.css?{{ .asset_ver }}">
 <link rel="stylesheet" href="{{ .base_path }}assets/codemirror/xq.min.css?{{ .asset_ver }}">
-<style>.node-cfg-editor .CodeMirror{height:55vh;min-height:260px;direction:ltr;text-align:left}</style>
+<style>
+.node-cfg-editor .CodeMirror{height:55vh;min-height:260px;direction:ltr;text-align:left}
+.node-core-choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%, 16rem),1fr));gap:12px;margin-top:12px}
+.node-core-choices .ant-checkbox-wrapper{margin-inline:0}
+.node-core-detail{color:var(--text-2)}
+.node-core-description{display:block;font-size:.85em;margin-top:2px}
+body.dark .node-cores-modal :is(.ant-checkbox-wrapper,.ant-checkbox + span,.ant-list-item,.node-core-status,details summary,details pre){color:var(--text-2)}
+.node-cores-modal .ant-checkbox-indeterminate .ant-checkbox-inner::after{background-color:var(--accent-strong)}
+</style>
 {{ template "page/head_end" .}}
 {{ template "page/body_start" .}}
 {{ template "page/shell_start" .}}
@@ -44,22 +52,43 @@
   <a-textarea :value="command" :rows="5" readonly dir="ltr"></a-textarea>
   <a-button type="primary" @click="copyCommand" style="margin-top:12px">{{ i18n "pages.nodes.copy" }}</a-button>
 </a-modal>
-<a-modal v-model="coresVisible" :title="current ? current.node.name : ''" @ok="installCores" :confirm-loading="busy" :ok-button-props="{props:{disabled:installPending}}" :width="800" :class="themeSwitcher.currentTheme" ok-text='{{ i18n "pages.nodes.installSelected" }}'>
+<a-modal v-model="coresVisible" id="node-cores-modal" :title="current ? current.node.name : ''" @ok="installCores" :confirm-loading="busy"
+  :ok-button-props="{props:{disabled:!selectedInstallable.length || installPending}}" :width="800"
+  :class="themeSwitcher.currentTheme" wrap-class-name="node-cores-modal" ok-text='{{ i18n "pages.nodes.installSelected" }}'>
   <a-alert type="info" message='{{ i18n "pages.nodes.coreHelp" }}' style="margin-bottom:12px"></a-alert>
-  <a-checkbox-group v-model="selected" style="display:flex;flex-wrap:wrap;gap:12px">
-    <a-checkbox value="xray">Xray (VLESS / VMess / Trojan / Shadowsocks / Hysteria / TUIC / AnyTLS / Naive / WireGuard)</a-checkbox>
-    <a-checkbox v-for="core in catalog" :key="core.name" :value="core.name">[[ core.title ]]</a-checkbox>
+  <div data-core-select-all>
+    <a-checkbox :checked="allCoresSelected" :indeterminate="someCoresSelected"
+      :disabled="!installableCoreNames.length || installPending || busy" @change="toggleAllCores">
+      {{ i18n "pages.nodes.selectAllCores" }}
+    </a-checkbox>
+  </div>
+  <a-checkbox-group v-model="selected" class="node-core-choices">
+    <div v-for="core in coreOptions" :key="core.name" :data-core-option="core.name">
+      <a-checkbox :value="core.name" :disabled="!installableCoreNames.includes(core.name) || installPending || busy">
+        [[ core.title ]]
+        <span class="node-core-detail" v-if="core.name==='xray'">(VLESS / VMess / Trojan / Shadowsocks / Hysteria / TUIC / AnyTLS / Naive / WireGuard)</span>
+        <span class="node-core-detail" v-if="installedCoreNames.includes(core.name)"> · {{ i18n "pages.nodes.installed" }}</span>
+        <span class="node-core-detail node-core-description" v-if="core.desc && core.name!=='xray'">[[ core.desc ]]</span>
+      </a-checkbox>
+    </div>
   </a-checkbox-group>
   <div v-if="current && current.report" style="margin-top:16px">
     <a-alert v-if="current.report.coreActionError" type="error" :message="current.report.coreActionError"></a-alert>
     <a-tag v-if="coreActionPending">{{ i18n "pages.nodes.queued" }}</a-tag>
     <a-alert type="info" message='{{ i18n "pages.nodes.sharedCores" }}'></a-alert>
     <a-list :data-source="current.report.uninstall ? current.report.uninstall.steps || [] : []"><a-list-item slot="renderItem" slot-scope="step"><a-tag :color="step.ok ? 'green' : 'red'">[[ step.name ]]</a-tag><span>[[ step.msg ]]</span></a-list-item></a-list>
-    <p>{{ i18n "pages.nodes.installed" }}: [[ (current.report.installed || []).join(', ') || '—' ]]</p>
+    <p class="node-core-status">{{ i18n "pages.nodes.installed" }}: [[ (current.report.installed || []).join(', ') || '—' ]]</p>
     <a-tag v-if="queued" color="blue">{{ i18n "pages.nodes.queued" }}</a-tag>
     <a-tag v-if="current.report.provision && current.report.provision.running" color="blue">{{ i18n "pages.nodes.installing" }}</a-tag>
+    <a-list v-if="installResults.length" :data-source="installResults">
+      <a-list-item slot="renderItem" slot-scope="result">
+        <span :data-core-result="result.name" :data-core-result-state="result.state">
+          [[ result.title ]] <a-tag :color="result.color">[[ result.label ]]</a-tag>
+        </span>
+      </a-list-item>
+    </a-list>
     <a-list :data-source="current.report.cores || []">
-      <a-list-item slot="renderItem" slot-scope="core"><span>[[ core.name ]]</span><span>[[ state(core.state) ]]</span><span>[[ core.detail ]]</span><div v-if="current.report.coreActionSupported && (current.report.installed || []).includes(core.name)">
+      <a-list-item slot="renderItem" slot-scope="core"><span>[[ core.name ]]</span><span>[[ state(core.state) ]]</span><span class="node-core-detail">[[ core.version ]] [[ core.detail ]]</span><div v-if="current.report.coreActionSupported && (current.report.installed || []).includes(core.name)">
       <a-button size="small" :disabled="coreActionPending || installPending || current.node.paused" @click="coreAction(core.name,'start')">{{ i18n "pages.nodes.start" }}</a-button>
       <a-button size="small" :disabled="coreActionPending || installPending" @click="coreAction(core.name,'stop')">{{ i18n "pages.nodes.stop" }}</a-button>
       <a-button size="small" :disabled="coreActionPending || installPending || current.node.paused" @click="coreAction(core.name,'restart')">{{ i18n "pages.nodes.restart" }}</a-button>
@@ -101,8 +130,35 @@ const app = new Vue({
     installPending(){return !!(this.queued || (this.current && this.current.report && this.current.report.provision && this.current.report.provision.running))},
     coreActionPending(){return this.current && this.current.report && (Number(this.current.report.coreActionGeneration || 0)<Number(this.current.node.coreActionGeneration) || !!(this.current.report.uninstall && this.current.report.uninstall.running))},
     configPending(){return this.current && this.current.report && Number(this.current.report.configGeneration || 0)<Number(this.current.node.configGeneration)},
-    catalog(){return this.current && this.current.report ? (this.current.report.catalog || []).filter(core=>core.name!=='xray') : []},
-    queued(){return this.current && this.current.report && Number(this.current.report.generation || 0)<Number(this.current.node.coreGeneration)}
+    coreOptions(){
+      const catalog=this.current?.report?.catalog || [];
+      return [{name:'xray',title:'Xray'}, ...catalog.filter(core=>core.name!=='xray')];
+    },
+    installedCoreNames(){return this.current?.report?.installed || []},
+    installableCoreNames(){
+      if(!this.current?.paired || !this.current.report)return [];
+      return this.coreOptions.filter(core=>!this.installedCoreNames.includes(core.name)).map(core=>core.name);
+    },
+    selectedInstallable(){return this.installableCoreNames.filter(name=>this.selected.includes(name))},
+    allCoresSelected(){return !!this.installableCoreNames.length && this.selectedInstallable.length===this.installableCoreNames.length},
+    someCoresSelected(){return !!this.selectedInstallable.length && !this.allCoresSelected},
+    queued(){return this.current && Number(this.current.report?.generation || 0)<Number(this.current.node.coreGeneration || 0)},
+    installResults(){
+      const options=new Map(this.coreOptions.map(core=>[core.name,core.title]));
+      return (this.current?.requestedCores || []).map(name=>{
+        const title=options.get(name) || name;
+        if(this.current?.report?.provision?.running)
+          return {name,title,state:'pending',color:'blue',label:'{{ i18n "pages.nodes.installing" }}'};
+        if(this.queued && !this.current.node.lastError)
+          return {name,title,state:'pending',color:'blue',label:'{{ i18n "pages.nodes.queued" }}'};
+        if(this.installedCoreNames.includes(name))
+          return {name,title,state:'installed',color:'green',label:'{{ i18n "pages.nodes.installed" }}'};
+        return {name,title,state:'failed',color:'red',label:'{{ i18n "pages.nodes.installFailed" }}'};
+      });
+    }
+  },
+  watch:{
+    installableCoreNames(names){this.selected=this.selected.filter(name=>names.includes(name))}
   },
   methods:{
     async coreAction(core,action){const msg=await this.post('/panel/nodes/'+this.current.node.id+'/core-action',{core,action});if(msg && msg.success)await this.load()},
@@ -125,7 +181,21 @@ const app = new Vue({
     async copyCommand(){try{await navigator.clipboard.writeText(this.command);this.$message.success('{{ i18n "pages.nodes.copied" }}')}catch(error){this.$message.info('{{ i18n "pages.nodes.selectCopy" }}')}},
     async remove(id){const msg=await this.post('/panel/nodes/'+id+'/delete');if(msg && msg.success)await this.load()},
     openCores(item){this.current=item;this.selected=[];this.coresVisible=true},
-    async installCores(){if(!this.current || !this.selected.length || this.installPending)return;this.busy=true;try{const msg=await this.post('/panel/nodes/'+this.current.node.id+'/install',{cores:this.selected});if(msg && msg.success){this.selected=[];await this.load()}}finally{this.busy=false}},
+    toggleAllCores(){this.selected=this.allCoresSelected ? [] : [...this.installableCoreNames]},
+    async installCores(){
+      if(!this.current || !this.selectedInstallable.length || this.installPending || this.busy)return;
+      const nodeID=this.current.node.id;
+      this.busy=true;
+      try{
+        await this.load();
+        if(this.current?.node.id!==nodeID || !this.selectedInstallable.length || this.installPending)return;
+        const msg=await this.post('/panel/nodes/'+nodeID+'/install',{cores:this.selectedInstallable});
+        if(msg && msg.success){
+          this.selected=[];
+          await this.load();
+        }
+      }finally{this.busy=false}
+    },
     state(value){const states={running:'{{ i18n "pages.nodes.running" }}',stopped:'{{ i18n "pages.nodes.stopped" }}',idle:'{{ i18n "pages.nodes.idle" }}',not_installed:'{{ i18n "pages.nodes.notInstalled" }}',error:'{{ i18n "pages.nodes.error" }}'};return states[value] || value}
   },
   mounted(){this.load();this.timer=setInterval(()=>{if(!document.hidden)this.load()},1000)},

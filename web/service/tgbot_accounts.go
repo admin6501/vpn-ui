@@ -158,37 +158,23 @@ func telegramEffectiveTraffic(account *model.Account, usage xray.ClientTraffic) 
 	return usage
 }
 
-func (t *Tgbot) telegramEmails() ([]string, error) {
-	accounts, err := t.telegramReportAccounts()
-	if err != nil {
-		return nil, err
+func telegramClientListKind(action string) string {
+	switch action {
+	case "client_sub_links":
+		return "subscription"
+	case "client_individual_links":
+		return "links"
+	case "client_qr_links":
+		return "qr"
+	case "connection_inbounds":
+		return "connection"
+	default:
+		return "usage"
 	}
-	emails := make([]string, 0, len(accounts))
-	for _, account := range accounts {
-		emails = append(emails, account.traffic.Email)
-	}
-	return emails, nil
 }
 
 func (t *Tgbot) telegramAccountList(chatID int64, action string) {
-	emails, err := t.telegramEmails()
-	if err != nil {
-		t.SendMsgToTgbot(chatID, t.I18nBot("tgbot.answers.errorOperation"))
-		return
-	}
-	var rows [][]telego.InlineKeyboardButton
-	for _, email := range emails {
-		rows = append(rows, tu.InlineKeyboardRow(tu.InlineKeyboardButton(email).WithCallbackData(t.encodeQuery(action+" "+email))))
-		if len(rows) == 90 {
-			t.SendMsgToTgbot(chatID, t.I18nBot("tgbot.commands.pleaseChoose"), tu.InlineKeyboard(rows...))
-			rows = nil
-		}
-	}
-	if len(rows) != 0 {
-		t.SendMsgToTgbot(chatID, t.I18nBot("tgbot.commands.pleaseChoose"), tu.InlineKeyboard(rows...))
-	} else if len(emails) == 0 {
-		t.SendMsgToTgbot(chatID, t.I18nBot("tgbot.noResult"))
-	}
+	t.showTelegramClientList(chatID, 0, true, telegramClientListKind(action), 0, 0)
 }
 
 func (t *Tgbot) manageTelegramGroups(chatID int64, messageID int, email, toggle string) error {
@@ -335,21 +321,5 @@ func (t *Tgbot) telegramUserAccounts(telegramID int64) ([]*xray.ClientTraffic, e
 }
 
 func (t *Tgbot) telegramUserLinkMenu(chatID, telegramID int64, action string) {
-	accounts, err := t.telegramUserAccounts(telegramID)
-	if err != nil {
-		t.SendMsgToTgbot(chatID, t.I18nBot("tgbot.answers.errorOperation"))
-		return
-	}
-	if len(accounts) == 0 {
-		t.SendMsgToTgbot(chatID, t.I18nBot("tgbot.answers.askToAddUserId", "TgUserID=="+strconv.FormatInt(telegramID, 10)))
-		return
-	}
-	for page := range slices.Chunk(accounts, 90) {
-		var buttons []telego.InlineKeyboardButton
-		for _, account := range page {
-			buttons = append(buttons, tu.InlineKeyboardButton(account.Email).
-				WithCallbackData(t.encodeQuery(action+" "+account.Email)))
-		}
-		t.SendMsgToTgbot(chatID, t.I18nBot("tgbot.commands.pleaseChoose"), tu.InlineKeyboard(tu.InlineKeyboardCols(2, buttons...)...))
-	}
+	t.showTelegramClientList(chatID, telegramID, false, telegramClientListKind(action), 0, 0)
 }

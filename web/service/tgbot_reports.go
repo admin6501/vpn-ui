@@ -268,9 +268,12 @@ func (t *Tgbot) telegramClientRenewalDetails(email string) string {
 	} else {
 		lines = append(lines, t.I18nBot("tgbot.autoRenewLimit")+" "+t.I18nBot("tgbot.unlimited"))
 	}
-	reservation := t.I18nBot("tgbot.backupNoReservation")
-	if account.AutoRenew && account.AutoRenewReservedAt > 0 {
-		reservation = t.I18nBot("tgbot.reservationSaved") + "\n" + t.formatMessageTime(time.UnixMilli(account.AutoRenewReservedAt))
+	lines = append(lines, "", t.I18nBot("tgbot.reservationStatus"))
+	if account.AutoRenewReservedAt <= 0 {
+		lines = append(lines, t.I18nBot("tgbot.backupNoReservation"))
+	} else {
+		lines = append(lines, t.I18nBot("tgbot.reservationSaved"),
+			t.I18nBot("tgbot.reservationDate")+" "+t.formatMessageTime(time.UnixMilli(account.AutoRenewReservedAt)))
 		plan := AutoRenewPlan{Quota: account.AutoRenewQuota, Duration: account.AutoRenewDuration}
 		if quota, duration, err := plan.PackageFor(account); err == nil {
 			quotaLabel, durationLabel := t.I18nBot("tgbot.unlimited"), t.I18nBot("tgbot.unlimited")
@@ -280,8 +283,8 @@ func (t *Tgbot) telegramClientRenewalDetails(email string) string {
 			if duration > 0 {
 				durationLabel = (time.Duration(duration) * time.Millisecond).String()
 			}
-			reservation += " | " + quotaLabel + " | " + durationLabel
+			lines = append(lines, t.I18nBot("tgbot.reservationDetails")+" "+quotaLabel+" / "+durationLabel)
 		}
 	}
-	return strings.Join(append(lines, t.I18nBot("tgbot.reservationStatus")+" "+reservation, ""), "\n")
+	return strings.Join(append(lines, ""), "\n")
 }

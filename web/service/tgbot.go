@@ -1,7 +1,6 @@
 package service
 
 import (
-	"cmp"
 	"context"
 	"crypto/rand"
 	"embed"
@@ -806,7 +805,7 @@ func (t *Tgbot) randomShadowSocksPassword() string {
 
 func isTelegramClientCallback(action string) bool {
 	switch action {
-	case "client_traffic", "client_commands", "client_sub_links", "client_individual_links", "client_qr_links":
+	case "client_traffic", "client_sub_links", "client_individual_links", "client_qr_links":
 		return true
 	default:
 		return false
@@ -856,8 +855,11 @@ func telegramNumericCallback(query string, maxArgs int) []string {
 func (t *Tgbot) answerCallback(callbackQuery *telego.CallbackQuery, isAdmin bool) {
 	chatId := callbackQuery.Message.GetChat().ID
 
-	if decoded, err := t.decodeQuery(callbackQuery.Data); err == nil && t.handleTelegramConnectionCallback(callbackQuery, decoded, isAdmin) {
-		return
+	if decoded, err := t.decodeQuery(callbackQuery.Data); err == nil {
+		if t.handleTelegramClientListCallback(callbackQuery, decoded, isAdmin) ||
+			t.handleTelegramConnectionCallback(callbackQuery, decoded, isAdmin) {
+			return
+		}
 	}
 
 	if !isAdmin {
@@ -1693,20 +1695,14 @@ func (t *Tgbot) answerCallback(callbackQuery *telego.CallbackQuery, isAdmin bool
 		t.SendMsgToTgbot(chatId, t.getInboundUsages())
 	case "deplete_soon":
 		t.sendCallbackAnswerTgBot(callbackQuery.ID, t.I18nBot("tgbot.buttons.depleteSoon"))
-		t.getExhausted(chatId)
+		t.showTelegramClientList(chatId, callbackQuery.From.ID, isAdmin, "near", 0, 0)
 	case "get_backup":
 		t.sendCallbackAnswerTgBot(callbackQuery.ID, t.I18nBot("tgbot.buttons.dbBackup"))
 		t.sendBackup(chatId)
-	case "get_banlogs":
-		t.sendCallbackAnswerTgBot(callbackQuery.ID, t.I18nBot("tgbot.buttons.getBanLogs"))
-		t.sendBanLogs(chatId, true)
 	case "client_traffic":
 		tgUserID := callbackQuery.From.ID
 		t.sendCallbackAnswerTgBot(callbackQuery.ID, t.I18nBot("tgbot.buttons.clientUsage"))
 		t.getClientUsage(chatId, tgUserID)
-	case "client_commands":
-		t.sendCallbackAnswerTgBot(callbackQuery.ID, t.I18nBot("tgbot.buttons.commands"))
-		t.SendMsgToTgbot(chatId, t.I18nBot("tgbot.commands.helpClientCommands"))
 	case "client_sub_links", "client_individual_links", "client_qr_links":
 		t.telegramUserLinkMenu(chatId, callbackQuery.From.ID, callbackQuery.Data)
 	case "onlines":
@@ -1715,9 +1711,6 @@ func (t *Tgbot) answerCallback(callbackQuery *telego.CallbackQuery, isAdmin bool
 	case "onlines_refresh":
 		t.sendCallbackAnswerTgBot(callbackQuery.ID, t.I18nBot("tgbot.answers.successfulOperation"))
 		t.onlineClients(chatId, 0, callbackQuery.Message.GetMessageID())
-	case "commands":
-		t.sendCallbackAnswerTgBot(callbackQuery.ID, t.I18nBot("tgbot.buttons.commands"))
-		t.SendMsgToTgbot(chatId, t.I18nBot("tgbot.commands.helpAdminCommands"))
 	case "add_client":
 		keyboard, err := t.telegramGroupKeyboard(nil, "add_client_group", "")
 		if err != nil {
@@ -1946,58 +1939,9 @@ func (t *Tgbot) answerCallback(callbackQuery *telego.CallbackQuery, isAdmin bool
 			t.sendClientIndividualLinks(chatId, t.draft.Email)
 			t.sendClientQRLinks(chatId, t.draft.Email)
 		}
-	case "reset_all_traffics_cancel":
-		t.deleteMessageTgBot(chatId, callbackQuery.Message.GetMessageID())
-		t.SendMsgToTgbotDeleteAfter(chatId, t.I18nBot("tgbot.messages.cancel"), 1, tu.ReplyKeyboardRemove())
-	case "reset_all_traffics":
-		inlineKeyboard := tu.InlineKeyboard(
-			tu.InlineKeyboardRow(
-				tu.InlineKeyboardButton(t.I18nBot("tgbot.buttons.cancelReset")).WithCallbackData(t.encodeQuery("reset_all_traffics_cancel")),
-			),
-			tu.InlineKeyboardRow(
-				tu.InlineKeyboardButton(t.I18nBot("tgbot.buttons.confirmResetTraffic")).WithCallbackData(t.encodeQuery("reset_all_traffics_c")),
-			),
-		)
-		t.SendMsgToTgbot(chatId, t.I18nBot("tgbot.messages.AreYouSure"), inlineKeyboard)
-	case "reset_all_traffics_c":
-		t.deleteMessageTgBot(chatId, callbackQuery.Message.GetMessageID())
-		emails, err := t.telegramEmails()
-		if err != nil {
-			t.SendMsgToTgbot(chatId, t.I18nBot("tgbot.answers.errorOperation"), tu.ReplyKeyboardRemove())
-			return
-		}
-
-		changed := false
-		for _, email := range emails {
-			err := t.inboundService.ResetClientTrafficByEmail(email)
-			if err == nil {
-				changed = true
-				msg := t.I18nBot("tgbot.messages.SuccessResetTraffic", "ClientEmail=="+email)
-				t.SendMsgToTgbot(chatId, msg, tu.ReplyKeyboardRemove())
-			} else {
-				msg := t.I18nBot("tgbot.messages.FailedResetTraffic", "ClientEmail=="+email, "ErrorMessage=="+err.Error())
-				t.SendMsgToTgbot(chatId, msg, tu.ReplyKeyboardRemove())
-			}
-		}
-
-		if changed {
-			t.notifyPanelClientChange(false)
-		}
-		t.SendMsgToTgbot(chatId, t.I18nBot("tgbot.messages.FinishProcess"), tu.ReplyKeyboardRemove())
 	case "get_sorted_traffic_usage_report":
-		t.deleteMessageTgBot(chatId, callbackQuery.Message.GetMessageID())
-		accounts, err := t.telegramReportAccounts()
-		if err != nil {
-			logger.Warning(err)
-			t.SendMsgToTgbot(chatId, t.I18nBot("tgbot.answers.errorOperation"))
-			return
-		}
-		slices.SortStableFunc(accounts, func(a, b telegramReportAccount) int {
-			return cmp.Compare(b.traffic.Up+b.traffic.Down, a.traffic.Up+a.traffic.Down)
-		})
-		for _, account := range accounts {
-			t.SendMsgToTgbot(chatId, t.clientInfoMsg(&account.traffic, false, false, false, false, true, false))
-		}
+		t.sendCallbackAnswerTgBot(callbackQuery.ID, "")
+		t.showTelegramClientList(chatId, callbackQuery.From.ID, isAdmin, "sorted", 0, 0)
 	default:
 		if after, ok := strings.CutPrefix(callbackQuery.Data, "client_sub_links "); ok {
 			email := after
@@ -2145,24 +2089,25 @@ func (t *Tgbot) withMainMenu(keyboard *telego.InlineKeyboardMarkup) *telego.Inli
 
 // SendAnswer sends the main menu for the current user.
 func (t *Tgbot) SendAnswer(chatId int64, msg string, isAdmin bool) {
+	t.SendMsgToTgbot(chatId, msg, t.telegramMainKeyboard(isAdmin))
+}
+
+func (t *Tgbot) telegramMainKeyboard(isAdmin bool) *telego.InlineKeyboardMarkup {
 	numericKeyboard := tu.InlineKeyboard(
 		tu.InlineKeyboardRow(
 			tu.InlineKeyboardButton(t.I18nBot("tgbot.buttons.SortedTrafficUsageReport")).WithCallbackData(t.encodeQuery("get_sorted_traffic_usage_report")),
 		),
 		tu.InlineKeyboardRow(
 			tu.InlineKeyboardButton(t.I18nBot("tgbot.buttons.serverUsage")).WithCallbackData(t.encodeQuery("get_usage")),
-			tu.InlineKeyboardButton(t.I18nBot("tgbot.buttons.ResetAllTraffics")).WithCallbackData(t.encodeQuery("reset_all_traffics")),
 		),
 		tu.InlineKeyboardRow(
 			tu.InlineKeyboardButton(t.I18nBot("tgbot.buttons.dbBackup")).WithCallbackData(t.encodeQuery("get_backup")),
-			tu.InlineKeyboardButton(t.I18nBot("tgbot.buttons.getBanLogs")).WithCallbackData(t.encodeQuery("get_banlogs")),
 		),
 		tu.InlineKeyboardRow(
 			tu.InlineKeyboardButton(t.I18nBot("tgbot.buttons.getInbounds")).WithCallbackData(t.encodeQuery("inbounds")),
 			tu.InlineKeyboardButton(t.I18nBot("tgbot.buttons.depleteSoon")).WithCallbackData(t.encodeQuery("deplete_soon")),
 		),
 		tu.InlineKeyboardRow(
-			tu.InlineKeyboardButton(t.I18nBot("tgbot.buttons.commands")).WithCallbackData(t.encodeQuery("commands")),
 			tu.InlineKeyboardButton(t.I18nBot("tgbot.buttons.onlines")).WithCallbackData(t.encodeQuery("onlines")),
 		),
 		tu.InlineKeyboardRow(
@@ -2178,7 +2123,6 @@ func (t *Tgbot) SendAnswer(chatId int64, msg string, isAdmin bool) {
 	numericKeyboardClient := tu.InlineKeyboard(
 		tu.InlineKeyboardRow(
 			tu.InlineKeyboardButton(t.I18nBot("tgbot.buttons.clientUsage")).WithCallbackData(t.encodeQuery("client_traffic")),
-			tu.InlineKeyboardButton(t.I18nBot("tgbot.buttons.commands")).WithCallbackData(t.encodeQuery("client_commands")),
 		),
 		tu.InlineKeyboardRow(
 			tu.InlineKeyboardButton(t.I18nBot("pages.settings.subSettings")).WithCallbackData(t.encodeQuery("client_sub_links")),
@@ -2195,7 +2139,7 @@ func (t *Tgbot) SendAnswer(chatId int64, msg string, isAdmin bool) {
 			tu.InlineKeyboardButton(t.I18nBot("tgbot.buttons.brandAdvertisement")).WithCallbackData(telegramBrandAdvertisement),
 		))
 	}
-	t.SendMsgToTgbot(chatId, msg, keyboard)
+	return keyboard
 }
 
 // SendMsgToTgbot sends a message to the Telegram bot with optional reply markup.
@@ -2792,6 +2736,10 @@ func (t *Tgbot) clientInfoMsg(
 
 // getClientUsage retrieves and sends client usage information to the chat.
 func (t *Tgbot) getClientUsage(chatId int64, tgUserID int64, email ...string) {
+	if len(email) == 0 {
+		t.showTelegramClientList(chatId, tgUserID, false, "usage", 0, 0)
+		return
+	}
 	traffics, err := t.telegramUserAccounts(tgUserID)
 	if err != nil {
 		logger.Warning(err)
@@ -2805,21 +2753,13 @@ func (t *Tgbot) getClientUsage(chatId int64, tgUserID int64, email ...string) {
 		return
 	}
 
-	if len(email) > 0 {
-		for _, traffic := range traffics {
-			if accountKey(traffic.Email) == accountKey(email[0]) {
-				t.SendMsgToTgbot(chatId, t.clientInfoMsg(traffic, true, true, true, true, true, true))
-				return
-			}
-		}
-		t.SendMsgToTgbot(chatId, t.I18nBot("tgbot.noResult"))
-		return
-	}
-
 	for _, traffic := range traffics {
-		t.SendMsgToTgbot(chatId, t.clientInfoMsg(traffic, true, true, true, true, true, true))
+		if accountKey(traffic.Email) == accountKey(email[0]) {
+			t.SendMsgToTgbot(chatId, t.clientInfoMsg(traffic, true, true, true, true, true, true))
+			return
+		}
 	}
-	t.SendAnswer(chatId, t.I18nBot("tgbot.commands.pleaseChoose"), false)
+	t.SendMsgToTgbot(chatId, t.I18nBot("tgbot.noResult"))
 }
 
 // searchClientIps searches and sends client IP addresses for the given email.
@@ -2966,7 +2906,18 @@ func (t *Tgbot) searchClient(chatId int64, email string, messageID ...int) {
 
 	output := t.clientInfoMsg(traffic, true, true, true, true, true, true)
 
-	inlineKeyboard := tu.InlineKeyboard(
+	inlineKeyboard := t.telegramAdminClientKeyboard(email,
+		tu.InlineKeyboardButton(t.I18nBot("tgbot.buttons.refresh")).WithCallbackData(t.encodeQuery("client_refresh "+email)))
+
+	if len(messageID) > 0 {
+		t.editMessageTgBot(chatId, messageID[0], output, inlineKeyboard)
+	} else {
+		t.SendMsgToTgbot(chatId, output, inlineKeyboard)
+	}
+}
+
+func (t *Tgbot) telegramAdminClientKeyboard(email string, refresh telego.InlineKeyboardButton) *telego.InlineKeyboardMarkup {
+	return tu.InlineKeyboard(
 		tu.InlineKeyboardRow(
 			tu.InlineKeyboardButton(t.I18nBot("pages.groups.title")).WithCallbackData(t.encodeQuery("client_groups "+email)),
 			tu.InlineKeyboardButton(t.I18nBot("subscription.title")).WithCallbackData(t.encodeQuery("client_sub_links "+email)),
@@ -2975,7 +2926,7 @@ func (t *Tgbot) searchClient(chatId int64, email string, messageID ...int) {
 			tu.InlineKeyboardButton(t.I18nBot("tgbot.connectionMenu")).WithCallbackData(t.encodeQuery("connection_inbounds "+email)),
 		),
 		tu.InlineKeyboardRow(
-			tu.InlineKeyboardButton(t.I18nBot("tgbot.buttons.refresh")).WithCallbackData(t.encodeQuery("client_refresh "+email)),
+			refresh,
 		),
 		tu.InlineKeyboardRow(
 			tu.InlineKeyboardButton(t.I18nBot("tgbot.buttons.resetTraffic")).WithCallbackData(t.encodeQuery("reset_traffic "+email)),
@@ -2995,11 +2946,6 @@ func (t *Tgbot) searchClient(chatId int64, email string, messageID ...int) {
 			tu.InlineKeyboardButton(t.I18nBot("tgbot.buttons.toggle")).WithCallbackData(t.encodeQuery("toggle_enable "+email)),
 		),
 	)
-	if len(messageID) > 0 {
-		t.editMessageTgBot(chatId, messageID[0], output, inlineKeyboard)
-	} else {
-		t.SendMsgToTgbot(chatId, output, inlineKeyboard)
-	}
 }
 
 // getCommonClientButtons returns the shared inline keyboard rows for client configuration
@@ -3098,11 +3044,7 @@ func (t *Tgbot) searchInbound(chatId int64, remark string) {
 		t.SendMsgToTgbot(chatId, info)
 
 		if len(inbound.ClientStats) > 0 {
-			var output strings.Builder
-			for _, traffic := range inbound.ClientStats {
-				output.WriteString(t.clientInfoMsg(&traffic, true, true, true, true, true, true))
-			}
-			t.SendMsgToTgbot(chatId, output.String())
+			t.showTelegramClientList(chatId, 0, true, "inbound"+strconv.Itoa(inbound.Id), 0, 0)
 		}
 	}
 }
@@ -3171,10 +3113,8 @@ func (t *Tgbot) getExhausted(chatId int64) {
 
 	output += t.I18nBot("tgbot.messages.refreshedOn", "Time=="+t.formatMessageTime(time.Now()))
 	t.SendMsgToTgbot(chatId, output)
-	for _, traffic := range exhaustedClients {
-		keyboard := tu.InlineKeyboard(tu.InlineKeyboardRow(tu.InlineKeyboardButton(traffic.Email).
-			WithCallbackData(t.encodeQuery("client_get_usage " + traffic.Email))))
-		t.SendMsgToTgbot(chatId, t.clientInfoMsg(&traffic, false, false, false, true, true, false), keyboard)
+	if exhaustedCC > 0 {
+		t.showTelegramClientList(chatId, 0, true, "report", 0, 0)
 	}
 }
 
@@ -3199,35 +3139,7 @@ func (t *Tgbot) notifyExhausted() {
 
 // onlineClients retrieves and sends information about online clients.
 func (t *Tgbot) onlineClients(chatId int64, page, messageID int) {
-	onlines := t.inboundService.GetOnlineClients()
-	slices.Sort(onlines)
-	const pageSize = 90
-	lastPage := max(0, (len(onlines)-1)/pageSize)
-	page = min(max(0, page), lastPage)
-
-	output := t.I18nBot("tgbot.messages.onlinesCount", "Count=="+strconv.Itoa(len(onlines)))
-	if lastPage > 0 {
-		output += fmt.Sprintf("\r\n%d / %d", page+1, lastPage+1)
-	}
-	var buttons []telego.InlineKeyboardButton
-	for _, email := range onlines[page*pageSize : min((page+1)*pageSize, len(onlines))] {
-		buttons = append(buttons, tu.InlineKeyboardButton(email).WithCallbackData(t.encodeQuery("client_get_usage "+email)))
-	}
-	var navigation []telego.InlineKeyboardButton
-	if page > 0 {
-		navigation = append(navigation, tu.InlineKeyboardButton("◀").WithCallbackData("onlines_page "+strconv.Itoa(page-1)))
-	}
-	navigation = append(navigation, tu.InlineKeyboardButton(t.I18nBot("tgbot.buttons.refresh")).WithCallbackData("onlines_page "+strconv.Itoa(page)))
-	if page < lastPage {
-		navigation = append(navigation, tu.InlineKeyboardButton("▶").WithCallbackData("onlines_page "+strconv.Itoa(page+1)))
-	}
-	rows := append(tu.InlineKeyboardCols(3, buttons...), navigation)
-	keyboard := tu.InlineKeyboard(rows...)
-	if messageID != 0 {
-		t.editMessageTgBot(chatId, messageID, output, keyboard)
-	} else {
-		t.SendMsgToTgbot(chatId, output, keyboard)
-	}
+	t.showTelegramClientList(chatId, 0, true, "online", page, messageID)
 }
 
 // sendBackup sends the same archive exported by the web panel.
@@ -3266,56 +3178,6 @@ func telegramSendDocument(document *telego.SendDocumentParams) error {
 	defer cancel()
 	_, err := client.SendDocument(ctx, document)
 	return err
-}
-
-// sendBanLogs sends the ban logs to the specified chat.
-func (t *Tgbot) sendBanLogs(chatId int64, dt bool) {
-	if dt {
-		output := t.I18nBot("tgbot.messages.datetime", "DateTime=="+t.formatMessageTime(time.Now()))
-		t.SendMsgToTgbot(chatId, output)
-	}
-
-	file, err := os.Open(xray.GetIPLimitBannedPrevLogPath())
-	if err == nil {
-		// Check if the file is non-empty before attempting to upload
-		fileInfo, _ := file.Stat()
-		if fileInfo.Size() > 0 {
-			document := tu.Document(
-				tu.ID(chatId),
-				tu.File(file),
-			)
-			_, err = bot.SendDocument(context.Background(), document)
-			if err != nil {
-				logger.Error("Error in uploading IPLimitBannedPrevLog: ", err)
-			}
-		} else {
-			logger.Warning("IPLimitBannedPrevLog file is empty, not uploading.")
-		}
-		file.Close()
-	} else {
-		logger.Error("Error in opening IPLimitBannedPrevLog file for backup: ", err)
-	}
-
-	file, err = os.Open(xray.GetIPLimitBannedLogPath())
-	if err == nil {
-		// Check if the file is non-empty before attempting to upload
-		fileInfo, _ := file.Stat()
-		if fileInfo.Size() > 0 {
-			document := tu.Document(
-				tu.ID(chatId),
-				tu.File(file),
-			)
-			_, err = bot.SendDocument(context.Background(), document)
-			if err != nil {
-				logger.Error("Error in uploading IPLimitBannedLog: ", err)
-			}
-		} else {
-			logger.Warning("IPLimitBannedLog file is empty, not uploading.")
-		}
-		file.Close()
-	} else {
-		logger.Error("Error in opening IPLimitBannedLog file for backup: ", err)
-	}
 }
 
 // sendCallbackAnswerTgBot answers a callback query with a message.

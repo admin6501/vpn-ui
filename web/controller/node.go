@@ -110,7 +110,9 @@ func NewNodeController(g *gin.RouterGroup) {
 					report["configTargets"] = targets
 				}
 			}
-			result = append(result, gin.H{"node": n, "paired": n.TokenHash != "", "online": n.LastSeen > time.Now().Add(-35*time.Second).UnixMilli(), "report": report})
+			requestedCores := []string{}
+			_ = json.Unmarshal([]byte(n.RequestedCores), &requestedCores)
+			result = append(result, gin.H{"node": n, "paired": n.TokenHash != "", "online": n.LastSeen > time.Now().Add(-35*time.Second).UnixMilli(), "report": report, "requestedCores": requestedCores})
 		}
 		jsonObj(c, result, err)
 	})

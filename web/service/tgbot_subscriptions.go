@@ -198,6 +198,12 @@ func (t *Tgbot) SendSubscriptionNotices() {
 				support = "\n👤 پشتیبانی: " + username
 			}
 			message := fmt.Sprintf(template, telegramTraffic(quota), telegramValidity(period), support) + telegramClientLabel(account.Email) + t.telegramBrandSignature()
+			switch notice.Kind {
+			case model.TelegramAutoRenewEnabled:
+				message = t.I18nBot("tgbot.autoRenewEnabledNotice") + " " + html.EscapeString(account.Email) + t.telegramUserFooter()
+			case model.TelegramAutoRenewCancelled:
+				message = t.I18nBot("tgbot.autoRenewCancelledNotice") + " " + html.EscapeString(account.Email) + t.telegramUserFooter()
+			}
 			if t.sendTelegramMessage(account.TgID, message, t.withMainMenu(nil)) {
 				db.Delete(&notice)
 			} else {

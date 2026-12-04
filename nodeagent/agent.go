@@ -398,6 +398,16 @@ func (a *Agent) requestCores(snap *nodewire.Snapshot) error {
 	if cs.ProvisionState().Running || cs.CoreUninstallStatus().Running {
 		return nil
 	}
+	installed := installedCores()
+	pending := make([]string, 0, len(snap.RequestedCores))
+	for _, core := range snap.RequestedCores {
+		if !installed[core] {
+			pending = append(pending, core)
+		}
+	}
+	if len(pending) == 0 {
+		return service.SetNodeSetting(database.GetDB(), "nodeCoreGeneration", generation)
+	}
 	// Keep the already-running data plane alive while installing an additional core.
 	// Bundles are replaced atomically; admission snapshots still apply during setup.
 	// Xray is a dependency of VPN accounting/routing, not a selection that installs
@@ -409,7 +419,7 @@ func (a *Agent) requestCores(snap *nodewire.Snapshot) error {
 		return e
 	}
 	installable := []string{}
-	for _, c := range snap.RequestedCores {
+	for _, c := range pending {
 		if e := service.SetNodeCorePaused(c, false); e != nil {
 			return e
 		}

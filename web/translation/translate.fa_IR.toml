@@ -1423,10 +1423,20 @@ gatewayInUse = "قبل از حذف، این اوت‌باند را از گیت�
 "resetOutboundTrafficError" = "خطا در بازنشانی ترافیک خروجی"
 
 [tgbot]
+"previousClientPage" = "◀ صفحه قبل"
+"nextClientPage" = "صفحه بعد ▶"
+"clientListCount" = "تعداد کلاینت‌ها:"
+"clientListPage" = "صفحه"
+"clientListEmpty" = "موردی وجود ندارد."
+"nearEndList" = "کلاینت‌ها با کمتر از ۱ گیگابایت یا کمتر از ۲۴ ساعت باقی‌مانده"
+"reservationDate" = "📅 تاریخ رزرو:"
+"reservationDetails" = "📋 بستهٔ رزرو (حجم / اعتبار):"
+"autoRenewEnabledNotice" = "✅ تمدید خودکار فعال شد\nاشتراک شما به‌صورت خودکار تمدید می‌شود.\n\nوضعیت: فعال\nاشتراک:"
+"autoRenewCancelledNotice" = "❌ تمدید خودکار غیرفعال شد\nاشتراک شما دیگر به‌صورت خودکار تمدید نمی‌شود.\n\nوضعیت: غیرفعال\nاشتراک:"
 "connectionRemoteID" = "شناسهٔ سرور:"
 "renewalEnabled" = "✅ فعال"
 "renewalDisabled" = "❌ غیرفعال"
-"reservationSaved" = "✅ رزرو شده"
+"reservationSaved" = "✅ رزرو ثبت شده است"
 "supportContact" = "پشتیبانی و ارتباط با ما:"
 "backupLowQuota" = "کلاینت‌ها با حجم کمتر از ۱ گیگابایت"
 "backupLowValidity" = "کلاینت‌ها با کمتر از ۲۴ ساعت اعتبار"
@@ -1435,8 +1445,8 @@ gatewayInUse = "قبل از حذف، این اوت‌باند را از گیت�
 "autoRenewUsed" = "تعداد تمدید موفق:"
 "autoRenewRemaining" = "تعداد تمدید باقی‌مانده:"
 "autoRenewLimit" = "محدودیت تمدید:"
-"reservationStatus" = "📌 رزرو:"
-"backupNoReservation" = "بدون رزرو"
+"reservationStatus" = "📌 وضعیت رزرو تمدید:"
+"backupNoReservation" = "❌ رزروی ثبت نشده است"
 "connectionMenu" = "🔗 دریافت لینک و اطلاعات اتصال"
 "backToInbounds" = "بازگشت به ورودی‌ها"
 "backToClients" = "بازگشت به کلاینت‌ها"
@@ -2642,3 +2652,9 @@ nativeVPN = "مشخصات اتصال پروتکل‌های VPN"
 invalidApps = "برای هر برنامه نام، پلتفرم و لینک دانلود معتبر HTTPS را وارد کنید."
 renewalPeriod = "مدت تمدید"
 usageCleared = "مصرف دوره صفر شد"
+
+[pages.nodes.selectAllCores]
+other = "انتخاب همه"
+
+[pages.nodes.installFailed]
+other = "نصب ناموفق"

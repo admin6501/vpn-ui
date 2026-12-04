@@ -41,7 +41,11 @@ const {chromium}=require('playwright');
   await page.evaluate(()=>{const el=componentProbe.$el;componentProbe.$destroy();el.remove();delete window.componentProbe});
   // A synthetic agent report exercises the UI; requests still use the actual
   // controller/database. The real-agent integration test verifies execution.
-  let currentCore='xray',submitted=null;
+  let currentCore='xray',submitted=null, installedBatch=[], installFinished=false;
+  await page.route('**/panel/nodes/*/install',async route=>{
+   installedBatch=new URLSearchParams(route.request().postData()).getAll('cores');
+   await route.continue();
+  });
   const meta=await page.request.get(new URL('1/xray/meta',process.env.NODE_UI_URL).href);
   const defaults=(await meta.json()).obj.defaults;
   await page.route('**/panel/nodes/*/config',async route=>{
@@ -51,7 +55,16 @@ const {chromium}=require('playwright');
   });
   await page.route('**/panel/nodes/list',async route=>{
    const response=await route.fetch();const body=await response.json();
-   for(const item of body.obj||[]){item.paired=true;item.online=true;item.report={catalog:[{name:'xray',title:'Xray'},{name:'awg',title:'AmneziaWG'},{name:'ipsec',title:'IPsec'}],coreActionSupported:true,coreActionGeneration:String(item.node.coreActionGeneration),coreActionError:'',cores:[{name:'xray',state:'running',detail:''}],controlSupported:true,runtimeRunning:!item.node.paused,controlGeneration:String(item.node.controlGeneration),configGeneration:String(item.node.configGeneration),installed:['xray','openvpn'],configError:'',configTargets:[currentCore==='xray' ? {core:'xray',inbound:0,file:'config.json',label:'Xray template',generated:JSON.stringify({...defaults,inbounds:[...(defaults.inbounds || []),{tag:'turkey-node-vless',protocol:'vless',port:24443,settings:{clients:[]}}]}),current:submitted || JSON.stringify(defaults)} : {core:'openvpn',inbound:0,file:'server.conf',label:'server.conf',format:'conf',current:'# fixture\nport 1194'}]};}
+   for(const item of body.obj||[]){item.paired=true;item.online=true;item.report={catalog:[{name:'xray',title:'Xray'},{name:'awg',title:'AmneziaWG',desc:'Tunnel backend'},{name:'ipsec',title:'IPsec'}],coreActionSupported:true,coreActionGeneration:String(item.node.coreActionGeneration),coreActionError:'',cores:[{name:'xray',state:'running',version:'1.0',detail:'Fixture detail'}],controlSupported:true,runtimeRunning:!item.node.paused,controlGeneration:String(item.node.controlGeneration),configGeneration:String(item.node.configGeneration),installed:['xray','openvpn'],configError:'',configTargets:[currentCore==='xray' ? {core:'xray',inbound:0,file:'config.json',label:'Xray template',generated:JSON.stringify({...defaults,inbounds:[...(defaults.inbounds || []),{tag:'turkey-node-vless',protocol:'vless',port:24443,settings:{clients:[]}}]}),current:submitted || JSON.stringify(defaults)} : {core:'openvpn',inbound:0,file:'server.conf',label:'server.conf',format:'conf',current:'# fixture\nport 1194'}]};}
+   for(const item of body.obj||[]){
+    if(item.node.coreGeneration){
+     item.report.generation=installFinished ? String(item.node.coreGeneration) : '0';
+     if(installFinished){
+      item.report.installed.push('awg');
+      item.report.provision={done:true,steps:[{name:'verify ipsec',ok:false,msg:'Fixture install error'}]};
+     }
+    }
+   }
    await route.fulfill({response,json:body});
   });
   await page.evaluate(()=>app.load());
@@ -67,9 +80,40 @@ const {chromium}=require('playwright');
   const xrayCount=await xrayChoice.count();
   if(xrayCount!==1)throw Error('Expected one Xray option in the node installer; found '+xrayCount);
   if(!(await xrayChoice.innerText()).includes('VLESS'))throw Error('Xray protocol description disappeared');
-  if(await corePicker.locator('.ant-checkbox-wrapper').filter({hasText:/^IPsec$/}).count()!==1)throw Error('IPsec install checkbox missing');
-  await xrayChoice.click();
-  if(await page.evaluate(()=>app.selected.filter(name=>name==='xray').length)!==1)throw Error('Xray checkbox did not select exactly one core');
+  if(await corePicker.locator('[data-core-option="ipsec"]').count()!==1)throw Error('IPsec install checkbox missing: '+await corePicker.innerText()+' '+JSON.stringify(await page.evaluate(()=>app.coreOptions)));
+  const all=corePicker.locator('[data-core-select-all]');
+  const awg=corePicker.locator('[data-core-option="awg"]');
+  const ipsec=corePicker.locator('[data-core-option="ipsec"]');
+  if(!await xrayChoice.locator('input').isDisabled())throw Error('Installed Xray can be reselected');
+  await awg.locator("label").click();
+  await page.waitForFunction(()=>app.someCoresSelected);
+  await all.locator('.ant-checkbox-indeterminate').waitFor();
+  await all.locator("label").click();
+  if(!await awg.locator('input').isChecked() || !await ipsec.locator('input').isChecked() || !await all.locator('input').isChecked())throw Error('Select all did not select remaining cores');
+  await all.locator("label").click();
+  if(await awg.locator('input').isChecked() || await ipsec.locator('input').isChecked())throw Error('Deselect all did not clear the selection');
+
+  for(const dark of [true,false]){
+   await page.evaluate(want=>{if(themeSwitcher.isDarkTheme!==want)themeSwitcher.toggleTheme()},dark);
+   const colors=await corePicker.evaluate(modal=>{
+    const token=document.createElement('span'); token.style.color='var(--text-2)'; modal.append(token);
+    const muted=getComputedStyle(token).color; token.remove();
+    return {muted,checkbox:getComputedStyle(modal.querySelector('[data-core-option="awg"] .ant-checkbox + span')).color,
+      details:[...modal.querySelectorAll('.node-core-detail')].map(el=>getComputedStyle(el).color)};
+   });
+   if(colors.details.length<2 || colors.details.some(color=>color!==colors.muted) ||
+      (dark && colors.checkbox!==colors.muted))throw Error('Core labels or details do not follow panel text colors');
+  }
+  await all.locator("label").click();
+  await corePicker.locator('.ant-modal-footer button.ant-btn-primary').click();
+  await corePicker.locator('[data-core-result="awg"][data-core-result-state="pending"]').waitFor();
+  if(JSON.stringify(installedBatch)!==JSON.stringify(['awg','ipsec']))throw Error('Wrong cores sent in the batched install: '+installedBatch);
+  installFinished=true;
+  await page.evaluate(()=>app.load());
+  await corePicker.locator('[data-core-result="awg"][data-core-result-state="installed"]').waitFor();
+  await corePicker.locator('[data-core-result="ipsec"][data-core-result-state="failed"]').waitFor();
+  if(!await awg.locator('input').isDisabled() || await ipsec.locator('input').isDisabled() ||
+     await page.evaluate(()=>app.selected.length))throw Error('Core status or selection was stale after installation');
   await corePicker.locator('.ant-modal-close').click();
   await buttons.nth(2).click(); // Stop
   await page.waitForFunction(()=>app.nodes[0].node.paused===true);

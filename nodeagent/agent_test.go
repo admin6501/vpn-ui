@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/mhsanaei/3x-ui/v2/config"
+	"github.com/mhsanaei/3x-ui/v2/corebundle"
 	"github.com/mhsanaei/3x-ui/v2/database"
 	"github.com/mhsanaei/3x-ui/v2/database/model"
 	"github.com/mhsanaei/3x-ui/v2/nodewire"
@@ -135,5 +136,27 @@ func TestNodeDurablePendingReportSurvivesRestartWithoutCoreInstall(t *testing.T)
 	}
 	if service.GetNodeSetting("nodeCoreGeneration") != "" {
 		t.Fatal("implicit core request")
+	}
+}
+
+func TestNodeInstallRequestSkipsAlreadyInstalledCores(t *testing.T) {
+	t.Setenv("VPNUI_DB_FOLDER", t.TempDir())
+	t.Setenv("VPNUI_BIN_FOLDER", t.TempDir())
+	t.Setenv("VPNUI_NODE_AGENT", "1")
+	if err := database.InitDB(config.GetDBPath()); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(config.GetBinFolderPath(), corebundle.XrayBinaryName()), []byte("existing core"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.SetNodeCorePaused("xray", true); err != nil {
+		t.Fatal(err)
+	}
+	agent := &Agent{}
+	if err := agent.requestCores(&nodewire.Snapshot{CoreGeneration: 1, RequestedCores: []string{"xray"}}); err != nil {
+		t.Fatal(err)
+	}
+	if service.GetNodeSetting("nodeCoreGeneration") != "1" || !service.NodeCorePaused("xray") || agent.coreRestart != "" {
+		t.Fatal("an already installed core was reactivated or its install request was not acknowledged")
 	}
 }
