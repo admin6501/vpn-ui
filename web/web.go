@@ -544,23 +544,17 @@ func (s *Server) startTask() {
 		s.cron.AddJob(runtime, j)
 	}
 
-	// Make a traffic condition every day, 8:30
-	var entry cron.EntryID
-	isTgbotenabled, err := s.settingService.GetTgbotEnabled()
-	if (err == nil) && (isTgbotenabled) {
+	// Run Telegram reports and optional backups on the configured schedule.
+	if enabled, err := s.settingService.GetTgbotEnabled(); err == nil && enabled {
 		runtime, err := s.settingService.GetTgbotRuntime()
-		if err != nil {
-			logger.Warningf("Add NewStatsNotifyJob: failed to load runtime: %v; using default @daily", err)
-			runtime = "@daily"
-		} else if strings.TrimSpace(runtime) == "" {
-			logger.Warning("Add NewStatsNotifyJob runtime is empty, using default @daily")
+		if err != nil || strings.TrimSpace(runtime) == "" {
 			runtime = "@daily"
 		}
-		logger.Infof("Tg notify enabled,run at %s", runtime)
-		_, err = s.cron.AddJob(runtime, job.NewStatsNotifyJob())
+		schedule, err := service.ParseTelegramSchedule(runtime)
 		if err != nil {
-			logger.Warningf("Add NewStatsNotifyJob: failed to schedule runtime %q: %v", runtime, err)
-			return
+			logger.Warningf("Telegram backup schedule %q is invalid: %v", runtime, err)
+		} else {
+			s.cron.Schedule(schedule, job.NewStatsNotifyJob())
 		}
 
 		// check for Telegram bot callback query hash storage reset
@@ -571,8 +565,6 @@ func (s *Server) startTask() {
 		if (err == nil) && (cpuThreshold > 0) {
 			s.cron.AddJob("@every 10s", job.NewCheckCpuJob())
 		}
-	} else {
-		s.cron.Remove(entry)
 	}
 }
 

@@ -40,7 +40,28 @@
             <template #title>{{ i18n "pages.settings.telegramNotifyTime"}}</template>
             <template #description>{{ i18n "pages.settings.telegramNotifyTimeDesc"}}</template>
             <template #control>
-                <a-input type="text" v-model="allSetting.tgRunTime"></a-input>
+                <div style="display:grid;gap:8px">
+                    <a-select :value="allSetting.tgRunTime || '@daily'" @change="allSetting.tgRunTime = $event"
+                        :dropdown-class-name="themeSwitcher.currentTheme" style="width:100%">
+                        <a-select-option value="@hourly">{{ i18n "pages.settings.telegramScheduleHourly" }}</a-select-option>
+                        <a-select-option value="0 */6 * * *">{{ i18n "pages.settings.telegramScheduleSixHours" }}</a-select-option>
+                        <a-select-option value="0 */12 * * *">{{ i18n "pages.settings.telegramScheduleTwelveHours" }}</a-select-option>
+                        <a-select-option value="@daily">{{ i18n "pages.settings.telegramScheduleDaily" }}</a-select-option>
+                        <a-select-option value="@weekly">{{ i18n "pages.settings.telegramScheduleWeekly" }}</a-select-option>
+                        <a-select-option value="@monthly">{{ i18n "pages.settings.telegramScheduleMonthly" }}</a-select-option>
+                        <a-select-option v-if="allSetting.tgRunTime && !['@hourly','0 */6 * * *','0 */12 * * *','@daily','@weekly','@monthly'].includes(allSetting.tgRunTime)"
+                            :value="allSetting.tgRunTime">[[ allSetting.tgRunTime ]]</a-select-option>
+                    </a-select>
+                    <label>
+                        {{ i18n "pages.settings.telegramScheduleDailyTime" }}
+                        <a-input type="time" dir="ltr" :value="telegramDailyBackupTime()"
+                            @change="setTelegramDailyBackupTime($event.target.value)"></a-input>
+                    </label>
+                    <details>
+                        <summary>{{ i18n "pages.settings.telegramScheduleAdvanced" }}</summary>
+                        <a-input dir="ltr" v-model="allSetting.tgRunTime" placeholder="30 8 * * *"></a-input>
+                    </details>
+                </div>
             </template>
         </a-setting-list-item>
         <a-setting-list-item paddings="small">

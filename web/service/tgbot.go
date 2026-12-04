@@ -110,6 +110,15 @@ type Tgbot struct {
 	userSelections map[int64]telegramUserSelection
 }
 
+// formatMessageTime uses the same default zone as the panel scheduler.
+func (t *Tgbot) formatMessageTime(value time.Time) string {
+	location, err := t.settingService.GetTimeLocation()
+	if err != nil {
+		location = time.Local
+	}
+	return value.In(location).Format("2006-01-02 15:04:05 -07:00")
+}
+
 // NewTgbot creates a new Tgbot instance.
 func (t *Tgbot) NewTgbot() *Tgbot {
 	return new(Tgbot)
@@ -2021,7 +2030,7 @@ func (t *Tgbot) BuildInboundClientDataMessage(inbound_remark string, protocol mo
 	if t.draft.ExpiryTime == 0 {
 		expiryTime = t.I18nBot("tgbot.unlimited")
 	} else if diff > 172800 {
-		expiryTime = time.Unix((t.draft.ExpiryTime / 1000), 0).Format("2006-01-02 15:04:05")
+		expiryTime = t.formatMessageTime(time.Unix((t.draft.ExpiryTime / 1000), 0))
 	} else if t.draft.ExpiryTime < 0 {
 		expiryTime = fmt.Sprintf("%d %s", t.draft.ExpiryTime/-86400000, t.I18nBot("tgbot.days"))
 	} else {
@@ -2476,7 +2485,7 @@ func (t *Tgbot) SendReport() {
 	if err == nil && len(runTime) > 0 {
 		msg := ""
 		msg += t.I18nBot("tgbot.messages.report", "RunTime=="+runTime)
-		msg += t.I18nBot("tgbot.messages.datetime", "DateTime=="+time.Now().Format("2006-01-02 15:04:05"))
+		msg += t.I18nBot("tgbot.messages.datetime", "DateTime=="+t.formatMessageTime(time.Now()))
 		t.SendMsgToTgbotAdmins(msg)
 	}
 
@@ -2651,7 +2660,7 @@ func (t *Tgbot) getInboundUsages() string {
 			if inbound.ExpiryTime == 0 {
 				info.WriteString(t.I18nBot("tgbot.messages.expire", "Time=="+t.I18nBot("tgbot.unlimited")))
 			} else {
-				info.WriteString(t.I18nBot("tgbot.messages.expire", "Time=="+time.Unix((inbound.ExpiryTime/1000), 0).Format("2006-01-02 15:04:05")))
+				info.WriteString(t.I18nBot("tgbot.messages.expire", "Time=="+t.formatMessageTime(time.Unix((inbound.ExpiryTime/1000), 0))))
 			}
 			info.WriteString("\r\n")
 		}
@@ -2679,7 +2688,7 @@ func (t *Tgbot) clientInfoMsg(
 		expiryTime = fmt.Sprintf("%d %s", traffic.ExpiryTime/-86400000, t.I18nBot("tgbot.days"))
 		flag = true
 	} else if diff > 172800 || diff <= 0 || !traffic.Enable {
-		expiryTime = time.Unix((traffic.ExpiryTime / 1000), 0).Format("2006-01-02 15:04:05")
+		expiryTime = t.formatMessageTime(time.Unix((traffic.ExpiryTime / 1000), 0))
 		if diff > 0 {
 			days := diff / 86400
 			hours := (diff % 86400) / 3600
@@ -2745,7 +2754,7 @@ func (t *Tgbot) clientInfoMsg(
 	if printOnline {
 		output += t.I18nBot("tgbot.messages.online", "Status=="+status)
 		if !isOnline && traffic.LastOnline > 0 {
-			output += t.I18nBot("tgbot.messages.lastOnline", "Time=="+time.UnixMilli(traffic.LastOnline).Format("2006-01-02 15:04:05"))
+			output += t.I18nBot("tgbot.messages.lastOnline", "Time=="+t.formatMessageTime(time.UnixMilli(traffic.LastOnline)))
 		}
 	}
 	if printActive {
@@ -2764,7 +2773,7 @@ func (t *Tgbot) clientInfoMsg(
 		output += t.I18nBot("tgbot.messages.total", "UpDown=="+common.FormatTraffic((traffic.Up+traffic.Down)), "Total=="+total)
 	}
 	if printRefreshed {
-		output += t.I18nBot("tgbot.messages.refreshedOn", "Time=="+time.Now().Format("2006-01-02 15:04:05"))
+		output += t.I18nBot("tgbot.messages.refreshedOn", "Time=="+t.formatMessageTime(time.Now()))
 	}
 
 	return output
@@ -2801,7 +2810,7 @@ func (t *Tgbot) getClientUsage(chatId int64, tgUserID int64, email ...string) {
 		output += t.clientInfoMsg(traffic, true, true, true, true, true, false) + "\r\n\r\n"
 	}
 
-	output += t.I18nBot("tgbot.messages.refreshedOn", "Time=="+time.Now().Format("2006-01-02 15:04:05"))
+	output += t.I18nBot("tgbot.messages.refreshedOn", "Time=="+t.formatMessageTime(time.Now()))
 	t.SendMsgToTgbot(chatId, output)
 	output = t.I18nBot("tgbot.commands.pleaseChoose")
 	t.SendAnswer(chatId, output, false)
@@ -2829,7 +2838,7 @@ func (t *Tgbot) searchClientIps(chatId int64, email string, messageID ...int) {
 					continue
 				}
 				if item.Timestamp > 0 {
-					ts := time.Unix(item.Timestamp, 0).Format("2006-01-02 15:04:05")
+					ts := t.formatMessageTime(time.Unix(item.Timestamp, 0))
 					lines = append(lines, fmt.Sprintf("%s (%s)", item.IP, ts))
 					continue
 				}
@@ -2849,7 +2858,7 @@ func (t *Tgbot) searchClientIps(chatId int64, email string, messageID ...int) {
 	output := ""
 	output += t.I18nBot("tgbot.messages.email", "Email=="+html.EscapeString(email))
 	output += t.I18nBot("tgbot.messages.ips", "IPs=="+formattedIps)
-	output += t.I18nBot("tgbot.messages.refreshedOn", "Time=="+time.Now().Format("2006-01-02 15:04:05"))
+	output += t.I18nBot("tgbot.messages.refreshedOn", "Time=="+t.formatMessageTime(time.Now()))
 
 	inlineKeyboard := tu.InlineKeyboard(
 		tu.InlineKeyboardRow(
@@ -2898,7 +2907,7 @@ func (t *Tgbot) clientTelegramUserInfo(chatId int64, email string, messageID ...
 	output := ""
 	output += t.I18nBot("tgbot.messages.email", "Email=="+html.EscapeString(email))
 	output += t.I18nBot("tgbot.messages.TGUser", "TelegramID=="+tgId)
-	output += t.I18nBot("tgbot.messages.refreshedOn", "Time=="+time.Now().Format("2006-01-02 15:04:05"))
+	output += t.I18nBot("tgbot.messages.refreshedOn", "Time=="+t.formatMessageTime(time.Now()))
 
 	inlineKeyboard := tu.InlineKeyboard(
 		tu.InlineKeyboardRow(
@@ -3079,7 +3088,7 @@ func (t *Tgbot) searchInbound(chatId int64, remark string) {
 		if inbound.ExpiryTime == 0 {
 			info += t.I18nBot("tgbot.messages.expire", "Time=="+t.I18nBot("tgbot.unlimited"))
 		} else {
-			info += t.I18nBot("tgbot.messages.expire", "Time=="+time.Unix((inbound.ExpiryTime/1000), 0).Format("2006-01-02 15:04:05"))
+			info += t.I18nBot("tgbot.messages.expire", "Time=="+t.formatMessageTime(time.Unix((inbound.ExpiryTime/1000), 0)))
 		}
 		t.SendMsgToTgbot(chatId, info)
 
@@ -3143,7 +3152,7 @@ func (t *Tgbot) getExhausted(chatId int64) {
 			if inbound.ExpiryTime == 0 {
 				output += t.I18nBot("tgbot.messages.expire", "Time=="+t.I18nBot("tgbot.unlimited"))
 			} else {
-				output += t.I18nBot("tgbot.messages.expire", "Time=="+time.Unix((inbound.ExpiryTime/1000), 0).Format("2006-01-02 15:04:05"))
+				output += t.I18nBot("tgbot.messages.expire", "Time=="+t.formatMessageTime(time.Unix((inbound.ExpiryTime/1000), 0)))
 			}
 			output += "\r\n\r\n"
 		}
@@ -3155,7 +3164,7 @@ func (t *Tgbot) getExhausted(chatId int64) {
 	output += t.I18nBot("tgbot.messages.disabled", "Disabled=="+strconv.Itoa(disabledClients))
 	output += t.I18nBot("tgbot.messages.depleteSoon", "Deplete=="+strconv.Itoa(exhaustedCC))
 
-	output += t.I18nBot("tgbot.messages.refreshedOn", "Time=="+time.Now().Format("2006-01-02 15:04:05"))
+	output += t.I18nBot("tgbot.messages.refreshedOn", "Time=="+t.formatMessageTime(time.Now()))
 	t.SendMsgToTgbot(chatId, output)
 	for _, traffic := range exhaustedClients {
 		keyboard := tu.InlineKeyboard(tu.InlineKeyboardRow(tu.InlineKeyboardButton(traffic.Email).
@@ -3218,7 +3227,7 @@ func (t *Tgbot) onlineClients(chatId int64, page, messageID int) {
 
 // sendBackup sends a backup of the database and configuration files.
 func (t *Tgbot) sendBackup(chatId int64) {
-	output := t.I18nBot("tgbot.messages.backupTime", "Time=="+time.Now().Format("2006-01-02 15:04:05"))
+	output := t.I18nBot("tgbot.messages.backupTime", "Time=="+t.formatMessageTime(time.Now()))
 	t.SendMsgToTgbot(chatId, output)
 
 	tgBotMutex.Lock()
@@ -3260,7 +3269,7 @@ func (t *Tgbot) sendBackup(chatId int64) {
 // sendBanLogs sends the ban logs to the specified chat.
 func (t *Tgbot) sendBanLogs(chatId int64, dt bool) {
 	if dt {
-		output := t.I18nBot("tgbot.messages.datetime", "DateTime=="+time.Now().Format("2006-01-02 15:04:05"))
+		output := t.I18nBot("tgbot.messages.datetime", "DateTime=="+t.formatMessageTime(time.Now()))
 		t.SendMsgToTgbot(chatId, output)
 	}
 

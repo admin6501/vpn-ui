@@ -18,6 +18,7 @@ import (
 	"github.com/mhsanaei/3x-ui/v2/util/random"
 	"github.com/mhsanaei/3x-ui/v2/web/entity"
 	"github.com/mhsanaei/3x-ui/v2/xray"
+	"github.com/robfig/cron/v3"
 	"gorm.io/gorm"
 )
 
@@ -396,6 +397,19 @@ func (s *SettingService) GetTgbotEnabled() (bool, error) {
 
 func (s *SettingService) SetTgbotEnabled(value bool) error {
 	return s.setBool("tgBotEnable", value)
+}
+
+// ParseTelegramSchedule accepts Linux crontab, legacy expressions with seconds, and descriptors.
+func ParseTelegramSchedule(value string) (cron.Schedule, error) {
+	value = strings.Join(strings.Fields(value), " ")
+	if value == "" {
+		value = "@daily"
+	}
+	if (strings.HasPrefix(value, "TZ=") || strings.HasPrefix(value, "CRON_TZ=")) && !strings.Contains(value, " ") {
+		return nil, fmt.Errorf("missing cron expression after time zone")
+	}
+	parser := cron.NewParser(cron.SecondOptional | cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow | cron.Descriptor)
+	return parser.Parse(value)
 }
 
 func (s *SettingService) GetTgbotRuntime() (string, error) {
@@ -1027,6 +1041,11 @@ func (s *SettingService) EditAllSetting(edit func(*entity.AllSetting) error) (*e
 func writeAllSetting(tx *gorm.DB, rows map[string]model.Setting, all *entity.AllSetting) error {
 	if err := all.CheckValid(); err != nil {
 		return err
+	}
+	if all.TgRunTime != rows["tgRunTime"].Value {
+		if _, err := ParseTelegramSchedule(all.TgRunTime); err != nil {
+			return fmt.Errorf("invalid Telegram backup schedule: %w", err)
+		}
 	}
 	fields := reflect.ValueOf(all).Elem()
 	var missing []model.Setting

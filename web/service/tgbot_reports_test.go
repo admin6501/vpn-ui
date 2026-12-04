@@ -88,3 +88,40 @@ func TestTelegramNumericCallbackPreservesLegacyAccountNames(t *testing.T) {
 		t.Fatalf("decoded %+v, want %+v", got, want)
 	}
 }
+
+func TestTelegramBackupScheduleAndMessageTime(t *testing.T) {
+	t.Setenv("VPNUI_DB_FOLDER", t.TempDir())
+	if err := database.InitDB(config.GetDBPath()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = database.CloseDB() })
+	bot := &Tgbot{}
+	if err := bot.settingService.setString("timeLocation", "Asia/Tehran"); err != nil {
+		t.Fatal(err)
+	}
+	location, err := bot.settingService.GetTimeLocation()
+	if err != nil {
+		t.Fatal(err)
+	}
+	instant := time.Date(2026, 12, 4, 5, 0, 0, 0, time.UTC)
+	if got := bot.formatMessageTime(instant); got != "2026-12-04 08:30:00 +03:30" {
+		t.Fatalf("formatted message time = %q", got)
+	}
+	for spec, want := range map[string]time.Time{
+		"30 8 * * *":   instant.Add(24 * time.Hour),
+		"0 30 8 * * *": instant.Add(24 * time.Hour),
+		"@daily":       time.Date(2026, 12, 5, 0, 0, 0, 0, location),
+		"0 */6 * * *":  time.Date(2026, 12, 4, 12, 0, 0, 0, location),
+	} {
+		schedule, err := ParseTelegramSchedule(spec)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if next := schedule.Next(instant.In(location)); !next.Equal(want) {
+			t.Errorf("%s next run = %v, want %v", spec, next, want)
+		}
+	}
+	if _, err := ParseTelegramSchedule("70 8 * * *"); err == nil {
+		t.Fatal("invalid minute accepted")
+	}
+}
