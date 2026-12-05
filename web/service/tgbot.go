@@ -2563,12 +2563,12 @@ func (t *Tgbot) prepareServerUsageInfo() string {
 }
 
 // UserLoginNotify sends a notification about user login attempts to admins.
-func (t *Tgbot) UserLoginNotify(username string, ip string, time string, status LoginStatus) {
+func (t *Tgbot) UserLoginNotify(username, ip string, attemptedAt time.Time, status LoginStatus) {
 	if !t.IsRunning() {
 		return
 	}
 
-	if username == "" || ip == "" || time == "" {
+	if username == "" || ip == "" || attemptedAt.IsZero() {
 		logger.Warning("UserLoginNotify failed, invalid info!")
 		return
 	}
@@ -2589,7 +2589,7 @@ func (t *Tgbot) UserLoginNotify(username string, ip string, time string, status 
 	}
 	msg += t.I18nBot("tgbot.messages.username", "Username=="+username)
 	msg += t.I18nBot("tgbot.messages.ip", "IP=="+ip)
-	msg += t.I18nBot("tgbot.messages.time", "Time=="+time)
+	msg += t.I18nBot("tgbot.messages.time", "Time=="+t.formatMessageTime(attemptedAt))
 	t.SendMsgToTgbotAdmins(msg)
 }
 

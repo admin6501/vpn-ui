@@ -162,3 +162,22 @@ func TestTelegramClientDetailsShowOnlyTheAccountsPendingReservation(t *testing.T
 		t.Fatalf("renewal and reservation must appear between traffic and its timestamp: %s", text)
 	}
 }
+
+func TestTelegramTimestampFollowsPanelTimeZoneChanges(t *testing.T) {
+	newAccountsDB(t)
+	bot := &Tgbot{}
+	instant := time.Date(2026, 12, 4, 23, 45, 0, 0, time.UTC)
+	for _, test := range []struct{ zone, want string }{
+		{"Asia/Tehran", "2026-12-05 03:15:00 +03:30"},
+		{"Pacific/Chatham", "2026-12-05 13:30:00 +13:45"},
+		{"America/New_York", "2026-12-04 18:45:00 -05:00"},
+		{"UTC", "2026-12-04 23:45:00 +00:00"},
+	} {
+		if err := bot.settingService.setString("timeLocation", test.zone); err != nil {
+			t.Fatal(err)
+		}
+		if got := bot.formatMessageTime(instant); got != test.want {
+			t.Errorf("%s: formatted time = %q, want %q", test.zone, got, test.want)
+		}
+	}
+}
