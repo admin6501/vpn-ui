@@ -3,6 +3,11 @@ set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 src="${1:-$root/third_party/Xray-core}"
 activity_patch="$root/build/core/client-activity.patch"
+limit_patch="$root/build/core/live-client-limits.patch"
+if git -C "$src" apply --reverse --check "$limit_patch" 2>/dev/null; then
+    git -C "$src" apply --reverse "$limit_patch"
+fi
+
 # The activity patch extends the membership counters and Hysteria listener.
 # Unlayer it before checking the earlier patches when reusing a checkout.
 if git -C "$src" apply --reverse --check "$activity_patch" 2>/dev/null; then
@@ -95,6 +100,7 @@ else
  echo "Xray client activity patch does not match this checkout." >&2
  exit 1
 fi
+git -C "$src" apply "$limit_patch"
 # A fallback clone may live outside third_party; use an absolute module path there.
 if [[ "$(cd "$src" && pwd)" != "$root/third_party/Xray-core" ]]; then
     (cd "$src" && go mod edit "-replace=github.com/apernet/quic-go=$root/third_party/quic-go")

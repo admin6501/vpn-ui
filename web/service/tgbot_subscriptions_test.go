@@ -20,6 +20,7 @@ func TestTelegramSubscriptionNoticesTargetLinkedClientAndDoNotRepeat(t *testing.
 	now := time.Now()
 	const gb = 1 << 30
 	account := renewFixture(t, accounts, 10*gb, now.Add(12*time.Hour).UnixMilli(), 30*telegramDay, true)
+	setTelegramTestOwnerBrand(t, account.Id)
 	account.TgID = 67890
 	if err := db.Table("accounts").Where("id=?", account.Id).UpdateColumns(map[string]any{"tg_id": account.TgID, "telegram_connected_at": now.UnixMilli()}).Error; err != nil {
 		t.Fatal(err)
@@ -131,8 +132,16 @@ func TestTelegramSubscriptionNoticesTargetLinkedClientAndDoNotRepeat(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
+	otherOwner := model.User{Username: "telegram-other-owner", Enable: true, Permissions: model.PermEditClient}
+	if err := db.Create(&otherOwner).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := service.SaveTelegramManagerBrand(&otherOwner, TelegramManagerBrand{Name: "Other brand", Support: "@other_support"}); err != nil {
+		t.Fatal(err)
+	}
 	if err := db.Table("accounts").Where("id=?", other.Id).UpdateColumns(map[string]any{
 		"tg_id": account.TgID, "telegram_connected_at": now.UnixMilli(),
+		"owner_admin_id": otherOwner.Id, "owner_confirmed": true,
 	}).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +149,7 @@ func TestTelegramSubscriptionNoticesTargetLinkedClientAndDoNotRepeat(t *testing.
 		t.Fatal(err)
 	}
 	service.SendSubscriptionNotices()
-	expect("هشدار وضعیت سرویس", "1.00GB", other.Email)
+	expect("هشدار وضعیت سرویس", "1.00GB", other.Email, "@other_support", "Other brand")
 	service.SendSubscriptionNotices()
 	if len(messages) != 0 {
 		t.Fatal("each shared-recipient warning should have its own persisted delivery state")
@@ -152,6 +161,7 @@ func TestTelegramAutoRenewCancellationQueuesOnceAndRetriesFailedSend(t *testing.
 	accounts := newAccountsDB(t)
 	db := database.GetDB()
 	account := renewFixture(t, accounts, 10*gb, time.Now().Add(72*time.Hour).UnixMilli(), 30*telegramDay, false)
+	setTelegramTestOwnerBrand(t, account.Id)
 	if err := db.Table("accounts").Where("id=?", account.Id).UpdateColumns(map[string]any{
 		"tg_id": 67890, "telegram_connected_at": time.Now().Add(-time.Minute).UnixMilli(),
 	}).Error; err != nil {
@@ -225,6 +235,24 @@ func TestTelegramAutoRenewCancellationQueuesOnceAndRetriesFailedSend(t *testing.
 	for _, key := range want {
 		if message := <-texts; !strings.Contains(message, service.I18nBot(key)) || !strings.Contains(message, account.Email) {
 			t.Fatalf("bad event notification %s: %q", key, message)
+		}
+	}
+}
+
+func setTelegramTestOwnerBrand(t *testing.T, accountID int) {
+	t.Helper()
+	db := database.GetDB()
+	var owner model.User
+	if err := db.Where("is_panel_owner").Take(&owner).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Model(&model.Account{}).Where("id=?", accountID).
+		UpdateColumns(map[string]any{"owner_admin_id": owner.Id, "owner_confirmed": true}).Error; err != nil {
+		t.Fatal(err)
+	}
+	for key, value := range map[string]string{"tgBrandName": "Panel Test", "tgSupportUsername": "@panel_test"} {
+		if err := (&SettingService{}).setString(key, value); err != nil {
+			t.Fatal(err)
 		}
 	}
 }

@@ -458,6 +458,7 @@ func (s *Server) startRuntimeTasks() {
 	})
 
 	s.cron.AddJob("@every 30s", cron.SkipIfStillRunning(cron.DefaultLogger)(cron.FuncJob((&service.Tgbot{}).SendSubscriptionNotices)))
+	s.cron.AddJob("@every 1s", cron.SkipIfStillRunning(cron.DefaultLogger)(cron.FuncJob((&service.Tgbot{}).SendTelegramCampaigns)))
 
 	// check client ips from log file every 10 sec
 	s.cron.AddJob("@every 10s", job.NewCheckClientIpJob())

@@ -11,6 +11,7 @@ import (
 	"html"
 	"math/big"
 	"net"
+	"net/http"
 	"net/url"
 	"os"
 	"regexp"
@@ -32,6 +33,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/mymmrac/telego"
+	"github.com/mymmrac/telego/telegoapi"
 	th "github.com/mymmrac/telego/telegohandler"
 	tu "github.com/mymmrac/telego/telegoutil"
 	"github.com/skip2/go-qrcode"
@@ -271,6 +273,13 @@ func (t *Tgbot) trySetBotCommands(bot *telego.Bot) {
 	})
 	if err != nil {
 		logger.Warning("Failed to set bot commands:", err)
+	}
+	menuCtx, cancelMenu := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancelMenu()
+	if err := bot.SetChatMenuButton(menuCtx, &telego.SetChatMenuButtonParams{
+		MenuButton: &telego.MenuButtonCommands{Type: telego.ButtonTypeCommands},
+	}); err != nil {
+		logger.Warning("Failed to set the Telegram commands menu button")
 	}
 }
 
@@ -524,6 +533,7 @@ func (t *Tgbot) OnReceive() {
 		drafts := make(map[int64]*telegramClientDraft)
 		states := make(map[int64]string)
 		selections := make(map[int64]telegramUserSelection)
+		campaignPickers := make(map[int64]*telegramCampaignPicker)
 
 		h.HandleMessage(func(ctx *th.Context, message telego.Message) error {
 			updatesMu.Lock()
@@ -559,14 +569,26 @@ func (t *Tgbot) OnReceive() {
 			delete(selections, chat.ID)
 			isAdmin := checkAdmin(query.From.ID)
 			if query.Data == telegramMainMenu {
+				delete(campaignPickers, chat.ID)
 				delete(drafts, chat.ID)
 				t.sendCallbackAnswerTgBot(query.ID, "")
 				t.SendAnswer(chat.ID, t.I18nBot("tgbot.commands.pleaseChoose"), isAdmin)
 				return nil
 			}
+			if t.handleCampaignConfirmation(&query) {
+				return nil
+			}
+			if t.handleCampaignPicker(&query, campaignPickers) {
+				return nil
+			}
+			if query.Data == telegramManagerMenu {
+				t.sendCallbackAnswerTgBot(query.ID, "")
+				t.showTelegramManager(chat.ID)
+				return nil
+			}
 			if query.Data == telegramBrandAdvertisement {
 				t.sendCallbackAnswerTgBot(query.ID, "")
-				text := t.brandAdvertisement()
+				text := t.telegramBrandForChat(chat.ID).Advertisement
 				if text == "" {
 					text = t.I18nBot("tgbot.messages.advertisementUnavailable")
 				}
@@ -574,6 +596,16 @@ func (t *Tgbot) OnReceive() {
 				return nil
 			}
 			decoded, err := t.decodeQuery(query.Data)
+			if email, ok := strings.CutPrefix(decoded, "client_advertisement "); err == nil && ok {
+				text := t.telegramBrandForLinkedClient(chat.ID, email).Advertisement
+				if text == "" {
+					t.sendCallbackAnswerTgBot(query.ID, t.I18nBot("tgbot.messages.advertisementUnavailable"))
+					return nil
+				}
+				t.sendCallbackAnswerTgBot(query.ID, "")
+				t.sendTelegramMessage(chat.ID, html.EscapeString(text), t.withMainMenu(nil))
+				return nil
+			}
 			draft := drafts[chat.ID]
 			draftAction := false
 			if err == nil && strings.HasPrefix(decoded, "draft:") {
@@ -612,7 +644,10 @@ func (t *Tgbot) OnReceive() {
 		h.HandleMessage(func(ctx *th.Context, message telego.Message) error {
 			updatesMu.Lock()
 			defer updatesMu.Unlock()
-			if receiveCtx.Err() != nil || message.From == nil || message.Chat.Type != "private" || !checkAdmin(message.From.ID) {
+			if receiveCtx.Err() != nil || message.From == nil || message.Chat.Type != "private" {
+				return nil
+			}
+			if t.receiveCampaignPickerMessage(message, campaignPickers) || !checkAdmin(message.From.ID) {
 				return nil
 			}
 			session := *t
@@ -696,10 +731,29 @@ func (t *Tgbot) answerCommand(message *telego.Message, chatId int64, isAdmin boo
 
 	// Handle the command.
 	switch command {
+	case "campaign", "append", "confirm", "cancelcampaign", "campaignstatus", "find", "owners", "preview":
+		if message.From != nil && message.Chat.Type == "private" && message.From.ID == chatId {
+			t.campaignCommand(chatId, command, message)
+		}
+		return
+	case "brand":
+		if message.From != nil && message.Chat.Type == "private" && message.From.ID == chatId {
+			t.telegramManagerCommand(chatId, message.Text)
+		}
+		return
 	case "help":
 		msg += t.I18nBot("tgbot.commands.help")
 		msg += t.I18nBot("tgbot.commands.pleaseChoose")
 	case "start":
+		if len(commandArgs) > 0 && strings.HasPrefix(commandArgs[0], telegramManagerPrefix) &&
+			message.From != nil && !message.From.IsBot && message.Chat.Type == "private" && chatId == message.From.ID {
+			text := "حساب مدیریت پنل به تلگرام متصل شد."
+			if err := consumeTelegramManagerLink(database.GetDB(), commandArgs[0], chatId); err != nil {
+				text = "اتصال انجام نشد. لینک نامعتبر است یا این حساب تلگرام قبلاً به حساب مدیر دیگری متصل شده است."
+			}
+			t.sendTelegramMessage(chatId, text, t.withMainMenu(nil))
+			return
+		}
 		if len(commandArgs) > 0 && strings.HasPrefix(commandArgs[0], telegramLinkPrefix) &&
 			message.From != nil && !message.From.IsBot && message.Chat.Type == "private" && chatId == message.From.ID {
 			err := consumeTelegramLink(database.GetDB(), commandArgs[0], message.From.ID, message.From.Username, time.Now())
@@ -2089,10 +2143,10 @@ func (t *Tgbot) withMainMenu(keyboard *telego.InlineKeyboardMarkup) *telego.Inli
 
 // SendAnswer sends the main menu for the current user.
 func (t *Tgbot) SendAnswer(chatId int64, msg string, isAdmin bool) {
-	t.SendMsgToTgbot(chatId, msg, t.telegramMainKeyboard(isAdmin))
+	t.SendMsgToTgbot(chatId, msg, t.telegramMainKeyboard(isAdmin, chatId))
 }
 
-func (t *Tgbot) telegramMainKeyboard(isAdmin bool) *telego.InlineKeyboardMarkup {
+func (t *Tgbot) telegramMainKeyboard(isAdmin bool, chatIDs ...int64) *telego.InlineKeyboardMarkup {
 	numericKeyboard := tu.InlineKeyboard(
 		tu.InlineKeyboardRow(
 			tu.InlineKeyboardButton(t.I18nBot("tgbot.buttons.SortedTrafficUsageReport")).WithCallbackData(t.encodeQuery("get_sorted_traffic_usage_report")),
@@ -2134,7 +2188,24 @@ func (t *Tgbot) telegramMainKeyboard(isAdmin bool) *telego.InlineKeyboardMarkup 
 	if isAdmin {
 		keyboard = numericKeyboard
 	}
-	if t.brandAdvertisement() != "" {
+	advertisement := t.brandAdvertisement()
+	if len(chatIDs) > 0 && !isAdmin {
+		advertisement = t.telegramBrandForChat(chatIDs[0]).Advertisement
+	}
+	if len(chatIDs) > 0 && database.GetDB() != nil {
+		if _, err := campaignActor(database.GetDB(), chatIDs[0]); err == nil {
+			keyboard.InlineKeyboard = append(keyboard.InlineKeyboard, tu.InlineKeyboardRow(
+				tu.InlineKeyboardButton("ارسال پیام به مشتریان").WithCallbackData(campaignMenu),
+			))
+		}
+
+		if _, err := telegramManagerActor(database.GetDB(), chatIDs[0]); err == nil {
+			keyboard.InlineKeyboard = append(keyboard.InlineKeyboard, tu.InlineKeyboardRow(
+				tu.InlineKeyboardButton("مدیریت برند").WithCallbackData(telegramManagerMenu),
+			))
+		}
+	}
+	if advertisement != "" {
 		keyboard.InlineKeyboard = append(keyboard.InlineKeyboard, tu.InlineKeyboardRow(
 			tu.InlineKeyboardButton(t.I18nBot("tgbot.buttons.brandAdvertisement")).WithCallbackData(telegramBrandAdvertisement),
 		))
@@ -2158,7 +2229,7 @@ func (t *Tgbot) SendMsgToTgbot(chatId int64, msg string, replyMarkup ...telego.R
 	}
 
 	if chatId > 0 && !isAdmin {
-		msg += t.telegramUserFooter()
+		msg += t.telegramBrandForChat(chatId).footer(t.I18nBot("tgbot.supportContact"))
 	}
 
 	var allMessages []string
@@ -3155,19 +3226,34 @@ func (t *Tgbot) sendBackup(chatID int64) {
 }
 
 func (t *Tgbot) sendPanelBackup(chatID int64, data []byte, messages []string) error {
-	document := tu.Document(tu.ID(chatID), tu.FileFromBytes(data, "vpn-ui-backup"+PanelBackupExtension(data)))
-	document.Caption, document.ParseMode = messages[0], telego.ModeHTML
-	document.ProtectContent = true
-	if err := telegramSendDocument(document); err != nil {
-		return errors.New("Telegram did not accept the backup document")
+	if len(data) == 0 {
+		return errors.New("Telegram backup document is empty")
 	}
-	for _, message := range messages[1:] {
-		t.SendMsgToTgbot(chatID, message)
+	document := tu.Document(tu.ID(chatID), tu.FileFromBytes(data, "vpn-ui-backup"+PanelBackupExtension(data)))
+	if len(messages) > 0 {
+		document.Caption, document.ParseMode = messages[0], telego.ModeHTML
+	}
+	if err := telegramSendDocumentWithSize(document, int64(len(data))); err != nil {
+		var rejected *telegoapi.Error
+		if errors.As(err, &rejected) {
+			if rejected.ErrorCode == http.StatusRequestEntityTooLarge {
+				return errors.New("backup document exceeds the Telegram API server upload limit")
+			}
+			return fmt.Errorf("Telegram rejected the backup document (API code %d)", rejected.ErrorCode)
+		}
+		return errors.New("Telegram backup document delivery could not be confirmed")
+	}
+	for i := 1; i < len(messages); i++ {
+		t.SendMsgToTgbot(chatID, messages[i])
 	}
 	return nil
 }
 
 func telegramSendDocument(document *telego.SendDocumentParams) error {
+	return telegramSendDocumentWithSize(document, 0)
+}
+
+func telegramSendDocumentWithSize(document *telego.SendDocumentParams, size int64) error {
 	tgBotMutex.Lock()
 	client := bot
 	tgBotMutex.Unlock()
@@ -3176,8 +3262,15 @@ func telegramSendDocument(document *telego.SendDocumentParams) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
-	_, err := client.SendDocument(ctx, document)
-	return err
+	sent, err := client.SendDocument(ctx, document)
+	if err != nil {
+		return err
+	}
+	if size > 0 && (sent == nil || sent.Document == nil || sent.Document.FileID == "" ||
+		(sent.Document.FileSize > 0 && sent.Document.FileSize != size)) {
+		return errors.New("Telegram returned an invalid backup document confirmation")
+	}
+	return nil
 }
 
 // sendCallbackAnswerTgBot answers a callback query with a message.

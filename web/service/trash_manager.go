@@ -170,6 +170,12 @@ func archiveAndRemoveManager(tx *gorm.DB, target model.User, keepClients bool) (
 			return nil, 0, err
 		}
 	}
+	// A restored manager must establish a new Telegram connection. Keep its
+	// branding by panel ID, but invalidate the old identity and invitation.
+	if err := tx.Model(&model.TelegramManager{}).Where("user_id=?", id).
+		UpdateColumns(map[string]any{"telegram_id": nil, "link_hash": nil, "link_expires": 0}).Error; err != nil {
+		return nil, 0, err
+	}
 	return touched, len(snapshot.Clients), tx.Delete(&target).Error
 }
 

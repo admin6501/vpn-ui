@@ -60,26 +60,6 @@ func (t *Tgbot) brandAdvertisement() string {
 	return strings.TrimSpace(text)
 }
 
-func (t *Tgbot) telegramBrandSignature() string {
-	if database.GetDB() == nil {
-		return ""
-	}
-	name, _ := t.settingService.getString("tgBrandName")
-	name = strings.TrimSpace(name)
-	if name == "" {
-		return ""
-	}
-	return "\n\n— " + html.EscapeString(name)
-}
-
-func (t *Tgbot) telegramUserFooter() string {
-	support := ""
-	if username := t.supportUsername(); username != "" {
-		support = "\n\n👤 " + t.I18nBot("tgbot.supportContact") + " " + username
-	}
-	return support + t.telegramBrandSignature()
-}
-
 func (t *Tgbot) supportUsername() string {
 	if database.GetDB() == nil {
 		return ""
@@ -193,17 +173,19 @@ func (t *Tgbot) SendSubscriptionNotices() {
 			if notice.Reserved {
 				template = telegramServiceReserved
 			}
-			support := ""
-			if username := t.supportUsername(); username != "" {
-				support = "\n👤 پشتیبانی: " + username
+			brand := t.telegramBrandForAccount(db, account.Id)
+			if !brand.complete() {
+				db.Model(&notice).Update("attempt_at", now.UnixMilli())
+				continue
 			}
-			message := fmt.Sprintf(template, telegramTraffic(quota), telegramValidity(period), support) + telegramClientLabel(account.Email) + t.telegramBrandSignature()
+			message := fmt.Sprintf(template, telegramTraffic(quota), telegramValidity(period), "") + telegramClientLabel(account.Email)
 			switch notice.Kind {
 			case model.TelegramAutoRenewEnabled:
-				message = t.I18nBot("tgbot.autoRenewEnabledNotice") + " " + html.EscapeString(account.Email) + t.telegramUserFooter()
+				message = t.I18nBot("tgbot.autoRenewEnabledNotice") + " " + html.EscapeString(account.Email)
 			case model.TelegramAutoRenewCancelled:
-				message = t.I18nBot("tgbot.autoRenewCancelledNotice") + " " + html.EscapeString(account.Email) + t.telegramUserFooter()
+				message = t.I18nBot("tgbot.autoRenewCancelledNotice") + " " + html.EscapeString(account.Email)
 			}
+			message += brand.footer("پشتیبانی")
 			if t.sendTelegramMessage(account.TgID, message, t.withMainMenu(nil)) {
 				db.Delete(&notice)
 			} else {
@@ -268,17 +250,17 @@ func (t *Tgbot) sendServiceWarnings(db *gorm.DB, now, retryBefore int64) {
 		logger.Warningf("Could not read Telegram service warning candidates (%T)", err)
 		return
 	}
-	support := ""
-	if username := t.supportUsername(); username != "" {
-		support = "\nدر صورت نیاز به راهنمایی یا پشتیبانی:\n👤 " + username
-	}
-	brand := t.telegramBrandSignature()
 	for _, row := range warnings {
 		account := db.Table("accounts").Where("id=? AND tg_id=? AND telegram_connected_at>0 AND enable AND telegram_low_quota_attempt_at<?", row.ID, row.TgID, retryBefore)
 		if account.UpdateColumn("telegram_low_quota_attempt_at", now).RowsAffected != 1 {
 			continue
 		}
-		message := fmt.Sprintf(telegramServiceWarning, telegramTraffic(row.Volume), telegramValidity(row.Validity), support) + telegramClientLabel(row.Email) + brand
+		brand := t.telegramBrandForAccount(db, row.ID)
+		if !brand.complete() {
+			continue
+		}
+		message := fmt.Sprintf(telegramServiceWarning, telegramTraffic(row.Volume), telegramValidity(row.Validity), "") +
+			telegramClientLabel(row.Email) + brand.footer("پشتیبانی")
 		if t.sendTelegramMessage(row.TgID, message, t.withMainMenu(nil)) {
 			sent := map[string]any{"telegram_low_quota_attempt_at": 0}
 			if row.LowQuota {

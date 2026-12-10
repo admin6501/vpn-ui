@@ -10,6 +10,10 @@ const recordedAdminOwnerSQL = `CASE WHEN a.owner_confirmed OR
 const knownAccountOwnerSQL = `COALESCE(` + resellerAccountOwnerSQL + `,` + recordedAdminOwnerSQL + `,
 	CASE WHEN NOT a.owner_confirmed THEN NULLIF(a.inferred_owner_id,0) END)`
 
+// VerifiedAccountOwnerSQL leaves unknown ownership unset. It is suitable for
+// outbound communication which must never assume the panel owner.
+const VerifiedAccountOwnerSQL = knownAccountOwnerSQL
+
 // AccountOwnerNameSQL leaves the name empty when only the legacy default is known.
 const AccountOwnerNameSQL = `COALESCE((SELECT username FROM users WHERE id=` + knownAccountOwnerSQL + `),'')`
 

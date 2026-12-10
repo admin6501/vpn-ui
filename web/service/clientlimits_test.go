@@ -222,8 +222,8 @@ func TestLimitOverridesAreProjectedOntoTheClientEntry(t *testing.T) {
 func TestClientLimitCapabilitiesMatchActualEnforcement(t *testing.T) {
 	for _, protocol := range []model.Protocol{model.VLESS, model.VMESS, model.Trojan, model.Shadowsocks} {
 		inbound := &model.Inbound{Protocol: protocol}
-		if userLimitOverrideApplies(inbound) || !ipLimitEnforcedInCore(inbound) {
-			t.Fatalf("%s incorrectly promises a device cap or hides IP enforcement", protocol)
+		if !userLimitOverrideApplies(inbound) || !ipLimitEnforcedInCore(inbound) {
+			t.Fatalf("%s does not expose transport and IP caps", protocol)
 		}
 	}
 	for _, protocol := range []model.Protocol{model.L2TP, model.PPTP, model.OPENVPN, model.OPENCONNECT, model.SSTP, model.SSH, model.MTPROTO} {
@@ -243,5 +243,17 @@ func TestClientLimitCapabilitiesMatchActualEnforcement(t *testing.T) {
 		if userLimitOverrideApplies(inbound) {
 			t.Fatalf("gateway auth mode %s advertises a device cap", mode)
 		}
+	}
+}
+
+func TestCoreTransportLimitIsPublishedIndependently(t *testing.T) {
+	input := []speedLimitPolicy{
+		{inbound: &model.Inbound{Protocol: model.VLESS, SpeedLimitAfter: 10000}, clients: []speedLimitClient{{email: "shared", sessionLimit: 3}}},
+		{inbound: &model.Inbound{Protocol: model.Shadowsocks}, clients: []speedLimitClient{{email: "shared", sessionLimit: 2}}},
+		{inbound: &model.Inbound{Protocol: model.WireGuard}, clients: []speedLimitClient{{email: "gateway", sessionLimit: 1}}},
+	}
+	users := computeSpeedLimits(input, nil, nil)
+	if len(users) != 1 || users[0].Email != "shared" || users[0].SessionLimit != 2 || users[0].IPLimit != 0 {
+		t.Fatalf("unexpected core transport policy: %+v", users)
 	}
 }

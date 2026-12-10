@@ -203,7 +203,7 @@ func (t *Tgbot) showTelegramClientList(chatID, userID int64, admin bool, kind st
 	}
 	if messageID > 0 {
 		if !admin {
-			text += t.telegramUserFooter()
+			text += t.telegramBrandForChat(chatID).footer(t.I18nBot("tgbot.supportContact"))
 		}
 		t.editMessageTgBot(chatID, messageID, text, keyboard)
 		return
@@ -273,7 +273,14 @@ func (t *Tgbot) handleTelegramClientListCallback(query *telego.CallbackQuery, ac
 	keyboard.InlineKeyboard = append(keyboard.InlineKeyboard, tu.InlineKeyboardRow(back))
 	text := t.clientInfoMsg(traffic, true, true, true, true, true, true)
 	if !admin {
-		text += t.telegramUserFooter()
+		brand := t.telegramBrandForLinkedClient(chat.ID, traffic.Email)
+		text += brand.footer(t.I18nBot("tgbot.supportContact"))
+		if brand.Advertisement != "" {
+			keyboard.InlineKeyboard = append(keyboard.InlineKeyboard, tu.InlineKeyboardRow(
+				tu.InlineKeyboardButton(t.I18nBot("tgbot.buttons.brandAdvertisement")).
+					WithCallbackData(t.encodeQuery("client_advertisement "+traffic.Email)),
+			))
+		}
 	}
 	t.editMessageTgBot(chat.ID, query.Message.GetMessageID(), text, keyboard)
 	return true

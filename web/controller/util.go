@@ -125,9 +125,13 @@ func html(c *gin.Context, name string, title string, data gin.H) {
 	data["two_factor"] = currentTwoFactorEnabled(c)
 	data["two_factor_required"] = false
 	data["account_username"] = ""
+	data["account_is_panel_owner"] = false
+	data["account_can_edit_clients"] = false
 	if user := session.GetLoginUser(c); user != nil {
 		data["two_factor_required"] = isRepresentative(user) && user.TwoFactorRequired
 		data["account_username"] = user.Username
+		data["account_is_panel_owner"] = user.IsPanelOwner
+		data["account_can_edit_clients"] = user.Can(model.PermEditClient)
 	}
 	c.HTML(http.StatusOK, name, getContext(data))
 }

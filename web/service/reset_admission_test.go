@@ -162,6 +162,10 @@ func TestSpeedLimitBucketActivationAndThresholdContinuity(t *testing.T) {
 	old := []byte(`{"users":[]}`)
 	prepared := []byte(`{"users":[{"email":"live","downBps":0,"upBps":0,"ips":[]}]}`)
 	capped := []byte(`{"users":[{"email":"live","downBps":65536,"upBps":32768,"ips":[]}]}`)
+	native := []byte(`{"users":[{"email":"live","downBps":65536,"upBps":32768,"ips":[],"liveRate":true}]}`)
+	if speedBucketIntroduced(old, native) {
+		t.Fatal("proxy links must apply their first speed limit without restarting")
+	}
 	if !speedBucketIntroduced(old, prepared) {
 		t.Fatal("first activation leaves unlimited open dispatch unwrapped")
 	}

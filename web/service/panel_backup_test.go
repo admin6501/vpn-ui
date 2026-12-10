@@ -279,7 +279,7 @@ func TestScheduledTelegramBackupSendsArchiveAndThresholdDetails(t *testing.T) {
 		var upload telegramUpload
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/sendDocument"):
-			file, _, err := r.FormFile("document")
+			file, header, err := r.FormFile("document")
 			if err != nil {
 				t.Error(err)
 				http.Error(w, "missing document", http.StatusBadRequest)
@@ -291,6 +291,9 @@ func TestScheduledTelegramBackupSendsArchiveAndThresholdDetails(t *testing.T) {
 				t.Error(err)
 			}
 			upload.caption = r.FormValue("caption")
+			if header.Filename != "vpn-ui-backup.zip" || r.FormValue("protect_content") == "true" {
+				t.Errorf("backup document name or download permissions are wrong")
+			}
 		case strings.HasSuffix(r.URL.Path, "/sendMessage"):
 			var message struct{ Text string }
 			if err := json.NewDecoder(r.Body).Decode(&message); err != nil {
@@ -300,7 +303,11 @@ func TestScheduledTelegramBackupSendsArchiveAndThresholdDetails(t *testing.T) {
 		}
 		deliveries <- upload
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"ok":true,"result":{"message_id":1,"date":1,"chat":{"id":67890,"type":"private"}}}`))
+		result := map[string]any{"message_id": 1, "date": 1, "chat": map[string]any{"id": 67890, "type": "private"}}
+		if len(upload.payload) > 0 {
+			result["document"] = map[string]any{"file_id": "test-backup", "file_size": len(upload.payload)}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "result": result})
 	}))
 	defer server.Close()
 	proxyPort, stopProxy := startMockSocksConnect(t, "backup-test")
@@ -344,6 +351,41 @@ func TestScheduledTelegramBackupSendsArchiveAndThresholdDetails(t *testing.T) {
 	}
 	if strings.Count(report, "• near-both") != 2 || strings.Contains(report, "delegate-near-both") || strings.Contains(report, "exact-quota") || strings.Contains(report, "• disabled") || strings.Contains(report, "• expired") {
 		t.Fatalf("wrong threshold report clients: %s", report)
+	}
+}
+
+func TestTelegramBackupRejectsUnconfirmedUploads(t *testing.T) {
+	for _, tc := range []struct {
+		name, response, want string
+	}{
+		{"missing document", `{"ok":true,"result":{"message_id":1}}`, "could not be confirmed"},
+		{"mismatched size", `{"ok":true,"result":{"document":{"file_id":"backup","file_size":999}}}`, "could not be confirmed"},
+		{"upload limit", `{"ok":false,"error_code":413,"description":"Request Entity Too Large"}`, "upload limit"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = io.WriteString(w, tc.response)
+			}))
+			defer server.Close()
+			client, err := (&Tgbot{}).NewBot("123456789:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "", server.URL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			tgBotMutex.Lock()
+			previous := bot
+			bot = client
+			tgBotMutex.Unlock()
+			defer func() {
+				tgBotMutex.Lock()
+				bot = previous
+				tgBotMutex.Unlock()
+			}()
+			err = (&Tgbot{}).sendPanelBackup(67890, []byte("backup"), nil)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("got %v, want an error containing %q", err, tc.want)
+			}
+		})
 	}
 }
 

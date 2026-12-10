@@ -2861,7 +2861,7 @@ func (s *InboundService) updateInboundClient(data *model.Inbound, clientId strin
 	settingsClients := oldSettings["clients"].([]any)
 	oldEntry, _ := settingsClients[clientIndex].(map[string]any)
 	newEntry, _ := interfaceClients[0].(map[string]any)
-	metadataFields := []string{"comment", "tgId", "subId"}
+	metadataFields := []string{"comment", "tgId", "subId", "speedLimitDown", "speedLimitUp"}
 	skipLiveUpdate := clientEditOnlyChangesFields(oldEntry, newEntry, metadataFields...)
 	// Preserve created_at and set updated_at for the replacing client
 	var preservedCreated any

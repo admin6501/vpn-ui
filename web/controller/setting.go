@@ -64,6 +64,11 @@ func (a *SettingController) initRouter(g *gin.RouterGroup) {
 	personal.Use((&BaseController{}).checkLogin)
 	personal.POST("/twoFactor", securityLimiter, a.updateTwoFactor)
 	personal.POST("/password", securityLimiter, a.changePassword)
+	personal.GET("/telegramManager", a.telegramManagerProfile)
+	personal.POST("/telegramManager", a.saveTelegramManagerBrand)
+	personal.POST("/telegramManager/default", a.saveTelegramBrandDefault)
+	personal.POST("/telegramManager/link", securityLimiter, a.telegramManagerLink)
+	personal.POST("/telegramManager/disconnect", securityLimiter, a.disconnectTelegramManager)
 
 	g = g.Group("/setting")
 	g.Use(requirePerm(model.PermPanelSettings))
@@ -184,8 +189,10 @@ func (a *SettingController) getDefaultSettings(c *gin.Context) {
 // updateSetting updates all settings with the provided data.
 func (a *SettingController) updateSetting(c *gin.Context) {
 	binder := binding.Default(c.Request.Method, c.ContentType())
+	actor := session.GetLoginUser(c)
 	all, err := a.settingService.EditAllSetting(func(settings *entity.AllSetting) error {
 		legacyEnable, legacyToken := settings.TwoFactorEnable, settings.TwoFactorToken
+		brand, support, advertisement := settings.TgBrandName, settings.TgSupportUsername, settings.TgBrandAdvertisement
 		var err error
 		if bodyBinder, ok := binder.(binding.BindingBody); ok {
 			// A SQLite snapshot retry must bind the same request body again.
@@ -194,6 +201,9 @@ func (a *SettingController) updateSetting(c *gin.Context) {
 			err = c.ShouldBindWith(settings, binder)
 		}
 		settings.TwoFactorEnable, settings.TwoFactorToken = legacyEnable, legacyToken
+		if actor == nil || !actor.IsPanelOwner {
+			settings.TgBrandName, settings.TgSupportUsername, settings.TgBrandAdvertisement = brand, support, advertisement
+		}
 		return err
 	})
 	if err != nil {
@@ -367,4 +377,40 @@ func (a *SettingController) updateTwoFactor(c *gin.Context) {
 		return
 	}
 	jsonMsg(c, I18nWeb(c, "pages.settings.security.twoFactor"), nil)
+}
+
+func (a *SettingController) telegramManagerProfile(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	profile, err := (&service.Tgbot{}).TelegramManagerProfile(session.GetLoginUser(c))
+	jsonObj(c, profile, err)
+}
+
+func (a *SettingController) saveTelegramManagerBrand(c *gin.Context) {
+	var brand service.TelegramManagerBrand
+	if err := c.ShouldBindJSON(&brand); err != nil {
+		jsonMsg(c, "", err)
+		return
+	}
+	jsonMsg(c, "", (&service.Tgbot{}).SaveTelegramManagerBrand(session.GetLoginUser(c), brand))
+}
+
+func (a *SettingController) telegramManagerLink(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	link, err := (&service.Tgbot{}).GenerateTelegramManagerLink(c.Request.Context(), session.GetLoginUser(c))
+	jsonObj(c, link, err)
+}
+
+func (a *SettingController) disconnectTelegramManager(c *gin.Context) {
+	jsonMsg(c, "", (&service.Tgbot{}).DisconnectTelegramManager(session.GetLoginUser(c)))
+}
+
+func (a *SettingController) saveTelegramBrandDefault(c *gin.Context) {
+	var settings struct {
+		Enabled bool `json:"enabled"`
+	}
+	if err := c.ShouldBindJSON(&settings); err != nil {
+		jsonMsg(c, "", err)
+		return
+	}
+	jsonMsg(c, "", (&service.Tgbot{}).SaveTelegramBrandDefault(session.GetLoginUser(c), settings.Enabled))
 }

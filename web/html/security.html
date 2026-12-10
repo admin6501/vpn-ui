@@ -28,6 +28,37 @@
       :disabled="!oldPassword || !newPassword || (enabled && code.length !== 6)">{{ i18n "save" }}</a-button>
   </form>
 </a-card>
+
+<a-card v-if="!required || enabled" title="Telegram" :style="{ maxWidth: '720px', margin: '16px auto' }">
+  <a-space>
+    <a-tag :color="telegramManager.telegramId ? 'green' : 'orange'">
+      [[ telegramManager.telegramId || 'Not connected' ]]
+    </a-tag>
+    <a-button :loading="telegramBusy" @click="telegramManagerAction('link')">Generate Telegram link</a-button>
+    <a-button v-if="telegramManager.telegramId" :loading="telegramBusy" @click="telegramManagerAction('disconnect')">Disconnect</a-button>
+  </a-space>
+  <p v-if="telegramLink"><a :href="telegramLink" target="_blank" rel="noopener noreferrer">Open Telegram and confirm the connection</a></p>
+  {{ if .account_is_panel_owner }}
+    <a-divider></a-divider>
+    <a-checkbox :checked="telegramManager.useDefaultForUnbranded" :disabled="telegramBusy" @change="saveDefaultBrand($event.target.checked)">
+      Use the panel brand in menus for clients whose manager has no brand
+    </a-checkbox>
+  {{ else if .account_can_edit_clients }}
+  <a-divider></a-divider>
+  <form @submit.prevent="saveTelegramBrand">
+    <a-form-item label='{{ i18n "pages.settings.tgBrandName" }}'>
+      <a-input v-model="telegramManager.name" :max-length="80"></a-input>
+    </a-form-item>
+    <a-form-item label="Support ID">
+      <a-input v-model="telegramManager.support" placeholder="@SupportID" :max-length="33"></a-input>
+    </a-form-item>
+    <a-form-item label='{{ i18n "pages.settings.tgBrandAdvertisement" }}'>
+      <a-textarea v-model="telegramManager.advertisement" :max-length="1500" :rows="4"></a-textarea>
+    </a-form-item>
+    <a-button type="primary" html-type="submit" :loading="telegramBusy">{{ i18n "save" }}</a-button>
+  </form>
+  {{ end }}
+</a-card>
 {{ template "page/shell_end" .}}
 {{ template "page/body_scripts" .}}
 <script src="{{ .base_path }}assets/otpauth/otpauth.umd.min.js"></script>
@@ -47,8 +78,41 @@
       enabled: {{ .two_factor }},
       oldPassword: '', newPassword: '', code: '', changingPassword: false,
       required: {{ .two_factor_required }},
+      telegramManager: {},
+      telegramLink: '',
+      telegramBusy: false,
+    },
+    mounted() {
+      if (!this.required || this.enabled) this.loadTelegramManager();
     },
     methods: {
+      async loadTelegramManager() {
+        const response = await HttpUtil.get('/panel/setting/telegramManager');
+        if (response.success) this.telegramManager = response.obj;
+      },
+      async telegramManagerAction(action) {
+        this.telegramBusy = true;
+        this.telegramLink = '';
+        try {
+          const response = await HttpUtil.post('/panel/setting/telegramManager/' + action, {});
+          if (response.success && action === 'link') this.telegramLink = response.obj.link;
+          if (response.success && action === 'disconnect') await this.loadTelegramManager();
+        } finally { this.telegramBusy = false; }
+      },
+      async saveDefaultBrand(enabled) {
+        this.telegramBusy = true;
+        try {
+          const response = await HttpUtil.post('/panel/setting/telegramManager/default', { enabled });
+          if (response.success) await this.loadTelegramManager();
+        } finally { this.telegramBusy = false; }
+      },
+      async saveTelegramBrand() {
+        this.telegramBusy = true;
+        try {
+          const response = await HttpUtil.post('/panel/setting/telegramManager', this.telegramManager);
+          if (response.success) await this.loadTelegramManager();
+        } finally { this.telegramBusy = false; }
+      },
       async changePassword() {
         if (this.changingPassword) return;
         this.changingPassword = true;

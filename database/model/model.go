@@ -913,3 +913,43 @@ func (u *User) IsRepresentativeAccount() bool {
 	}
 	return u.IsReseller || (u.RepresentativeRoleID > 0 && u.AdminRoleID == 0)
 }
+
+// TelegramManager binds an authenticated panel user to a Telegram account.
+type TelegramManager struct {
+	UserID                 int     `json:"-" gorm:"primaryKey;autoIncrement:false"`
+	TelegramID             *int64  `json:"telegramId,string" gorm:"uniqueIndex"`
+	LinkHash               *string `json:"-" gorm:"uniqueIndex"`
+	LinkExpires            int64   `json:"linkExpires"`
+	BrandName              string  `json:"name"`
+	Support                string  `json:"support"`
+	Advertisement          string  `json:"advertisement"`
+	UseDefaultForUnbranded bool    `json:"useDefaultForUnbranded" gorm:"not null;default:false"`
+}
+
+// TelegramCampaign and its targets preserve confirmation and delivery state
+// independently of the Telegram connection and the client data.
+type TelegramCampaign struct {
+	ID         int `gorm:"primaryKey"`
+	ActorID    int `gorm:"index"`
+	ActorName  string
+	ChatID     int64
+	Selection  string
+	Parts      string
+	State      string `gorm:"index"`
+	StartedAt  int64
+	FinishedAt int64
+}
+
+type TelegramCampaignTarget struct {
+	ID          int `gorm:"primaryKey"`
+	CampaignID  int `gorm:"index"`
+	AccountID   int
+	OwnerID     int
+	ChatID      int64
+	ConnectedAt int64
+	State       string `gorm:"index:idx_telegram_campaign_due,priority:1"`
+	NextAt      int64  `gorm:"index:idx_telegram_campaign_due,priority:2"`
+	Reason      string
+	Part        int
+	Attempts    int
+}

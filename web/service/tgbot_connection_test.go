@@ -115,7 +115,13 @@ func TestTelegramLinkRotationReplayAndIsolation(t *testing.T) {
 func TestTelegramBrandSettingsReadLive(t *testing.T) {
 	newAccountsDB(t)
 	bot := &Tgbot{}
-	if bot.telegramUserFooter() != "" || bot.brandAdvertisement() != "" {
+	db := database.GetDB()
+	var owner model.User
+	if err := db.Where("is_panel_owner").Take(&owner).Error; err != nil {
+		t.Fatal(err)
+	}
+	footer := func() string { return bot.telegramBrandForOwner(db, owner.Id).footer("Support") }
+	if footer() != "" || bot.brandAdvertisement() != "" {
 		t.Fatal("blank brand settings should remain invisible")
 	}
 	for key, value := range map[string]string{
@@ -127,7 +133,7 @@ func TestTelegramBrandSettingsReadLive(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if footer := bot.telegramUserFooter(); !strings.Contains(footer, "ALPHA &lt;VPN&gt;") || !strings.Contains(footer, "@alpha_support") ||
+	if footer := footer(); !strings.Contains(footer, "ALPHA &lt;VPN&gt;") || !strings.Contains(footer, "@alpha_support") ||
 		bot.brandAdvertisement() != "📢 معرفی\nhttps://example.com/" {
 		t.Fatalf("settings were not loaded live: %q", footer)
 	}
@@ -136,14 +142,18 @@ func TestTelegramBrandSettingsReadLive(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if bot.telegramUserFooter() != "" || bot.brandAdvertisement() != "" {
+	if footer() != "" || bot.brandAdvertisement() != "" {
 		t.Fatal("removing settings should take effect without restarting")
 	}
 }
 
 func TestTelegramStartBindsOnlyAPISenderAndShowsAdvertisementButton(t *testing.T) {
 	newAccountsDB(t)
-	account := model.Account{Email: "telegram-start-client"}
+	var owner model.User
+	if err := database.GetDB().Where("is_panel_owner").Take(&owner).Error; err != nil {
+		t.Fatal(err)
+	}
+	account := model.Account{Email: "telegram-start-client", OwnerAdminID: owner.Id, OwnerConfirmed: true}
 	if err := database.GetDB().Create(&account).Error; err != nil {
 		t.Fatal(err)
 	}

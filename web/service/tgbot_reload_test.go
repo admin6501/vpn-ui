@@ -107,3 +107,51 @@ func TestTelegramReloadCancelsReceiverBeforeWaitingForHandler(t *testing.T) {
 		t.Fatal("receiver remains marked running after shutdown")
 	}
 }
+
+func TestTelegramRegistersCommandsMenu(t *testing.T) {
+	if err := locale.InitLocalizer(os.DirFS(".."), telegramTestLanguage("fa-IR")); err != nil {
+		t.Fatal(err)
+	}
+	requests := make(chan string, 2)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/setMyCommands"):
+			var params telego.SetMyCommandsParams
+			if err := json.NewDecoder(r.Body).Decode(&params); err != nil {
+				t.Error(err)
+			}
+			var commands []string
+			for _, command := range params.Commands {
+				commands = append(commands, command.Command)
+				if command.Description == "" {
+					t.Errorf("missing description for /%s", command.Command)
+				}
+			}
+			requests <- strings.Join(commands, ",")
+		case strings.HasSuffix(r.URL.Path, "/setChatMenuButton"):
+			var params struct {
+				MenuButton telego.MenuButtonCommands `json:"menu_button"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&params); err != nil {
+				t.Error(err)
+			}
+			requests <- params.MenuButton.Type
+		default:
+			t.Errorf("unexpected Telegram request: %s", r.URL.Path)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"ok":true,"result":true}`))
+	}))
+	defer server.Close()
+	client, err := telego.NewBot("123456789:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", telego.WithAPIServer(server.URL), telego.WithHTTPClient(server.Client()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	(&Tgbot{}).trySetBotCommands(client)
+	close(requests)
+	for _, want := range []string{"start,help,status,id", telego.ButtonTypeCommands} {
+		if got := <-requests; got != want {
+			t.Fatalf("Telegram request got %q, want %q", got, want)
+		}
+	}
+}

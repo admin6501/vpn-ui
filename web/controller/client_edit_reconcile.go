@@ -43,6 +43,18 @@ func (a *APIController) EnableClientEditReconciliation() func() {
 
 func (a *InboundController) reconcileClientEdit(ids []int, restart bool, before, after *model.Account, previous []int, membershipKnown bool) {
 	queue := a.clientEdits
+	if membershipKnown && len(ids) != 0 && rateOnlyClientEdit(before, after) {
+		current, err := accountService.InboundIdsForEmail(after.Email)
+		slices.Sort(current)
+		slices.Sort(previous)
+		slices.Sort(ids)
+		if err == nil && slices.Equal(previous, current) && slices.Equal(ids, current) {
+			// Client rates are projected into the existing sidecar. Admission
+			// and protocol daemons only need reconciliation when other fields
+			// or memberships change.
+			return
+		}
+	}
 	if queue != nil && membershipKnown && len(ids) != 0 && nonRestrictiveClientEdit(before, after) {
 		current, err := accountService.InboundIdsForEmail(after.Email)
 		// Check the committed set and every touched inbound. An edit that repaired
@@ -80,4 +92,16 @@ func nonRestrictiveClientEdit(before, after *model.Account) bool {
 	old.TotalGB, old.ExpiryTime, old.RenewalDuration = new.TotalGB, new.ExpiryTime, new.RenewalDuration
 	old.UpdatedAt, old.Comment, old.SubID, old.TgID = new.UpdatedAt, new.Comment, new.SubID, new.TgID
 	return reflect.DeepEqual(old, new)
+}
+
+func rateOnlyClientEdit(before, after *model.Account) bool {
+	if before == nil || after == nil {
+		return false
+	}
+	old, next := *before, *after
+	if reflect.DeepEqual(old.SpeedLimitDown, next.SpeedLimitDown) && reflect.DeepEqual(old.SpeedLimitUp, next.SpeedLimitUp) {
+		return false
+	}
+	old.SpeedLimitDown, old.SpeedLimitUp, old.UpdatedAt = next.SpeedLimitDown, next.SpeedLimitUp, next.UpdatedAt
+	return reflect.DeepEqual(old, next)
 }

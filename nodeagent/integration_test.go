@@ -432,12 +432,12 @@ func TestNodeRealDataPlane(t *testing.T) {
 	in = replacement // Later removal/reinstall assertions target the current ID.
 
 	// Verify sustained throughput on a real node VLESS data plane, not only
-	// sidecar generation. First activation must refresh existing admission.
+	// sidecar generation. First activation must keep the existing core.
 	beforeSpeedPID := nodeXrayPID()
 	if err := db.Model(&model.Inbound{}).Where("id = ?", in.Id).Updates(map[string]any{"speed_limit_enable": true, "speed_limit_down": 256}).Error; err != nil {
 		t.Fatal(err)
 	}
-	waitNode(t, 25*time.Second, "speed activation refreshes node Xray admission", func() bool {
+	waitNode(t, 25*time.Second, "speed activation publishes a live node policy", func() bool {
 		raw, err := os.ReadFile(filepath.Join(folder, "bin", "speedlimits.json"))
 		if err != nil {
 			return false
@@ -453,11 +453,13 @@ func TestNodeRealDataPlane(t *testing.T) {
 		}
 		for _, user := range doc.Users {
 			if user.Email == email && user.Down == 256*1024 {
-				return nodeXrayPID() != beforeSpeedPID && listener()
+				return nodeXrayPID() == beforeSpeedPID && listener()
 			}
 		}
 		return false
 	})
+	// Allow the Xray sidecar watcher to read the new policy.
+	time.Sleep(2500 * time.Millisecond)
 	startedSpeed := time.Now()
 	for i := 0; i < 4; i++ {
 		response, err = httpClient.Get(target.URL)

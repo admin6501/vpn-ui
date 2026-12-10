@@ -1268,7 +1268,7 @@ func (a *InboundController) saveAccountClient(c *gin.Context) {
 	// retries the daemon updates.
 	if ids := unionInboundIds(unionInboundIds(membershipIds, previous), projected); len(ids) != 0 {
 		var updated *model.Account
-		if a.clientEdits != nil && existing != nil {
+		if existing != nil {
 			updated, _ = accountService.GetAccountByEmail(email)
 		}
 		a.reconcileClientEdit(ids, true, existing, updated, previous, perr == nil)

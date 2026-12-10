@@ -64,11 +64,39 @@ func TestClientEditQueuesOnlyNonRestrictiveSaves(t *testing.T) {
 	if len(inbounds.clientEdits.inbounds) != 0 {
 		t.Fatal("scheduler did not drain pending edits")
 	}
+	entry["speedLimitDown"] = 512
+	entry["speedLimitUp"] = 0
+	save()
+	account, err := accountService.GetAccountByEmail(email)
+	if err != nil || account == nil || account.SpeedLimitDown == nil || *account.SpeedLimitDown != 512 ||
+		account.SpeedLimitUp == nil || *account.SpeedLimitUp != 0 {
+		t.Fatalf("panel did not save both directional rates: %+v, %v", account, err)
+	}
 	entry["totalGB"] = float64(1 << 30)
 	save()
 	entry["enable"] = false
 	save()
 	if len(inbounds.clientEdits.inbounds) != 0 {
 		t.Fatal("quota reduction and disabling must be applied in the request")
+	}
+}
+
+func TestClientEditIdentifiesRateOnlyChanges(t *testing.T) {
+	down, up, unlimited := 512, 1024, 0
+	before := &model.Account{Email: "live@example.test", Enable: true}
+	after := *before
+	after.SpeedLimitDown, after.SpeedLimitUp = &down, &up
+	after.UpdatedAt++
+	if !rateOnlyClientEdit(before, &after) {
+		t.Fatal("activating a rate must use the live sidecar")
+	}
+	capped := after
+	after.SpeedLimitUp = &unlimited
+	if !rateOnlyClientEdit(&capped, &after) {
+		t.Fatal("clearing one direction must use the live sidecar")
+	}
+	after.Enable = false
+	if rateOnlyClientEdit(&capped, &after) {
+		t.Fatal("disabling a client must still reconcile admission")
 	}
 }
