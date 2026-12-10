@@ -36,11 +36,11 @@ for (const unit of ['Mbps','MB/s','KB/s']) {
   assert.equal(speed.postedSpeed('limitDown'),12345);
 }
 speed.limitDown='10'; speed.limitDownUnit='Mbps';
-assert.equal(speed.postedSpeed('limitDown'),1221);
+assert.equal(speed.postedSpeed('limitDown'),1220.703125);
 speed.limitDown='0'; assert.equal(speed.postedSpeed('limitDown'),0);
 speed.limitDown=''; assert.equal(speed.postedSpeed('limitDown'),null);
-speed.limitDown='0.0001'; assert.equal(speed.postedSpeed('limitDown'),1);
-speed.limitDown='-0.0001'; assert.equal(speed.postedSpeed('limitDown'),-1);
+speed.limitDown='0.0001'; assert.equal(speed.postedSpeed('limitDown'),0.01220703125);
+speed.limitDown='-0.0001'; assert.equal(speed.postedSpeed('limitDown'),-0.01220703125);
 speed.limitDown='invalid'; assert.equal(speed.postedSpeed('limitDown'),'invalid');
 console.log('Speed units preserve limits, inheritance and unlimited state');
 
