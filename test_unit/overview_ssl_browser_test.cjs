@@ -139,7 +139,7 @@ async function checkClientsLayout(page) {
  await page.locator('.ant-select-dropdown-menu-item').filter({hasText:/^Mbps$/}).click();
  if(!await page.evaluate(()=>clientMembershipModal.limitDownUnit==='Mbps'))throw Error('Speed unit dropdown did not update download unit');
  await page.evaluate(()=>{clientMembershipModal.limitDown='10';});
- if(!await page.evaluate(()=>clientMembershipModal.postedSpeed('limitDown')===1221))throw Error('Mbps entry converted incorrectly');
+ if(!await page.evaluate(()=>clientMembershipModal.postedSpeed('limitDown')===1220.703125))throw Error('Mbps entry converted incorrectly');
  const writes=await page.evaluate(async()=>{
    const original=HttpUtil.post,calls=[];
    HttpUtil.post=async(url,body)=>{calls.push({url,body});return {success:true}};

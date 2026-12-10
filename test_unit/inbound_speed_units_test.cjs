@@ -18,12 +18,12 @@ computed.inboundSpeedDown.set.call(state, 2.5);
 assert.equal(state.dbInbound.speedLimitDown, 2560);
 state.inModal.speedUpUnit='Mbps';
 computed.inboundSpeedUp.set.call(state, 8);
-assert.equal(state.dbInbound.speedLimitUp, 977, '8 decimal megabits become rounded binary KB/s');
+assert.equal(state.dbInbound.speedLimitUp, 976.5625, '8 decimal megabits preserve the fractional binary KB/s rate');
 assert.equal(state.dbInbound.speedLimitDown, 2560, 'upload unit must not change download');
 computed.inboundSpeedUp.set.call(state, 0);
 assert.equal(state.dbInbound.speedLimitUp, 0, 'unlimited remains zero');
 computed.inboundSpeedUp.set.call(state, 0.001);
-assert.equal(state.dbInbound.speedLimitUp, 1, 'positive sub-KB limits must not become unlimited');
+assert.equal(state.dbInbound.speedLimitUp, 0.1220703125, 'positive sub-KB limits retain their configured rate');
 for (const form of ['inbound.html','inbound_legacy.html']) {
  const html=fs.readFileSync('web/html/form/'+form,'utf8');
  for (const unit of ['KB/s','MB/s','Mbps']) assert.equal(html.split('<a-select-option value="'+unit+'">').length-1,3, form+' has units for both separate and combined rates');
