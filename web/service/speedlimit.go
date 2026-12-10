@@ -477,7 +477,7 @@ func computeSpeedLimits(policies []speedLimitPolicy, usage map[string]int64, ipM
 			UpBps:        r.up,
 			IPLimit:      r.ipLimit,
 			SessionLimit: r.sessionLimit,
-			LiveRate:     !nonLive[email] && len(ipMap[email]) == 0,
+			LiveRate:     !nonLive[email] && len(ipMap[email]) == 0 && (r.prepared || r.sessionLimit > 0),
 			Strategy:     strategy,
 			// Accounts with no addresses (ssh, mtproto, native Xray) still belong here:
 			// their email arrives on the session itself, so they never touch the trie.

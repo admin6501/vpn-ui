@@ -555,6 +555,7 @@ func TestIPLimitDocumentShape(t *testing.T) {
       "downBps": 655360,
       "upBps": 262144,
       "ipLimit": 2,
+      "liveRate": true,
       "ips": []
     },
     {
