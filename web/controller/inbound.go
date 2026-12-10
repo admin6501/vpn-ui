@@ -133,6 +133,7 @@ func (a *InboundController) initRouter(g *gin.RouterGroup) {
 	g.POST("/telegramConnection/:email/disconnect", requirePerm(model.PermEditClient), ownsClient, a.disconnectTelegramConnection)
 	g.POST("/resetAllTraffics", requirePerm(model.PermBulkOperation), a.resetAllTraffics)
 	g.POST("/resetAllClientTraffics/:id", requirePerm(model.PermBulkOperation), owns, a.resetAllClientTraffics)
+	g.POST("/deleteExpiredAccounts", requirePerm(model.PermDeleteClient), a.deleteExpiredAccounts)
 	g.POST("/delDepletedClients/:id", requirePerm(model.PermDeleteClient), owns, a.delDepletedClients)
 	g.POST("/import", requirePerm(model.PermCreateInbound), a.importInbound)
 	g.POST("/onlines", read, a.onlines)
@@ -2357,6 +2358,75 @@ func (a *InboundController) importInbound(c *gin.Context) {
 	}
 }
 
+// deleteExpiredAccounts is account-scoped, including clients shared by multiple
+// inbounds. Only the protected owner may choose a different account owner.
+func (a *InboundController) deleteExpiredAccounts(c *gin.Context) {
+	user := session.GetLoginUser(c)
+	var input struct {
+		Scope   string `form:"scope" json:"scope"`
+		OwnerID int    `form:"ownerId" json:"ownerId"`
+	}
+	if err := c.ShouldBind(&input); err != nil {
+		jsonMsg(c, "", err)
+		return
+	}
+	ownerID, all, err := expiredAccountDeleteScope(user, input.Scope, input.OwnerID)
+	if err != nil {
+		deny(c, http.StatusForbidden, "pages.admins.ownerOnly", landingPath(c))
+		return
+	}
+	db := database.GetDB()
+	var emails []string
+	query := db.Table("accounts AS a")
+	if !all {
+		query = query.Where("("+database.VerifiedAccountOwnerSQL+")=?", ownerID)
+	}
+	if err := query.Pluck("a.email", &emails).Error; err != nil {
+		jsonMsg(c, "", err)
+		return
+	}
+	usage, err := resellerService.UsageSnapshot(emails)
+	if err != nil {
+		jsonMsg(c, "", err)
+		return
+	}
+	allowed := make(map[string]bool, len(emails))
+	for _, email := range emails {
+		allowed[strings.ToLower(strings.TrimSpace(email))] = true
+	}
+	deleted, err := a.inboundService.DelDepletedClientsScoped(-1, allowed, clientAuditOperation(c))
+	if err != nil {
+		jsonMsg(c, "", err)
+		return
+	}
+	for _, email := range deleted {
+		used, known := usage[strings.ToLower(strings.TrimSpace(email))]
+		a.refundDeletedClient(email, used, known)
+	}
+	if len(deleted) > 0 {
+		a.syncInboundAccountsAll(c, -1)
+	}
+	jsonMsgObj(c, I18nWeb(c, "pages.inbounds.toasts.delDepletedClientsSuccess"), gin.H{"deleted": len(deleted)}, nil)
+}
+
+func expiredAccountDeleteScope(user *model.User, scope string, ownerID int) (int, bool, error) {
+	if user == nil || !user.Can(model.PermDeleteClient) {
+		return 0, false, errNotOwned
+	}
+	if scope == "own" && ownerID == 0 {
+		return user.Id, false, nil
+	}
+	if user.IsPanelOwner {
+		switch {
+		case scope == "all" && ownerID == 0:
+			return 0, true, nil
+		case scope == "owner" && ownerID > 0:
+			return ownerID, false, nil
+		}
+	}
+	return 0, false, errNotOwned
+}
+
 // delDepletedClients deletes clients in an inbound who have exhausted their traffic limits.
 func (a *InboundController) delDepletedClients(c *gin.Context) {
 	id, err := strconv.Atoi(c.Param("id"))
@@ -2373,6 +2443,11 @@ func (a *InboundController) delDepletedClients(c *gin.Context) {
 	// delete would have been. A depleted account refunds nothing in practice, but
 	// the ledger row still has to go or a recycled email inherits it.
 	user := session.GetLoginUser(c)
+	if id < 0 && (user == nil || !user.IsPanelOwner) {
+		deny(c, http.StatusForbidden, "pages.admins.ownerOnly", landingPath(c))
+		return
+	}
+
 	if user != nil && user.IsReseller {
 		owned, oerr := resellerService.OwnedEmails(user.Id)
 		if oerr != nil {

@@ -368,7 +368,8 @@ func localEnabledCoreInbounds() map[string]int {
 		return counts
 	}
 	var rows []model.Inbound
-	if err := db.Select("protocol").Where("node_id = 0 AND enable = ?", true).Find(&rows).Error; err != nil {
+	if err := db.Select("protocol, CASE WHEN protocol IN (?, ?) THEN settings ELSE '' END AS settings", model.L2TP, model.GRE).
+		Where("node_id = 0 AND enable = ?", true).Find(&rows).Error; err != nil {
 		return counts
 	}
 	for _, inbound := range rows {
@@ -377,7 +378,9 @@ func localEnabledCoreInbounds() map[string]int {
 		if name != "xray" {
 			counts["xray"]++
 		}
-		if needsFeature([]string{name}, featStrongswan) {
+		if inbound.Protocol == model.IKEV2 ||
+			(inbound.Protocol == model.L2TP && l2tpInboundHasIpsec(&inbound)) ||
+			(inbound.Protocol == model.GRE && greInboundHasIpsec(&inbound)) {
 			counts["ipsec"]++
 		}
 		if anyCoreUsesRadius([]string{name}) {

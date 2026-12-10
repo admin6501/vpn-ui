@@ -859,8 +859,7 @@
       const value = Number(text) * this.speedFactor(this[field + 'Unit']);
       // Keep invalid and negative input invalid for server-side validation.
       if (!Number.isFinite(value)) return text;
-      if (value < 0) return -Math.max(1, Math.round(Math.abs(value)));
-      return value === 0 ? 0 : Math.max(1, Math.round(value));
+      return value;
     },
     // ...and the reverse, on the way to the server. An empty or blank box is null,
     // which the Go side reads as "inherit"; anything that is not a number is also

@@ -244,10 +244,10 @@ func validateClientLimits(clients []model.Client) error {
 		if c.RenewalDuration < 0 || c.RenewalDuration > maxRenewalDuration {
 			return common.NewError("invalid renewal period")
 		}
-		if c.SpeedLimitDown != nil && *c.SpeedLimitDown < 0 {
+		if c.SpeedLimitDown != nil && !validSpeedRate(*c.SpeedLimitDown) {
 			return common.NewErrorf("the download speed limit for %q cannot be negative.", c.Email)
 		}
-		if c.SpeedLimitUp != nil && *c.SpeedLimitUp < 0 {
+		if c.SpeedLimitUp != nil && !validSpeedRate(*c.SpeedLimitUp) {
 			return common.NewErrorf("the upload speed limit for %q cannot be negative.", c.Email)
 		}
 		if c.LimitIP < 0 {

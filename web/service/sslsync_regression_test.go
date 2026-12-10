@@ -3,6 +3,7 @@ package service
 import (
 	"encoding/json"
 	"github.com/mhsanaei/3x-ui/v2/database"
+	"github.com/mhsanaei/3x-ui/v2/database/model"
 	"os"
 	"path/filepath"
 	"testing"
@@ -95,5 +96,54 @@ func TestOverviewCentralXrayTagsExcludeRemoteNodes(t *testing.T) {
 	}
 	if len(tags) != 1 || tags[0] != local.Tag {
 		t.Fatalf("central routing leaked remote node tags: %v", tags)
+	}
+}
+
+func TestOverviewCountsIPsecOnlyWhenAnInboundUsesIt(t *testing.T) {
+	newAccountsDB(t)
+	db := database.GetDB()
+	for _, inbound := range []model.Inbound{
+		{Protocol: model.L2TP, Port: 47601, Enable: true, Settings: `{"ipsecEnable":false}`},
+		{Protocol: model.GRE, Port: 47602, Enable: true, Settings: `{"ipsecEnable":false}`},
+	} {
+		inbound.Tag = string(inbound.Protocol)
+		if err := db.Create(&inbound).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	counts := localEnabledCoreInbounds()
+	if counts["ipsec"] != 0 || counts["l2tp"] != 1 || counts["gre"] != 1 {
+		t.Fatalf("plain tunnels incorrectly require IPsec: %v", counts)
+	}
+	if err := db.Model(&model.Inbound{}).Where("protocol = ?", model.L2TP).
+		Update("settings", `{"ipsecEnable":true}`).Error; err != nil {
+		t.Fatal(err)
+	}
+	if got := localEnabledCoreInbounds()["ipsec"]; got != 1 {
+		t.Fatalf("IPsec-enabled L2TP should require IPsec, count = %d", got)
+	}
+}
+
+func TestSpecificListenPortConflictStaysScopedToPortAndNode(t *testing.T) {
+	newAccountsDB(t)
+	db := database.GetDB()
+	first := model.Inbound{Protocol: model.VLESS, Port: 47610, Listen: "", Tag: "port-scope-test"}
+	if err := db.Create(&first).Error; err != nil {
+		t.Fatal(err)
+	}
+	svc := &InboundService{}
+	for _, tc := range []struct {
+		node, port, ignore int
+		want               bool
+	}{
+		{0, 47611, 0, false},
+		{0, 47610, 0, true},
+		{7, 47610, 0, false},
+		{0, 47610, first.Id, false},
+	} {
+		got, err := svc.checkPortExistOnNode(tc.node, "127.0.0.1", tc.port, tc.ignore)
+		if err != nil || got != tc.want {
+			t.Fatalf("case %+v: conflict=%v, error=%v", tc, got, err)
+		}
 	}
 }

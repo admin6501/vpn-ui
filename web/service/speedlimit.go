@@ -3,6 +3,7 @@ package service
 import (
 	"bytes"
 	"encoding/json"
+	"math"
 	"net"
 	"os"
 	"sort"
@@ -100,8 +101,8 @@ type speedLimitClient struct {
 	email        string
 	ipLimit      int
 	sessionLimit int
-	speedDown    *int // KB/s, nil = inherit the inbound's rate
-	speedUp      *int
+	speedDown    *float64 // KB/s, nil = inherit the inbound's rate
+	speedUp      *float64
 }
 
 // hasSpeedOverride reports whether this client carries a rate of its own in either
@@ -129,20 +130,23 @@ func (p speedLimitPolicy) anySpeedOverride() bool {
 	return false
 }
 
-// bytesPerKB is the ONLY place the 1024-vs-1000 question exists. The UI speaks KB/s,
-// every internal value and the sidecar speak bytes/s, and the conversion happens here
-// once so no other site has to know which convention it is holding.
+// The panel stores rates in KiB/s. The Xray sidecar uses whole bytes per second.
 const bytesPerKB = 1024
 
-// kbpsToBps converts a UI KB/s rate to bytes/s. Negative rates cannot arrive through
-// the panel, but this is the last line of defence for a row that came some other way
-// (an imported DB, a hand-edited SQLite file): a negative rate published to the core
-// would be a negative token bucket limit, which is not "unlimited", it is "stalled".
-func kbpsToBps(kbps int) int64 {
-	if kbps <= 0 {
+func validSpeedRate(value float64) bool {
+	return value >= 0 && value < float64(math.MaxInt64)/bytesPerKB
+}
+
+// kbpsToBps preserves fractional KiB/s until the final conversion. Zero is
+// unlimited, so even a positive rate below one byte per second remains capped.
+func kbpsToBps(kbps float64) int64 {
+	if kbps <= 0 || math.IsNaN(kbps) || math.IsInf(kbps, 0) {
 		return 0
 	}
-	return int64(kbps) * bytesPerKB
+	if kbps >= float64(math.MaxInt64)/bytesPerKB {
+		return math.MaxInt64
+	}
+	return max(1, int64(math.Round(kbps*bytesPerKB)))
 }
 
 // inboundSpeedLimitRates resolves one inbound's columns into a candidate (down, up)
@@ -530,11 +534,11 @@ func loadSpeedLimitPolicies() []speedLimitPolicy {
 	// InboundService.GetClients: every protocol stores its accounts under settings.clients
 	// with an email, so this needs no per-protocol knowledge and pulls in no service.
 	type clientEntry struct {
-		Email          string `json:"email"`
-		LimitIP        int    `json:"limitIp"`
-		SessionLimit   int    `json:"userLimitOverride"`
-		SpeedLimitDown *int   `json:"speedLimitDown"` // nil = inherit the inbound's rate
-		SpeedLimitUp   *int   `json:"speedLimitUp"`
+		Email          string   `json:"email"`
+		LimitIP        int      `json:"limitIp"`
+		SessionLimit   int      `json:"userLimitOverride"`
+		SpeedLimitDown *float64 `json:"speedLimitDown"` // nil = inherit the inbound's rate
+		SpeedLimitUp   *float64 `json:"speedLimitUp"`
 	}
 	type settingsJSON struct {
 		Clients []clientEntry `json:"clients"`

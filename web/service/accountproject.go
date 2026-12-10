@@ -269,8 +269,13 @@ func renderClientEntry(account *model.Account, membership *model.AccountInbound,
 		// read and fail a comparison that is otherwise about meaning.
 		entry[key] = float64(*v)
 	}
-	setOverride("speedLimitDown", account.SpeedLimitDown)
-	setOverride("speedLimitUp", account.SpeedLimitUp)
+	for key, value := range map[string]*float64{"speedLimitDown": account.SpeedLimitDown, "speedLimitUp": account.SpeedLimitUp} {
+		if value == nil {
+			delete(entry, key)
+		} else {
+			entry[key] = *value
+		}
+	}
 	setOverride("userLimitOverride", account.UserLimitOverride)
 
 	applyAccountCredential(entry, account, inbound)

@@ -442,23 +442,9 @@ func (s *InboundService) checkPortExist(listen string, port int, ignoreId int) (
 }
 
 func (s *InboundService) checkPortExistOnNode(nodeID int, listen string, port int, ignoreId int) (bool, error) {
-	db := database.GetDB().Where("node_id = ?", nodeID)
-	if listen == "" || listen == "0.0.0.0" || listen == "::" || listen == "::0" {
-		db = db.Model(model.Inbound{}).Where("port = ?", port)
-	} else {
-		db = db.Model(model.Inbound{}).
-			Where("port = ?", port).
-			Where(
-				db.Model(model.Inbound{}).Where(
-					"listen = ?", listen,
-				).Or(
-					"listen = \"\"",
-				).Or(
-					"listen = \"0.0.0.0\"",
-				).Or(
-					"listen = \"::\"",
-				).Or(
-					"listen = \"::0\""))
+	db := database.GetDB().Model(&model.Inbound{}).Where("node_id = ? AND port = ?", nodeID, port)
+	if listen != "" && listen != "0.0.0.0" && listen != "::" && listen != "::0" {
+		db = db.Where("listen IN ?", []string{listen, "", "0.0.0.0", "::", "::0"})
 	}
 	if ignoreId > 0 {
 		db = db.Where("id != ?", ignoreId)
@@ -1189,7 +1175,7 @@ func (s *InboundService) validateInboundConfig(inbound *model.Inbound) error {
 	// A negative rate would reach the sidecar and become a negative rate.Limit, which
 	// blocks the account outright instead of throttling it, so reject it here rather
 	// than let it look like a mysterious dead connection.
-	if inbound.SpeedLimitDown < 0 || inbound.SpeedLimitUp < 0 {
+	if !validSpeedRate(inbound.SpeedLimitDown) || !validSpeedRate(inbound.SpeedLimitUp) {
 		return common.NewError("Speed limit cannot be negative")
 	}
 	if inbound.SpeedLimitAfter < 0 {

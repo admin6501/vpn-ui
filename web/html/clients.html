@@ -96,7 +96,7 @@
                           <a-icon type="file-done"></a-icon>
                           {{ i18n "pages.inbounds.resetAllClientTraffics" }}
                         </a-menu-item>
-                        <a-menu-item key="delDepletedClients" :style="{ color: 'var(--error)' }">
+                        <a-menu-item key="delDepletedClients" v-if="PERMS.deleteClient" :style="{ color: 'var(--error)' }">
                           <a-icon type="rest"></a-icon>
                           {{ i18n "pages.inbounds.delDepletedClients" }}
                         </a-menu-item>
@@ -489,6 +489,17 @@
           [[ renewal.duration > 0 ? renewal.duration / 86400000 : '{{ i18n "unlimited" }}' ]]</p>
         <p>{{ i18n "pages.clients.renewBalanceHint" }}</p>
       </a-modal>
+<a-modal v-model="expiredDelete.visible" title='{{ i18n "pages.inbounds.delDepletedClientsTitle" }}'
+    @ok="submitExpiredDelete" :confirm-loading="expiredDelete.loading" :class="themeSwitcher.currentTheme"
+    :ok-button-props="{ props: { type: 'danger', disabled: !expiredDelete.target } }">
+  <p>{{ i18n "pages.inbounds.delExpiredScopeConfirm" }}</p>
+  <a-select v-if="PERMS.panelOwner" v-model="expiredDelete.target" :style="{width: '100%'}">
+    <a-select-option value="own">{{ i18n "pages.inbounds.delExpiredOwn" }}</a-select-option>
+    <a-select-option value="all">{{ i18n "pages.inbounds.delExpiredAll" }}</a-select-option>
+    <a-select-option v-for="owner in expiredDelete.owners" :key="owner.id" :value="'owner:' + owner.id">[[ owner.username ]]</a-select-option>
+  </a-select>
+  <p v-else>{{ i18n "pages.inbounds.delExpiredOwn" }}</p>
+</a-modal>
 <a-modal v-model="ownerTransfer.visible" title="{{ i18n "pages.client.ownerTitle" }}" @ok="saveOwnerTransfer" :confirm-loading="ownerTransfer.loading" :class="themeSwitcher.currentTheme">
  <p>{{ i18n "pages.client.ownerDescription" }}</p>
  <a-select v-model="ownerTransfer.ownerId" :style="{width: '100%'}">
@@ -572,6 +583,7 @@
       isRefreshEnabled: localStorage.getItem("isRefreshEnabled") === "true",
       refreshInterval: Number(localStorage.getItem("refreshInterval")) || 5000,
       canTransferOwnership: false,
+      expiredDelete: { visible: false, loading: false, target: undefined, owners: [] },
       ownerTransfer: { visible: false, loading: false, row: null, ownerId: null, choices: [] },
       onlineClients: [],
       // The same liveness, per (inbound, account): "<inboundId>:<email>", with
@@ -1278,13 +1290,32 @@
         accountInfoModalApp.app = this;
         accountInfoModal.show(row);
       },
+      async openExpiredDelete() {
+        let owners = [];
+        if (PERMS.panelOwner) {
+          const response = await HttpUtil.get('/panel/api/clients/owners');
+          if (!response?.success) return;
+          owners = (response.obj || []).filter(owner => owner.id !== {{ .me }});
+        }
+        this.expiredDelete = { visible: true, loading: false, target: PERMS.panelOwner ? undefined : 'own', owners };
+      },
+      async submitExpiredDelete() {
+        const dialog = this.expiredDelete;
+        if (!dialog.target || dialog.loading) return;
+        dialog.loading = true;
+        try {
+          const [scope, ownerId] = dialog.target.split(':');
+          const msg = await HttpUtil.post('/panel/api/inbounds/deleteExpiredAccounts', { scope, ownerId: Number(ownerId) || 0 });
+          if (msg?.success) { dialog.visible = false; await this.loadClients(); }
+        } finally { dialog.loading = false; }
+      },
       clickPageAction(action) {
         switch (action.key) {
           case 'resetClients':
             this.resetAllClientTraffics(-1);
             break;
           case 'delDepletedClients':
-            this.delDepletedClients(-1);
+            this.openExpiredDelete();
             break;
         }
       },

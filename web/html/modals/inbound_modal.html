@@ -686,8 +686,7 @@
             inboundStoredSpeed(value, unit) {
                 const rate = Number(value) * this.inboundSpeedFactor(unit);
                 if (!Number.isFinite(rate)) return value;
-                if (rate < 0) return -Math.max(1, Math.round(Math.abs(rate)));
-                return rate === 0 ? 0 : Math.max(1, Math.round(rate));
+                return rate;
             },
             // Count the form items inside each section and, if that changed, publish it.
             //

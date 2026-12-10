@@ -18,7 +18,7 @@ func TestResolveSpeedLimitRatesOverridesTheInbound(t *testing.T) {
 	limited := &model.Inbound{SpeedLimitEnable: true, SpeedLimitDown: 1000}
 
 	// The case a naive merge gets wrong: raised above the inbound.
-	down, up := resolveSpeedLimitRates(limited, speedLimitClient{speedDown: intp(5000)})
+	down, up := resolveSpeedLimitRates(limited, speedLimitClient{speedDown: speedRatePtr(5000)})
 	if down != kbpsToBps(5000) {
 		t.Errorf("a raised override must win, got %d want %d", down, kbpsToBps(5000))
 	}
@@ -29,14 +29,14 @@ func TestResolveSpeedLimitRatesOverridesTheInbound(t *testing.T) {
 	}
 
 	// Lowered below the inbound, the ordinary case.
-	if down, _ = resolveSpeedLimitRates(limited, speedLimitClient{speedDown: intp(200)}); down != kbpsToBps(200) {
+	if down, _ = resolveSpeedLimitRates(limited, speedLimitClient{speedDown: speedRatePtr(200)}); down != kbpsToBps(200) {
 		t.Errorf("a lowered override should apply, got %d", down)
 	}
 
 	// An explicit 0 is a real override meaning UNLIMITED in that direction, which is
 	// the per-account exemption the IP cap cannot express. It must NOT read as
 	// "inherit", or the field could never exempt anyone from a throttled inbound.
-	if down, _ = resolveSpeedLimitRates(limited, speedLimitClient{speedDown: intp(0)}); down != 0 {
+	if down, _ = resolveSpeedLimitRates(limited, speedLimitClient{speedDown: speedRatePtr(0)}); down != 0 {
 		t.Errorf("an explicit 0 should mean unlimited, got %d", down)
 	}
 
@@ -50,14 +50,14 @@ func TestResolveSpeedLimitRatesOverridesTheInbound(t *testing.T) {
 	// single most likely thing an operator will try, and an early "the inbound is not
 	// limited, skip it" gate would drop it silently.
 	unlimited := &model.Inbound{SpeedLimitEnable: false}
-	if down, _ = resolveSpeedLimitRates(unlimited, speedLimitClient{speedDown: intp(300)}); down != kbpsToBps(300) {
+	if down, _ = resolveSpeedLimitRates(unlimited, speedLimitClient{speedDown: speedRatePtr(300)}); down != kbpsToBps(300) {
 		t.Errorf("an override on an unlimited inbound should still apply, got %d", down)
 	}
 
 	// A negative cannot arrive through the panel (validateClientLimits refuses it) but
 	// can through an imported or hand-edited row. It must read as unlimited, never as
 	// a negative token-bucket rate, which is not "unlimited" but "stalled".
-	if down, _ = resolveSpeedLimitRates(limited, speedLimitClient{speedDown: intp(-5)}); down != 0 {
+	if down, _ = resolveSpeedLimitRates(limited, speedLimitClient{speedDown: speedRatePtr(-5)}); down != 0 {
 		t.Errorf("a negative override should read as unlimited, got %d", down)
 	}
 }
@@ -69,7 +69,7 @@ func TestResolveSpeedLimitRatesSeparateDirections(t *testing.T) {
 		SpeedLimitEnable: true, SpeedLimitSeparate: true,
 		SpeedLimitDown: 1000, SpeedLimitUp: 500,
 	}
-	down, up := resolveSpeedLimitRates(inb, speedLimitClient{speedUp: intp(100)})
+	down, up := resolveSpeedLimitRates(inb, speedLimitClient{speedUp: speedRatePtr(100)})
 	if down != kbpsToBps(1000) {
 		t.Errorf("download should be untouched, got %d", down)
 	}
@@ -123,8 +123,8 @@ func TestLimitOverridesSurviveAPartialClientWrite(t *testing.T) {
 	if err != nil || account == nil {
 		t.Fatalf("GetAccountByEmail: %v", err)
 	}
-	account.SpeedLimitDown = intp(512)
-	account.SpeedLimitUp = intp(0) // an explicit exemption, which is not the same as nil
+	account.SpeedLimitDown = speedRatePtr(512)
+	account.SpeedLimitUp = speedRatePtr(0) // an explicit exemption, which is not the same as nil
 	account.UserLimitOverride = intp(3)
 	if err := database.GetDB().Save(account).Error; err != nil {
 		t.Fatalf("save account: %v", err)
@@ -178,8 +178,8 @@ func TestLimitOverridesAreProjectedOntoTheClientEntry(t *testing.T) {
 	if err != nil || account == nil {
 		t.Fatalf("GetAccountByEmail: %v", err)
 	}
-	account.SpeedLimitDown = intp(512)
-	account.SpeedLimitUp = intp(0) // an explicit exemption, which must survive as 0
+	account.SpeedLimitDown = speedRatePtr(512)
+	account.SpeedLimitUp = speedRatePtr(0) // an explicit exemption, which must survive as 0
 	account.UserLimitOverride = intp(3)
 	if err := database.GetDB().Save(account).Error; err != nil {
 		t.Fatalf("save account: %v", err)
@@ -255,5 +255,19 @@ func TestCoreTransportLimitIsPublishedIndependently(t *testing.T) {
 	users := computeSpeedLimits(input, nil, nil)
 	if len(users) != 1 || users[0].Email != "shared" || users[0].SessionLimit != 2 || users[0].IPLimit != 0 {
 		t.Fatalf("unexpected core transport policy: %+v", users)
+	}
+}
+
+func speedRatePtr(rate float64) *float64 { return &rate }
+
+func TestFractionalSpeedLimitsReachWholeBytesPerSecond(t *testing.T) {
+	inbound := &model.Inbound{SpeedLimitEnable: true, SpeedLimitSeparate: true, SpeedLimitDown: 512.5, SpeedLimitUp: 0.25}
+	down, up := resolveSpeedLimitRates(inbound, speedLimitClient{})
+	if down != 524800 || up != 256 {
+		t.Fatalf("fractional inbound rates were rounded early: %d / %d", down, up)
+	}
+	down, up = resolveSpeedLimitRates(inbound, speedLimitClient{speedDown: speedRatePtr(0.125), speedUp: speedRatePtr(0)})
+	if down != 128 || up != 0 {
+		t.Fatalf("fractional override or unlimited direction was lost: %d / %d", down, up)
 	}
 }

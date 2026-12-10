@@ -322,11 +322,11 @@ type Inbound struct {
 	// exactly one place, where the limiter sidecar is written, so the 1024-vs-1000
 	// question lives there and nowhere else. 0 in a direction means that direction is
 	// unlimited.
-	SpeedLimitEnable   bool  `json:"speedLimitEnable" form:"speedLimitEnable" gorm:"default:0"`     // Whether the limiter applies
-	SpeedLimitSeparate bool  `json:"speedLimitSeparate" form:"speedLimitSeparate" gorm:"default:0"` // false = SpeedLimitDown caps BOTH directions
-	SpeedLimitDown     int   `json:"speedLimitDown" form:"speedLimitDown" gorm:"default:0"`         // KB/s, 0 = unlimited
-	SpeedLimitUp       int   `json:"speedLimitUp" form:"speedLimitUp" gorm:"default:0"`             // KB/s, 0 = unlimited; unused when SpeedLimitSeparate is false
-	SpeedLimitAfter    int64 `json:"speedLimitAfter" form:"speedLimitAfter" gorm:"default:0"`       // Threshold in bytes on up+down; 0 = apply immediately
+	SpeedLimitEnable   bool    `json:"speedLimitEnable" form:"speedLimitEnable" gorm:"default:0"`          // Whether the limiter applies
+	SpeedLimitSeparate bool    `json:"speedLimitSeparate" form:"speedLimitSeparate" gorm:"default:0"`      // false = SpeedLimitDown caps BOTH directions
+	SpeedLimitDown     float64 `json:"speedLimitDown" form:"speedLimitDown" gorm:"type:integer;default:0"` // KB/s, 0 = unlimited
+	SpeedLimitUp       float64 `json:"speedLimitUp" form:"speedLimitUp" gorm:"type:integer;default:0"`     // KB/s, 0 = unlimited; unused when SpeedLimitSeparate is false
+	SpeedLimitAfter    int64   `json:"speedLimitAfter" form:"speedLimitAfter" gorm:"default:0"`            // Threshold in bytes on up+down; 0 = apply immediately
 	// Presentation metadata only: rates above remain canonical KB/s.
 	SpeedLimitDownUnit string `json:"speedLimitDownUnit" form:"speedLimitDownUnit" gorm:"default:KB/s"`
 	SpeedLimitUpUnit   string `json:"speedLimitUpUnit" form:"speedLimitUpUnit" gorm:"default:KB/s"`
@@ -471,9 +471,9 @@ type Client struct {
 	// projection's delete-when-nil (renderClientEntry) round-trips: an absent key and
 	// a nil pointer have to render identically or every existing entry would gain
 	// three nulls on its next projection.
-	SpeedLimitDown    *int `json:"speedLimitDown,omitempty"`
-	SpeedLimitUp      *int `json:"speedLimitUp,omitempty"`
-	UserLimitOverride *int `json:"userLimitOverride,omitempty"`
+	SpeedLimitDown    *float64 `json:"speedLimitDown,omitempty"`
+	SpeedLimitUp      *float64 `json:"speedLimitUp,omitempty"`
+	UserLimitOverride *int     `json:"userLimitOverride,omitempty"`
 
 	// VpnUsername is the account's VPN login name CARRIED on an entry addressed to
 	// some other protocol. It is not what any inbound authenticates on: the login
@@ -757,8 +757,8 @@ type Account struct {
 	// speedlimit.go converts once (kbpsToBps). 0 in a direction is unlimited THERE,
 	// which for an account on an otherwise limited inbound is a genuine per-account
 	// exemption and not a way of saying "inherit".
-	SpeedLimitDown *int `json:"speedLimitDown" gorm:"column:speed_limit_down"`
-	SpeedLimitUp   *int `json:"speedLimitUp" gorm:"column:speed_limit_up"`
+	SpeedLimitDown *float64 `json:"speedLimitDown" gorm:"type:integer;column:speed_limit_down"`
+	SpeedLimitUp   *float64 `json:"speedLimitUp" gorm:"type:integer;column:speed_limit_up"`
 
 	// UserLimitOverride is the account's own device cap, and it may only LOWER the
 	// inbound's User Limit K. Never raise it: an account's tunnel addresses are laid

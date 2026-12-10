@@ -199,6 +199,13 @@ func validBackupCertificateLink(name, target string) bool {
 		parts[1] != ".." && parts[2] != ".."
 }
 
+// A ZIP repacker may store a managed active link as a small regular file.
+func portableActiveLinkName(name string) bool {
+	parts := strings.Split(name, "/")
+	return name == "cert/managed/"+sslActiveLink ||
+		(len(parts) == 4 && parts[0] == "cert" && parts[1] == "profiles" && parts[3] == sslActiveLink)
+}
+
 func stagePanelBackup(upload io.ReaderAt, size int64, stage string) error {
 	reader, err := zip.NewReader(upload, size)
 	if err != nil {
@@ -209,6 +216,7 @@ func stagePanelBackup(upload io.ReaderAt, size int64, stage string) error {
 	type activeLink struct{ name, target string }
 	var links []activeLink
 	var expanded uint64
+	var hasCertTree bool
 	for _, entry := range reader.File {
 		name := strings.TrimSuffix(entry.Name, "/")
 		if !fs.ValidPath(name) || name == "." || strings.Contains(name, "\\") || seen[name] ||
@@ -216,6 +224,7 @@ func stagePanelBackup(upload io.ReaderAt, size int64, stage string) error {
 			return errors.New("invalid or duplicate path in panel backup")
 		}
 		seen[name] = true
+		hasCertTree = hasCertTree || name == "cert" || strings.HasPrefix(name, "cert/")
 		if entry.UncompressedSize64 > maxPanelBackupBytes-expanded || len(seen) > 20000 {
 			return errors.New("panel backup exceeds extraction limits")
 		}
@@ -249,7 +258,7 @@ func stagePanelBackup(upload io.ReaderAt, size int64, stage string) error {
 		if err := os.MkdirAll(filepath.Dir(destination), 0700); err != nil {
 			return err
 		}
-		if entry.Mode()&os.ModeSymlink != 0 {
+		if entry.Mode()&os.ModeSymlink != 0 || (entry.Mode().IsRegular() && portableActiveLinkName(name)) {
 			if entry.UncompressedSize64 > 1024 {
 				return errors.New("invalid SSL active link")
 			}
@@ -270,7 +279,7 @@ func stagePanelBackup(upload io.ReaderAt, size int64, stage string) error {
 			return err
 		}
 	}
-	if manifest.Version != 1 || !filepath.IsAbs(manifest.CertRoot) || filepath.Clean(manifest.CertRoot) != manifest.CertRoot || manifest.CertRoot == "/" || !seen["panel.db"] || !seen["cert"] {
+	if manifest.Version != 1 || !filepath.IsAbs(manifest.CertRoot) || filepath.Clean(manifest.CertRoot) != manifest.CertRoot || manifest.CertRoot == "/" || !seen["panel.db"] || !hasCertTree {
 		return errors.New("incomplete or unsupported panel backup")
 	}
 	for _, link := range links {

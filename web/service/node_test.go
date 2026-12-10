@@ -499,7 +499,7 @@ func TestNodeControlsUpgradeExistingNodeRows(t *testing.T) {
 func TestNodeWorkerPublishesClientSpeedOverridesBothDirections(t *testing.T) {
 	svc, n, _ := nodeFixture(t)
 	_, account := seedNodeAccount(t, n, 48901, "limited@example.com")
-	down, up := 128, 64
+	down, up := 128.5, 64.25
 	account.SpeedLimitDown, account.SpeedLimitUp = &down, &up
 	if err := database.GetDB().Save(account).Error; err != nil {
 		t.Fatal(err)
@@ -520,7 +520,7 @@ func TestNodeWorkerPublishesClientSpeedOverridesBothDirections(t *testing.T) {
 	if err := json.Unmarshal(data, &doc); err != nil {
 		t.Fatal(err)
 	}
-	if len(doc.Users) != 1 || doc.Users[0].Email != account.Email || doc.Users[0].DownBps != 128*1024 || doc.Users[0].UpBps != 64*1024 {
+	if len(doc.Users) != 1 || doc.Users[0].Email != account.Email || doc.Users[0].DownBps != 131584 || doc.Users[0].UpBps != 65792 {
 		t.Fatalf("limits not delivered to worker: %s", data)
 	}
 }

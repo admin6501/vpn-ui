@@ -15,8 +15,8 @@ func limited(separate bool, down, up int, after int64) *model.Inbound {
 	return &model.Inbound{
 		SpeedLimitEnable:   true,
 		SpeedLimitSeparate: separate,
-		SpeedLimitDown:     down,
-		SpeedLimitUp:       up,
+		SpeedLimitDown:     float64(down),
+		SpeedLimitUp:       float64(up),
 		SpeedLimitAfter:    after,
 	}
 }

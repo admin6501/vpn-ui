@@ -127,8 +127,8 @@ type AccountRow struct {
 	// LimitIP above is the IP-limit override and is deliberately NOT one of these: it
 	// is a plain int that predates the feature, where 0 already means "inherit" (see
 	// resolveIPLimit).
-	SpeedLimitDown    *int                    `json:"speedLimitDown"`
-	SpeedLimitUp      *int                    `json:"speedLimitUp"`
+	SpeedLimitDown    *float64                `json:"speedLimitDown"`
+	SpeedLimitUp      *float64                `json:"speedLimitUp"`
 	UserLimitOverride *int                    `json:"userLimitOverride"`
 	Up                int64                   `json:"up"`
 	Down              int64                   `json:"down"`

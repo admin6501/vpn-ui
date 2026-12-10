@@ -73,8 +73,8 @@ func TestPartialInboundUpdatePreservesOmittedFields(t *testing.T) {
 	check("TrafficMultiplier", got.TrafficMultiplier, 3.0)
 	check("TrafficMultiplierAfter", got.TrafficMultiplierAfter, int64(1024))
 	check("SpeedLimitEnable", got.SpeedLimitEnable, true)
-	check("SpeedLimitDown", got.SpeedLimitDown, 5000)
-	check("SpeedLimitUp", got.SpeedLimitUp, 2500)
+	check("SpeedLimitDown", int(got.SpeedLimitDown), 5000)
+	check("SpeedLimitUp", int(got.SpeedLimitUp), 2500)
 	check("SpeedLimitAfter", got.SpeedLimitAfter, int64(2048))
 	check("IPLimit", got.IPLimit, 7)
 	check("IPLimitStrategy", got.IPLimitStrategy, "accept")
@@ -123,7 +123,7 @@ func TestFullInboundUpdateStillOverwrites(t *testing.T) {
 		t.Error("SpeedLimitEnable stayed on: an explicitly sent false must turn it off")
 	}
 	if got.SpeedLimitDown != 0 {
-		t.Errorf("SpeedLimitDown = %d, want 0", got.SpeedLimitDown)
+		t.Errorf("SpeedLimitDown = %g, want 0", got.SpeedLimitDown)
 	}
 	if got.IPLimit != 0 {
 		t.Errorf("IPLimit = %d, want 0", got.IPLimit)

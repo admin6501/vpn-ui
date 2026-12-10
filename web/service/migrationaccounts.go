@@ -597,6 +597,13 @@ func newAccountFromEntry(entry map[string]any) *model.Account {
 	// value here (unlimited for a rate) that must stay distinguishable from "inherit".
 	// An absent key, an explicit null and a non-number all read as nil, which is the
 	// value that means inherit.
+	nullableRate := func(k string) *float64 {
+		f, ok := entry[k].(float64)
+		if !ok {
+			return nil
+		}
+		return &f
+	}
 	nullableInt := func(k string) *int {
 		f, ok := entry[k].(float64)
 		if !ok {
@@ -617,8 +624,8 @@ func newAccountFromEntry(entry map[string]any) *model.Account {
 		LimitIP:           int(num("limitIp")),
 		TgID:              num("tgId"),
 		Comment:           str("comment"),
-		SpeedLimitDown:    nullableInt("speedLimitDown"),
-		SpeedLimitUp:      nullableInt("speedLimitUp"),
+		SpeedLimitDown:    nullableRate("speedLimitDown"),
+		SpeedLimitUp:      nullableRate("speedLimitUp"),
 		UserLimitOverride: nullableInt("userLimitOverride"),
 	}
 }

@@ -108,6 +108,10 @@ func TestPanelBackupRestoresSSLManagerAcrossInstallPaths(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	repacked := repackBackupWithoutDirectoryOrLinkMetadata(t, archive)
+	if err := stagePanelBackup(bytes.NewReader(repacked), int64(len(repacked)), t.TempDir()); err != nil {
+		t.Fatalf("repacked backup cannot be staged: %v", err)
+	}
 	if err := database.CloseDB(); err != nil {
 		t.Fatal(err)
 	}
@@ -409,4 +413,36 @@ func TestPanelBackupRejectsEscapingArchiveEntriesBeforeRestore(t *testing.T) {
 			}
 		})
 	}
+}
+
+func repackBackupWithoutDirectoryOrLinkMetadata(t *testing.T, data []byte) []byte {
+	t.Helper()
+	reader, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var output bytes.Buffer
+	writer := zip.NewWriter(&output)
+	for _, f := range reader.File {
+		if f.FileInfo().IsDir() {
+			continue
+		}
+		entry, err := writer.Create(f.Name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		from, err := f.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = io.Copy(entry, from)
+		closeErr := from.Close()
+		if err != nil || closeErr != nil {
+			t.Fatalf("copy archive entry: %v / %v", err, closeErr)
+		}
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return output.Bytes()
 }

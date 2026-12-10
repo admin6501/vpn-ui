@@ -64,11 +64,11 @@ func TestClientEditQueuesOnlyNonRestrictiveSaves(t *testing.T) {
 	if len(inbounds.clientEdits.inbounds) != 0 {
 		t.Fatal("scheduler did not drain pending edits")
 	}
-	entry["speedLimitDown"] = 512
+	entry["speedLimitDown"] = 512.5
 	entry["speedLimitUp"] = 0
 	save()
 	account, err := accountService.GetAccountByEmail(email)
-	if err != nil || account == nil || account.SpeedLimitDown == nil || *account.SpeedLimitDown != 512 ||
+	if err != nil || account == nil || account.SpeedLimitDown == nil || *account.SpeedLimitDown != 512.5 ||
 		account.SpeedLimitUp == nil || *account.SpeedLimitUp != 0 {
 		t.Fatalf("panel did not save both directional rates: %+v, %v", account, err)
 	}
@@ -82,7 +82,7 @@ func TestClientEditQueuesOnlyNonRestrictiveSaves(t *testing.T) {
 }
 
 func TestClientEditIdentifiesRateOnlyChanges(t *testing.T) {
-	down, up, unlimited := 512, 1024, 0
+	down, up, unlimited := 512.5, 1024.0, 0.0
 	before := &model.Account{Email: "live@example.test", Enable: true}
 	after := *before
 	after.SpeedLimitDown, after.SpeedLimitUp = &down, &up

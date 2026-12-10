@@ -109,6 +109,8 @@ func TestOverviewExpirationUsesEffectiveTrafficLimits(t *testing.T) {
 		enabled bool
 		want    int
 	}{
+		{name: "expired_date_with_quota_left", total: 10, down: 1, expiry: time.Now().Add(-time.Hour).UnixMilli(), want: 1},
+		{name: "both_time_and_quota_exhausted_count_once", total: 10, down: 10, expiry: time.Now().Add(-time.Hour).UnixMilli(), want: 1},
 		{name: "quota_without_deadline", total: 10, up: 4, down: 6, enabled: false, want: 1},
 		{name: "quota_with_future_deadline", total: 10, down: 10, expiry: time.Now().Add(time.Hour).UnixMilli(), enabled: false, want: 1},
 		{name: "quota_exceeded_before_disable", total: 10, down: 11, enabled: true, want: 1},
