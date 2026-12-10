@@ -2070,6 +2070,12 @@ other = "Loại bỏ lõi này? Thông tin gửi đến, người dùng và bộ
 other = "Các phần phụ thuộc được chia sẻ có thể phục vụ các lõi khác. Dừng các lõi phụ thuộc trước khi dừng phần phụ thuộc được chia sẻ; loại bỏ các lõi phụ thuộc trước khi loại bỏ Xray. RADIUS và SSH được tích hợp vào tác nhân: việc xóa sẽ vô hiệu hóa tính năng của chúng."
 
 [pages.accountSecurity]
+telegramTitle = "Telegram"
+telegramNotConnected = "Chưa kết nối"
+telegramGenerateLink = "Tạo liên kết Telegram"
+telegramDisconnect = "Ngắt kết nối"
+telegramConfirmConnection = "Mở Telegram và xác nhận kết nối"
+telegramUseDefaultBrand = "Dùng thương hiệu của bảng điều khiển trong menu của các khách hàng có người quản lý chưa thiết lập thương hiệu riêng"
 title = "Bảo mật tài khoản"
 required = "Quản trị viên yêu cầu xác thực hai yếu tố. Hãy thiết lập trước khi dùng bảng điều khiển. Không thể tắt khi yêu cầu này còn hiệu lực."
 requireTwoFactor = "Yêu cầu xác thực hai yếu tố"

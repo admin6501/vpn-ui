@@ -2069,6 +2069,12 @@ other = "刪除這個核心？其入站、用户、柜台将被保留；受影�
 other = "共享依赖项可能服务于其他核心。在停止共享依赖之前停止依赖核心；在删除 Xray 之前删除相关核心。 RADIUS 和 SSH 內建於代理程式中：刪除會停用其功能。"
 
 [pages.accountSecurity]
+telegramTitle = "Telegram"
+telegramNotConnected = "未連線"
+telegramGenerateLink = "產生 Telegram 連線連結"
+telegramDisconnect = "中斷連線"
+telegramConfirmConnection = "開啟 Telegram 並確認連線"
+telegramUseDefaultBrand = "在管理者未設定專屬品牌的客戶選單中使用面板品牌"
 title = "帳戶安全"
 required = "管理員要求啟用雙重驗證。請在使用面板前完成設定。此要求生效期間無法關閉雙重驗證。"
 requireTwoFactor = "強制啟用雙重驗證"

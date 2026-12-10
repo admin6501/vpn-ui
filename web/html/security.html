@@ -29,19 +29,20 @@
   </form>
 </a-card>
 
-<a-card v-if="!required || enabled" title="Telegram" :style="{ maxWidth: '720px', margin: '16px auto' }">
+<a-card v-if="!required || enabled" title='{{ i18n "pages.accountSecurity.telegramTitle" }}' :style="{ maxWidth: '720px', margin: '16px auto' }">
   <a-space>
     <a-tag :color="telegramManager.telegramId ? 'green' : 'orange'">
-      [[ telegramManager.telegramId || 'Not connected' ]]
+      <template v-if="telegramManager.telegramId">[[ telegramManager.telegramId ]]</template>
+      <template v-else>{{ i18n "pages.accountSecurity.telegramNotConnected" }}</template>
     </a-tag>
-    <a-button :loading="telegramBusy" @click="telegramManagerAction('link')">Generate Telegram link</a-button>
-    <a-button v-if="telegramManager.telegramId" :loading="telegramBusy" @click="telegramManagerAction('disconnect')">Disconnect</a-button>
+    <a-button :loading="telegramBusy" @click="telegramManagerAction('link')">{{ i18n "pages.accountSecurity.telegramGenerateLink" }}</a-button>
+    <a-button v-if="telegramManager.telegramId" :loading="telegramBusy" @click="telegramManagerAction('disconnect')">{{ i18n "pages.accountSecurity.telegramDisconnect" }}</a-button>
   </a-space>
-  <p v-if="telegramLink"><a :href="telegramLink" target="_blank" rel="noopener noreferrer">Open Telegram and confirm the connection</a></p>
+  <p v-if="telegramLink"><a :href="telegramLink" target="_blank" rel="noopener noreferrer">{{ i18n "pages.accountSecurity.telegramConfirmConnection" }}</a></p>
   {{ if .account_is_panel_owner }}
     <a-divider></a-divider>
     <a-checkbox :checked="telegramManager.useDefaultForUnbranded" :disabled="telegramBusy" @change="saveDefaultBrand($event.target.checked)">
-      Use the panel brand in menus for clients whose manager has no brand
+      {{ i18n "pages.accountSecurity.telegramUseDefaultBrand" }}
     </a-checkbox>
   {{ else if .account_can_edit_clients }}
   <a-divider></a-divider>
@@ -49,7 +50,7 @@
     <a-form-item label='{{ i18n "pages.settings.tgBrandName" }}'>
       <a-input v-model="telegramManager.name" :max-length="80"></a-input>
     </a-form-item>
-    <a-form-item label="Support ID">
+    <a-form-item label='{{ i18n "pages.settings.tgSupportUsername" }}'>
       <a-input v-model="telegramManager.support" placeholder="@SupportID" :max-length="33"></a-input>
     </a-form-item>
     <a-form-item label='{{ i18n "pages.settings.tgBrandAdvertisement" }}'>

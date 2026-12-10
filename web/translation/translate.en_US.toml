@@ -2073,6 +2073,12 @@ other = "Remove this core? Its inbounds, users and counters will be kept; affect
 other = "Shared dependencies may serve other cores. Stop dependent cores before stopping a shared dependency; remove dependent cores before removing Xray. RADIUS and SSH are built into the agent: removal disables their feature."
 
 [pages.accountSecurity]
+telegramTitle = "Telegram"
+telegramNotConnected = "Not connected"
+telegramGenerateLink = "Generate Telegram link"
+telegramDisconnect = "Disconnect"
+telegramConfirmConnection = "Open Telegram and confirm the connection"
+telegramUseDefaultBrand = "Use the panel brand in menus for clients whose manager has no brand"
 title = "Account security"
 required = "Your administrator requires two-factor authentication. Set it up before using the panel. Once enabled, it cannot be disabled while this requirement is active."
 requireTwoFactor = "Require two-factor authentication"

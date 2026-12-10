@@ -2069,6 +2069,12 @@ other = "Hapus inti ini? Masuknya, pengguna dan penghitungnya akan disimpan; kon
 other = "Ketergantungan bersama dapat melayani inti lain. Hentikan inti yang bergantung sebelum menghentikan ketergantungan bersama; hapus inti yang bergantung sebelum menghapus Xray. RADIUS dan SSH dimasukkan ke dalam agen: penghapusan akan menonaktifkan fiturnya."
 
 [pages.accountSecurity]
+telegramTitle = "Telegram"
+telegramNotConnected = "Belum terhubung"
+telegramGenerateLink = "Buat tautan Telegram"
+telegramDisconnect = "Putuskan sambungan"
+telegramConfirmConnection = "Buka Telegram dan konfirmasi sambungan"
+telegramUseDefaultBrand = "Gunakan merek panel pada menu klien yang pengelolanya tidak memiliki merek sendiri"
 title = "Keamanan akun"
 required = "Administrator mewajibkan autentikasi dua faktor. Siapkan sebelum menggunakan panel. Fitur ini tidak dapat dinonaktifkan selama diwajibkan."
 requireTwoFactor = "Wajibkan autentikasi dua faktor"

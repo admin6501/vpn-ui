@@ -2070,6 +2070,12 @@ other = "¿Eliminar este núcleo? Se conservarán sus entradas, usuarios y conta
 other = "Las dependencias compartidas pueden servir a otros núcleos. Detenga los núcleos dependientes antes de detener una dependencia compartida; elimine los núcleos dependientes antes de eliminar Xray. RADIUS y SSH están integrados en el agente: la eliminación desactiva su función."
 
 [pages.accountSecurity]
+telegramTitle = "Telegram"
+telegramNotConnected = "Sin conectar"
+telegramGenerateLink = "Generar enlace de Telegram"
+telegramDisconnect = "Desconectar"
+telegramConfirmConnection = "Abre Telegram y confirma la conexión"
+telegramUseDefaultBrand = "Usar la marca del panel en los menús de clientes cuyo responsable no tenga marca propia"
 title = "Seguridad de la cuenta"
 required = "El administrador exige autenticación de dos factores. Configúrala antes de usar el panel. No puede desactivarse mientras sea obligatoria."
 requireTwoFactor = "Exigir autenticación de dos factores"

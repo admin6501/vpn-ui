@@ -2069,6 +2069,12 @@ other = "Bu çekirdek kaldırılsın mı? Gelenleri, kullanıcıları ve sayaçl
 other = "Paylaşılan bağımlılıklar diğer çekirdeklere hizmet edebilir. Paylaşılan bir bağımlılığı durdurmadan önce bağımlı çekirdekleri durdurun; Xray'yi çıkarmadan önce bağımlı çekirdekleri çıkarın. RADIUS ve SSH aracıya yerleşiktir: kaldırma, bunların özelliklerini devre dışı bırakır."
 
 [pages.accountSecurity]
+telegramTitle = "Telegram"
+telegramNotConnected = "Bağlı değil"
+telegramGenerateLink = "Telegram bağlantısı oluştur"
+telegramDisconnect = "Bağlantıyı kes"
+telegramConfirmConnection = "Telegram’ı açın ve bağlantıyı onaylayın"
+telegramUseDefaultBrand = "Yöneticisinin kendi markası olmayan istemcilerin menülerinde panel markasını kullan"
 title = "Hesap güvenliği"
 required = "Yöneticiniz iki adımlı doğrulamayı zorunlu kılıyor. Paneli kullanmadan önce ayarlayın. Zorunluluk devam ederken kapatılamaz."
 requireTwoFactor = "İki adımlı doğrulamayı zorunlu kıl"
