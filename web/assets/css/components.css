@@ -835,8 +835,8 @@ body.dark .bo-theme-toggle .bo-i-moon { display:block; }
 .bo-person--total { color:var(--text-2); }
 .bo-person--online { color:var(--ok); }
 .bo-person--online .bo-person-val { color:var(--ok); }
-.bo-person--depleted { color:var(--error); }
-.bo-person--depleted .bo-person-val { color:var(--error); }
+.bo-person--disabled { color:var(--error); }
+.bo-person--disabled .bo-person-val { color:var(--error); }
 
 /* Interface picker sitting in the throughput tile head. */
 .bo-iface-pick { display:flex; align-items:center; gap:6px; }

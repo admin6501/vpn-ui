@@ -136,6 +136,10 @@ func TestTelegramSubscriptionNoticesTargetLinkedClientAndDoNotRepeat(t *testing.
 	if err := db.Create(&otherOwner).Error; err != nil {
 		t.Fatal(err)
 	}
+	if err := SaveTelegramManagerFeatures(db, &model.User{Enable: true, IsPanelOwner: true}, otherOwner.Id,
+		TelegramFeatureBrand|TelegramFeatureSupport); err != nil {
+		t.Fatal(err)
+	}
 	if err := service.SaveTelegramManagerBrand(&otherOwner, TelegramManagerBrand{Name: "Other brand", Support: "@other_support"}); err != nil {
 		t.Fatal(err)
 	}

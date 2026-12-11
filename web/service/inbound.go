@@ -5848,10 +5848,11 @@ func (s *InboundService) MigrationSubIds() {
 
 // ClientStatsSummary is the overview's account roll-up: how many accounts the
 // caller owns, how many are connected right now, how many have run out of traffic
-// or time, and how many are close to it.
+// or time, how many are disabled, and how many are close to expiry.
 type ClientStatsSummary struct {
 	Total         int      `json:"total"`
 	Online        int      `json:"online"`
+	Disabled      int      `json:"disabled"`
 	Depleted      int      `json:"depleted"`
 	Expired       int      `json:"expired"`
 	ExpiredEmails []string `json:"expiredEmails"`
@@ -5920,6 +5921,9 @@ func (s *InboundService) GetClientStatsFor(user *model.User) (*ClientStatsSummar
 		stat, ok := usage[key]
 		if !ok {
 			stat = xray.ClientTraffic{Enable: account.Enable, Total: account.TotalGB, ExpiryTime: account.ExpiryTime}
+		}
+		if !stat.Enable {
+			summary.Disabled++
 		}
 		expired := stat.ExpiryTime > 0 && stat.ExpiryTime <= now
 		exhausted := stat.Total > 0 && stat.Up+stat.Down >= stat.Total

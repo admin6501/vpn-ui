@@ -1311,24 +1311,13 @@ func (s *ServerService) ImportDB(file multipart.File) error {
 		return err
 	}
 	format := string(magic[:])
-	if format == "PK\x03\x04" || format == panelBackupEncryptedMagic {
+	if format == "PK\x03\x04" {
 		size, err := file.Seek(0, io.SeekEnd)
 		if err != nil {
 			return err
 		}
 		if size > maxPanelBackupBytes {
 			return fmt.Errorf("uploaded panel backup exceeds the size limit")
-		}
-		if format == panelBackupEncryptedMagic {
-			data := make([]byte, size)
-			if _, err = file.ReadAt(data, 0); err != nil {
-				return err
-			}
-			archive, err := openProtectedPanelBackup(data)
-			if err != nil {
-				return err
-			}
-			return s.importPanelBackup(bytes.NewReader(archive), int64(len(archive)))
 		}
 		return s.importPanelBackup(file, size)
 	}

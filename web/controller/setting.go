@@ -66,7 +66,6 @@ func (a *SettingController) initRouter(g *gin.RouterGroup) {
 	personal.POST("/password", securityLimiter, a.changePassword)
 	personal.GET("/telegramManager", a.telegramManagerProfile)
 	personal.POST("/telegramManager", a.saveTelegramManagerBrand)
-	personal.POST("/telegramManager/default", a.saveTelegramBrandDefault)
 	personal.POST("/telegramManager/link", securityLimiter, a.telegramManagerLink)
 	personal.POST("/telegramManager/disconnect", securityLimiter, a.disconnectTelegramManager)
 
@@ -84,7 +83,9 @@ func (a *SettingController) initRouter(g *gin.RouterGroup) {
 	g.POST("/inboundForm", a.setLegacyInboundForm)
 	g.GET("/getDefaultJsonConfig", a.getDefaultXrayConfig)
 	g.GET("/inboundTags", a.getInboundTags)
-	g.GET("/telegramOutboundTags", a.getTelegramOutboundTags)
+	g.GET("/telegramFeatures", requirePanelOwner(), a.listTelegramFeatures)
+	g.POST("/telegramFeatures", requirePanelOwner(), a.updateTelegramFeatures)
+	g.GET("/telegramOutboundTags", requirePanelOwner(), a.getTelegramOutboundTags)
 	g.GET("/service", a.serviceStatus)
 	g.GET("/service/log", a.serviceLog)
 	// The panel-settings grant intentionally includes systemd and SSL management.
@@ -164,13 +165,34 @@ func (a *SettingController) getAllSetting(c *gin.Context) {
 	}
 	// 2FA belongs to individual accounts. Never expose the retired global secret,
 	// including to an administrator granted full shared panel settings.
-	jsonObj(c, publicPanelSettings(allSetting), nil)
+	jsonObj(c, publicPanelSettings(allSetting, session.GetLoginUser(c)), nil)
 }
 
-func publicPanelSettings(all *entity.AllSetting) *entity.AllSetting {
+func publicPanelSettings(all *entity.AllSetting, actor *model.User) *entity.AllSetting {
 	all.TwoFactorEnable = false
 	all.TwoFactorToken = ""
+	if actor == nil || !actor.IsPanelOwner {
+		copyCentralTelegramSettings(all, &entity.AllSetting{})
+	}
 	return all
+}
+
+func copyCentralTelegramSettings(dst, src *entity.AllSetting) {
+	dst.TgBotEnable = src.TgBotEnable
+	dst.TgBotToken = src.TgBotToken
+	dst.TgBotProxy = src.TgBotProxy
+	dst.TgBotAPIServer = src.TgBotAPIServer
+	dst.TgQuotaWarningGB = src.TgQuotaWarningGB
+	dst.TgExpiryWarningDays = src.TgExpiryWarningDays
+	dst.TgSupportUsername = src.TgSupportUsername
+	dst.TgBrandName = src.TgBrandName
+	dst.TgBrandAdvertisement = src.TgBrandAdvertisement
+	dst.TgBotChatId = src.TgBotChatId
+	dst.TgRunTime = src.TgRunTime
+	dst.TgBotBackup = src.TgBotBackup
+	dst.TgBotLoginNotify = src.TgBotLoginNotify
+	dst.TgCpu = src.TgCpu
+	dst.TgLang = src.TgLang
 }
 
 // getDefaultSettings retrieves the default settings based on the host.
@@ -192,7 +214,7 @@ func (a *SettingController) updateSetting(c *gin.Context) {
 	actor := session.GetLoginUser(c)
 	all, err := a.settingService.EditAllSetting(func(settings *entity.AllSetting) error {
 		legacyEnable, legacyToken := settings.TwoFactorEnable, settings.TwoFactorToken
-		brand, support, advertisement := settings.TgBrandName, settings.TgSupportUsername, settings.TgBrandAdvertisement
+		previous := *settings
 		var err error
 		if bodyBinder, ok := binder.(binding.BindingBody); ok {
 			// A SQLite snapshot retry must bind the same request body again.
@@ -202,7 +224,7 @@ func (a *SettingController) updateSetting(c *gin.Context) {
 		}
 		settings.TwoFactorEnable, settings.TwoFactorToken = legacyEnable, legacyToken
 		if actor == nil || !actor.IsPanelOwner {
-			settings.TgBrandName, settings.TgSupportUsername, settings.TgBrandAdvertisement = brand, support, advertisement
+			copyCentralTelegramSettings(settings, &previous)
 		}
 		return err
 	})
@@ -211,7 +233,7 @@ func (a *SettingController) updateSetting(c *gin.Context) {
 		return
 	}
 	if c.Query("returnSettings") == "1" {
-		jsonMsgObj(c, I18nWeb(c, "pages.settings.toasts.modifySettings"), publicPanelSettings(all), nil)
+		jsonMsgObj(c, I18nWeb(c, "pages.settings.toasts.modifySettings"), publicPanelSettings(all, actor), nil)
 		return
 	}
 	jsonMsg(c, I18nWeb(c, "pages.settings.toasts.modifySettings"), nil)
@@ -387,7 +409,7 @@ func (a *SettingController) telegramManagerProfile(c *gin.Context) {
 
 func (a *SettingController) saveTelegramManagerBrand(c *gin.Context) {
 	var brand service.TelegramManagerBrand
-	if err := c.ShouldBindJSON(&brand); err != nil {
+	if err := c.ShouldBind(&brand); err != nil {
 		jsonMsg(c, "", err)
 		return
 	}
@@ -404,13 +426,26 @@ func (a *SettingController) disconnectTelegramManager(c *gin.Context) {
 	jsonMsg(c, "", (&service.Tgbot{}).DisconnectTelegramManager(session.GetLoginUser(c)))
 }
 
-func (a *SettingController) saveTelegramBrandDefault(c *gin.Context) {
-	var settings struct {
-		Enabled bool `json:"enabled"`
+func (a *SettingController) listTelegramFeatures(c *gin.Context) {
+	type row struct {
+		ID       int    `json:"id"`
+		Username string `json:"username"`
+		Features uint32 `json:"features"`
 	}
-	if err := c.ShouldBindJSON(&settings); err != nil {
+	var rows []row
+	err := database.GetDB().Table("users AS u").Select("u.id,u.username,COALESCE(m.features,0) AS features").
+		Joins("LEFT JOIN telegram_managers m ON m.user_id=u.id").Where("NOT u.is_panel_owner").Order("u.username").Scan(&rows).Error
+	jsonObj(c, rows, err)
+}
+
+func (a *SettingController) updateTelegramFeatures(c *gin.Context) {
+	var input struct {
+		UserID   int    `json:"userId" form:"userId" binding:"required,gt=0"`
+		Features uint32 `json:"features" form:"features"`
+	}
+	if err := c.ShouldBind(&input); err != nil {
 		jsonMsg(c, "", err)
 		return
 	}
-	jsonMsg(c, "", (&service.Tgbot{}).SaveTelegramBrandDefault(session.GetLoginUser(c), settings.Enabled))
+	jsonMsg(c, "", service.SaveTelegramManagerFeatures(database.GetDB(), session.GetLoginUser(c), input.UserID, input.Features))
 }

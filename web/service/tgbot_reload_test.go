@@ -21,6 +21,7 @@ type telegramTestLanguage string
 func (lang telegramTestLanguage) GetTgLang() (string, error) { return string(lang), nil }
 
 func TestTelegramAllLanguagesRespondAfterLanguageReload(t *testing.T) {
+	newAccountsDB(t)
 	messages := make(chan string, 8)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var data struct {
@@ -116,9 +117,15 @@ func TestTelegramRegistersCommandsMenu(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/setMyCommands"):
-			var params telego.SetMyCommandsParams
+			var params struct {
+				Commands []telego.BotCommand                   `json:"commands"`
+				Scope    telego.BotCommandScopeAllPrivateChats `json:"scope"`
+			}
 			if err := json.NewDecoder(r.Body).Decode(&params); err != nil {
 				t.Error(err)
+			}
+			if params.Scope.Type != telego.ScopeTypeAllPrivateChats {
+				t.Errorf("unexpected Telegram command scope: %q", params.Scope.Type)
 			}
 			var commands []string
 			for _, command := range params.Commands {

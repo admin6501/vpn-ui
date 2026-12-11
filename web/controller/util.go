@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/mhsanaei/3x-ui/v2/config"
+	"github.com/mhsanaei/3x-ui/v2/database"
 	"github.com/mhsanaei/3x-ui/v2/logger"
 	"github.com/mhsanaei/3x-ui/v2/web/entity"
 	"github.com/mhsanaei/3x-ui/v2/web/locale"
@@ -127,11 +128,16 @@ func html(c *gin.Context, name string, title string, data gin.H) {
 	data["account_username"] = ""
 	data["account_is_panel_owner"] = false
 	data["account_can_edit_clients"] = false
+	data["account_telegram_link"] = false
+	data["account_telegram_brand"] = false
 	if user := session.GetLoginUser(c); user != nil {
 		data["two_factor_required"] = isRepresentative(user) && user.TwoFactorRequired
 		data["account_username"] = user.Username
 		data["account_is_panel_owner"] = user.IsPanelOwner
 		data["account_can_edit_clients"] = user.Can(model.PermEditClient)
+		features := service.TelegramManagerFeatures(database.GetDB(), user)
+		data["account_telegram_link"] = features&service.TelegramFeatureLink != 0
+		data["account_telegram_brand"] = features&(service.TelegramFeatureBrand|service.TelegramFeatureSupport|service.TelegramFeatureIntroduction) != 0
 	}
 	c.HTML(http.StatusOK, name, getContext(data))
 }

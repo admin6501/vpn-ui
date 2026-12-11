@@ -374,3 +374,56 @@ index 1c6014e..78a382d 100644
  		idx.byEmail[u.Email] = l
  
  		for _, pfx := range p.prefixes {
+@@ -490,15 +495,8 @@
+ }
+-
++
+-// burstFor sizes a bucket at one second of traffic, floored at minBurst, so that
+-// an idle account may burst briefly to its nominal rate before being paced.
++// Target 50 ms of initial credit, bounded by the minimum and maximum burst.
+ func burstFor(bps int64) int {
+-	if bps > maxBurst {
+-		return maxBurst
+-	}
+-	if bps < minBurst {
+-		return minBurst
+-	}
+-	return int(bps)
++	return int(min(int64(maxBurst), max(int64(minBurst), bps/20)))
+ }
+-
++
+ func setRate(l *rate.Limiter, bps int64) {
+diff --git a/common/speedlimit/speedlimit_test.go b/common/speedlimit/speedlimit_test.go
+--- a/common/speedlimit/speedlimit_test.go
++++ b/common/speedlimit/speedlimit_test.go
+@@ -257,7 +257,7 @@
+ 		t.Fatalf("burstFor(1024) = %d, want the %d floor", got, minBurst)
+ 	}
+-	// Above the floor the bucket is one second deep.
+-	if got := burstFor(4 << 20); got != 4<<20 {
+-		t.Fatalf("burstFor(4MiB) = %d, want one second of traffic", got)
++	// Above the floor the bucket holds 50 ms of traffic.
++	if got := burstFor(4 << 20); got != (4<<20)/20 {
++		t.Fatalf("burstFor(4MiB/s) = %d, want 50 ms of traffic", got)
+ 	}
+ 	if got := burstFor(1 << 40); got != maxBurst {
+@@ -317,7 +317,6 @@
+ }
+ 
+-// TestWriteRealisticBurstIsUnchunked checks the other defence: at a bucket built
+-// by burstFor, a normal MultiBuffer fits in one chunk and is not delayed.
+-func TestWriteRealisticBurstIsUnchunked(t *testing.T) {
++// A fresh bucket must pace the first write once its initial credit runs out.
++func TestFirstWriteBeyondBurstIsPaced(t *testing.T) {
+ 	inner := &countingWriter{}
+ 	l := rate.NewLimiter(rateOf(65536), burstFor(65536)) // 64 KB/s, floored burst
+@@ -328,6 +327,6 @@
+ 		t.Fatal(err)
+ 	}
+-	if d := time.Since(start); d > 100*time.Millisecond {
+-		t.Fatalf("first write into a full bucket took %v, want no delay", d)
++	if d := time.Since(start); d < 850*time.Millisecond || d > 3*time.Second {
++		t.Fatalf("first 64 KiB write at 64 KiB/s took %v, want roughly one second", d)
+ 	}
+ 	if inner.n != 64*1024 {

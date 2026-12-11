@@ -16,6 +16,7 @@ import (
 
 	"github.com/mhsanaei/3x-ui/v2/database"
 	"github.com/mhsanaei/3x-ui/v2/database/model"
+	"github.com/mymmrac/telego"
 	tu "github.com/mymmrac/telego/telegoutil"
 	"gorm.io/gorm"
 )
@@ -23,9 +24,71 @@ import (
 const telegramManagerPrefix = "manager_"
 
 type TelegramManagerBrand struct {
-	Name          string `json:"name"`
-	Support       string `json:"support"`
-	Advertisement string `json:"advertisement"`
+	Name          string `json:"name" form:"name"`
+	Support       string `json:"support" form:"support"`
+	Advertisement string `json:"advertisement" form:"advertisement"`
+}
+
+const (
+	TelegramFeatureLink uint32 = 1 << iota
+	TelegramFeatureBrand
+	TelegramFeatureSupport
+	TelegramFeatureIntroduction
+	TelegramFeatureSingle
+	TelegramFeatureGroup
+	TelegramFeatureReports
+	telegramFeatureMenu
+	telegramFeatureHelp
+	telegramFeatureStatus
+	telegramFeatureID
+	telegramFeatureEnd
+)
+
+func TelegramManagerFeatures(db *gorm.DB, actor *model.User) uint32 {
+	if db == nil || actor == nil || !actor.Enable {
+		return 0
+	}
+	if actor.IsPanelOwner {
+		return telegramFeatureEnd - 1
+	}
+	var profile model.TelegramManager
+	if err := db.Select("features").Where("user_id=?", actor.Id).Take(&profile).Error; err != nil {
+		return 0
+	}
+	return profile.Features
+}
+
+func linkedTelegramCommandAllowed(db *gorm.DB, chatID int64, feature uint32) bool {
+	if db == nil {
+		return true
+	}
+	var profile model.TelegramManager
+	err := db.Where("telegram_id=?", chatID).Take(&profile).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return true // Customers use the public commands.
+	}
+	if err != nil {
+		return false
+	}
+	actor, err := telegramManagerActor(db, chatID)
+	return err == nil && (actor.IsPanelOwner || profile.Features&feature != 0)
+}
+
+func SaveTelegramManagerFeatures(db *gorm.DB, actor *model.User, userID int, features uint32) error {
+	if db == nil || actor == nil || !actor.Enable || !actor.IsPanelOwner || userID <= 0 || features >= telegramFeatureEnd {
+		return gorm.ErrRecordNotFound
+	}
+	return database.SnapshotTransaction(db, func(tx *gorm.DB) error {
+		var user model.User
+		if err := tx.Where("NOT is_panel_owner").Take(&user, userID).Error; err != nil {
+			return err
+		}
+		var profile model.TelegramManager
+		if err := tx.FirstOrCreate(&profile, model.TelegramManager{UserID: userID}).Error; err != nil {
+			return err
+		}
+		return tx.Model(&profile).UpdateColumn("features", features).Error
+	})
 }
 
 func (b TelegramManagerBrand) complete() bool {
@@ -47,7 +110,7 @@ func (b TelegramManagerBrand) footer(contactLabel string) string {
 }
 
 func (t *Tgbot) SaveTelegramManagerBrand(actor *model.User, brand TelegramManagerBrand) error {
-	if actor == nil || !actor.Enable || actor.IsPanelOwner || !actor.Can(model.PermEditClient) {
+	if actor == nil || !actor.Enable || actor.IsPanelOwner {
 		return gorm.ErrRecordNotFound
 	}
 	brand.Name = strings.TrimSpace(brand.Name)
@@ -67,24 +130,25 @@ func (t *Tgbot) SaveTelegramManagerBrand(actor *model.User, brand TelegramManage
 		if err := tx.FirstOrCreate(&m, model.TelegramManager{UserID: actor.Id}).Error; err != nil {
 			return err
 		}
-		return tx.Model(&m).UpdateColumns(map[string]any{
-			"brand_name": brand.Name, "support": brand.Support, "advertisement": brand.Advertisement,
-		}).Error
-	})
-}
-
-// SaveTelegramBrandDefault controls menus only. Outbound messages always
-// require the direct owner's own configured identity.
-func (t *Tgbot) SaveTelegramBrandDefault(actor *model.User, enabled bool) error {
-	if actor == nil || !actor.Enable || !actor.IsPanelOwner {
-		return gorm.ErrRecordNotFound
-	}
-	return database.SnapshotTransaction(database.GetDB(), func(tx *gorm.DB) error {
-		var p model.TelegramManager
-		if err := tx.FirstOrCreate(&p, model.TelegramManager{UserID: actor.Id}).Error; err != nil {
-			return err
+		if (m.Features&TelegramFeatureBrand == 0 && brand.Name != m.BrandName) ||
+			(m.Features&TelegramFeatureSupport == 0 && brand.Support != m.Support) ||
+			(m.Features&TelegramFeatureIntroduction == 0 && brand.Advertisement != m.Advertisement) {
+			return gorm.ErrRecordNotFound
 		}
-		return tx.Model(&p).UpdateColumn("use_default_for_unbranded", enabled).Error
+		fields := map[string]any{}
+		if m.Features&TelegramFeatureBrand != 0 {
+			fields["brand_name"] = brand.Name
+		}
+		if m.Features&TelegramFeatureSupport != 0 {
+			fields["support"] = brand.Support
+		}
+		if m.Features&TelegramFeatureIntroduction != 0 {
+			fields["advertisement"] = brand.Advertisement
+		}
+		if len(fields) == 0 {
+			return gorm.ErrRecordNotFound
+		}
+		return tx.Model(&m).UpdateColumns(fields).Error
 	})
 }
 
@@ -101,7 +165,7 @@ func (t *Tgbot) TelegramManagerProfile(actor *model.User) (model.TelegramManager
 }
 
 func (t *Tgbot) GenerateTelegramManagerLink(ctx context.Context, actor *model.User) (TelegramConnection, error) {
-	if actor == nil || !actor.Enable {
+	if TelegramManagerFeatures(database.GetDB(), actor)&TelegramFeatureLink == 0 {
 		return TelegramConnection{}, gorm.ErrRecordNotFound
 	}
 	tgBotMutex.Lock()
@@ -142,7 +206,7 @@ func consumeTelegramManagerLink(db *gorm.DB, payload string, telegramID int64) e
 		return errTelegramLinkInvalid
 	}
 	hash := sha256.Sum256(secret)
-	result := db.Model(&model.TelegramManager{}).Where("link_hash=? AND link_expires>? AND user_id IN (SELECT id FROM users WHERE enable)", hex.EncodeToString(hash[:]), time.Now().UnixMilli()).
+	result := db.Model(&model.TelegramManager{}).Where("link_hash=? AND link_expires>? AND user_id IN (SELECT id FROM users WHERE enable AND (is_panel_owner OR (telegram_managers.features & ?) <> 0))", hex.EncodeToString(hash[:]), time.Now().UnixMilli(), TelegramFeatureLink).
 		UpdateColumns(map[string]any{"telegram_id": telegramID, "link_hash": nil, "link_expires": 0})
 	if result.Error != nil || result.RowsAffected != 1 {
 		return errTelegramLinkInvalid
@@ -199,17 +263,7 @@ func (t *Tgbot) telegramBrandForChat(chatID int64) TelegramManagerBrand {
 	if err != nil || len(owners) != 1 || owners[0] <= 0 {
 		return TelegramManagerBrand{}
 	}
-	brand := t.telegramBrandForOwner(db, owners[0])
-	if brand != (TelegramManagerBrand{}) {
-		return brand
-	}
-	var policy model.TelegramManager
-	if err := db.Table("telegram_managers").Select("telegram_managers.*").
-		Joins("JOIN users ON users.id=telegram_managers.user_id").
-		Where("users.is_panel_owner AND users.enable AND telegram_managers.use_default_for_unbranded").Take(&policy).Error; err == nil {
-		return t.telegramBrandForOwner(db, policy.UserID)
-	}
-	return TelegramManagerBrand{}
+	return t.telegramBrandForOwner(db, owners[0])
 }
 
 func (t *Tgbot) telegramBrandForAccount(db *gorm.DB, accountID int) TelegramManagerBrand {
@@ -236,11 +290,20 @@ func (t *Tgbot) telegramBrandForLinkedClient(chatID int64, email string) Telegra
 	return t.telegramBrandForOwner(db, ownerID)
 }
 
+func (t *Tgbot) sendTelegramAdvertisement(query *telego.CallbackQuery, brand TelegramManagerBrand) {
+	if !brand.complete() || brand.Advertisement == "" {
+		t.sendCallbackAnswerTgBot(query.ID, t.I18nBot("tgbot.messages.advertisementUnavailable"))
+		return
+	}
+	t.sendCallbackAnswerTgBot(query.ID, "")
+	t.sendTelegramMessage(query.From.ID, html.EscapeString(brand.Advertisement)+brand.footer(t.I18nBot("tgbot.supportContact")), t.withMainMenu(nil))
+}
+
 const telegramManagerMenu = "telegram_manager"
 const telegramBrandEditPrompt = "برای تنظیم برند، دستور /brand را در خط اول، نام برند را در خط دوم، شناسهٔ پشتیبانی را در خط سوم و متن معرفی را از خط چهارم بنویسید."
 
 func (t *Tgbot) telegramManagerCommand(chatID int64, input string) {
-	actor, err := campaignActor(database.GetDB(), chatID)
+	actor, err := telegramManagerActor(database.GetDB(), chatID)
 	if err != nil {
 		t.sendTelegramMessage(chatID, "حساب مدیریت را ابتدا از تنظیمات امنیت حساب در پنل به تلگرام متصل کنید.", t.withMainMenu(nil))
 		return
@@ -268,7 +331,7 @@ func (t *Tgbot) telegramManagerCommand(chatID int64, input string) {
 
 func (t *Tgbot) showTelegramManager(chatID int64) {
 	actor, err := telegramManagerActor(database.GetDB(), chatID)
-	if err != nil {
+	if err != nil || TelegramManagerFeatures(database.GetDB(), actor)&(TelegramFeatureBrand|TelegramFeatureSupport|TelegramFeatureIntroduction) == 0 {
 		return
 	}
 	brand := t.telegramBrandForOwner(database.GetDB(), actor.Id)

@@ -264,6 +264,7 @@ func (t *Tgbot) trySetBotCommands(bot *telego.Bot) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	err := bot.SetMyCommands(ctx, &telego.SetMyCommandsParams{
+		Scope: &telego.BotCommandScopeAllPrivateChats{Type: telego.ScopeTypeAllPrivateChats},
 		Commands: []telego.BotCommand{
 			{Command: "start", Description: t.I18nBot("tgbot.commands.startDesc")},
 			{Command: "help", Description: t.I18nBot("tgbot.commands.helpDesc")},
@@ -587,23 +588,12 @@ func (t *Tgbot) OnReceive() {
 				return nil
 			}
 			if query.Data == telegramBrandAdvertisement {
-				t.sendCallbackAnswerTgBot(query.ID, "")
-				text := t.telegramBrandForChat(chat.ID).Advertisement
-				if text == "" {
-					text = t.I18nBot("tgbot.messages.advertisementUnavailable")
-				}
-				t.sendTelegramMessage(chat.ID, html.EscapeString(text), t.withMainMenu(nil))
+				t.sendTelegramAdvertisement(&query, t.telegramBrandForChat(chat.ID))
 				return nil
 			}
 			decoded, err := t.decodeQuery(query.Data)
 			if email, ok := strings.CutPrefix(decoded, "client_advertisement "); err == nil && ok {
-				text := t.telegramBrandForLinkedClient(chat.ID, email).Advertisement
-				if text == "" {
-					t.sendCallbackAnswerTgBot(query.ID, t.I18nBot("tgbot.messages.advertisementUnavailable"))
-					return nil
-				}
-				t.sendCallbackAnswerTgBot(query.ID, "")
-				t.sendTelegramMessage(chat.ID, html.EscapeString(text), t.withMainMenu(nil))
+				t.sendTelegramAdvertisement(&query, t.telegramBrandForLinkedClient(chat.ID, email))
 				return nil
 			}
 			draft := drafts[chat.ID]
@@ -742,6 +732,10 @@ func (t *Tgbot) answerCommand(message *telego.Message, chatId int64, isAdmin boo
 		}
 		return
 	case "help":
+		if !linkedTelegramCommandAllowed(database.GetDB(), chatId, telegramFeatureHelp) {
+			return
+		}
+		onlyMessage = !linkedTelegramCommandAllowed(database.GetDB(), chatId, telegramFeatureMenu)
 		msg += t.I18nBot("tgbot.commands.help")
 		msg += t.I18nBot("tgbot.commands.pleaseChoose")
 	case "start":
@@ -773,9 +767,15 @@ func (t *Tgbot) answerCommand(message *telego.Message, chatId int64, isAdmin boo
 		}
 		msg += "\n\n" + t.I18nBot("tgbot.commands.pleaseChoose")
 	case "status":
+		if !linkedTelegramCommandAllowed(database.GetDB(), chatId, telegramFeatureStatus) {
+			return
+		}
 		onlyMessage = true
 		msg += t.I18nBot("tgbot.commands.status")
 	case "id":
+		if !linkedTelegramCommandAllowed(database.GetDB(), chatId, telegramFeatureID) {
+			return
+		}
 		onlyMessage = true
 		msg += t.I18nBot("tgbot.commands.getID", "ID=="+strconv.FormatInt(message.From.ID, 10))
 	case "usage":
@@ -2143,6 +2143,9 @@ func (t *Tgbot) withMainMenu(keyboard *telego.InlineKeyboardMarkup) *telego.Inli
 
 // SendAnswer sends the main menu for the current user.
 func (t *Tgbot) SendAnswer(chatId int64, msg string, isAdmin bool) {
+	if !linkedTelegramCommandAllowed(database.GetDB(), chatId, telegramFeatureMenu) {
+		return
+	}
 	t.SendMsgToTgbot(chatId, msg, t.telegramMainKeyboard(isAdmin, chatId))
 }
 
@@ -2190,16 +2193,20 @@ func (t *Tgbot) telegramMainKeyboard(isAdmin bool, chatIDs ...int64) *telego.Inl
 	}
 	advertisement := t.brandAdvertisement()
 	if len(chatIDs) > 0 && !isAdmin {
-		advertisement = t.telegramBrandForChat(chatIDs[0]).Advertisement
+		brand := t.telegramBrandForChat(chatIDs[0])
+		advertisement = ""
+		if brand.complete() {
+			advertisement = brand.Advertisement
+		}
 	}
 	if len(chatIDs) > 0 && database.GetDB() != nil {
-		if _, err := campaignActor(database.GetDB(), chatIDs[0]); err == nil {
+		if actor, err := campaignActor(database.GetDB(), chatIDs[0]); err == nil && TelegramManagerFeatures(database.GetDB(), actor)&(TelegramFeatureSingle|TelegramFeatureGroup) != 0 {
 			keyboard.InlineKeyboard = append(keyboard.InlineKeyboard, tu.InlineKeyboardRow(
 				tu.InlineKeyboardButton("ارسال پیام به مشتریان").WithCallbackData(campaignMenu),
 			))
 		}
 
-		if _, err := telegramManagerActor(database.GetDB(), chatIDs[0]); err == nil {
+		if actor, err := telegramManagerActor(database.GetDB(), chatIDs[0]); err == nil && TelegramManagerFeatures(database.GetDB(), actor)&(TelegramFeatureBrand|TelegramFeatureSupport|TelegramFeatureIntroduction) != 0 {
 			keyboard.InlineKeyboard = append(keyboard.InlineKeyboard, tu.InlineKeyboardRow(
 				tu.InlineKeyboardButton("مدیریت برند").WithCallbackData(telegramManagerMenu),
 			))
@@ -3229,7 +3236,7 @@ func (t *Tgbot) sendPanelBackup(chatID int64, data []byte, messages []string) er
 	if len(data) == 0 {
 		return errors.New("Telegram backup document is empty")
 	}
-	document := tu.Document(tu.ID(chatID), tu.FileFromBytes(data, "vpn-ui-backup"+PanelBackupExtension(data)))
+	document := tu.Document(tu.ID(chatID), tu.FileFromBytes(data, "vpn-ui-backup.zip"))
 	if len(messages) > 0 {
 		document.Caption, document.ParseMode = messages[0], telego.ModeHTML
 	}

@@ -180,7 +180,7 @@ func (s *ServerService) buildPanelBackup() ([]byte, error) {
 	if err := archive.Close(); err != nil {
 		return nil, err
 	}
-	return protectPanelBackup(output.Bytes())
+	return output.Bytes(), nil
 }
 
 func skipBackupCertificatePath(name string) bool {
@@ -484,7 +484,7 @@ func (s *ServerService) importPanelBackup(upload io.ReaderAt, size int64) error 
 	if err != nil {
 		return fmt.Errorf("backing up destination before restore: %w", err)
 	}
-	fallback, err := os.CreateTemp(config.GetDBFolderPath(), "vpn-ui-before-restore-*"+PanelBackupExtension(previous))
+	fallback, err := os.CreateTemp(config.GetDBFolderPath(), "vpn-ui-before-restore-*.zip")
 	if err != nil {
 		return err
 	}

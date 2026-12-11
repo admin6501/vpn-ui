@@ -134,5 +134,30 @@
             </template>
         </a-setting-list-item>
     </a-collapse-panel>
+    <a-collapse-panel key="telegram-features" header='{{ i18n "pages.admins.permissions" }}'>
+      <a-button icon="team" :loading="telegramFeatureDialog.loading" @click="loadTelegramFeatures">{{ i18n "pages.admins.permissions" }}</a-button>
+      <a-modal v-model="telegramFeatureDialog.visible" title='{{ i18n "pages.admins.permissions" }}'
+        :confirm-loading="telegramFeatureDialog.loading" @ok="saveTelegramFeatures"
+        :ok-button-props="{ props: { disabled: !telegramFeatureDialog.userId } }">
+        <a-select v-model="telegramFeatureDialog.userId" show-search option-filter-prop="children"
+          :style="{width: '100%', marginBottom: '12px'}" @change="selectTelegramFeatureUser">
+          <a-select-option v-for="row in telegramFeatureDialog.users" :key="row.id" :value="row.id">[[ row.username ]]</a-select-option>
+        </a-select>
+        <a-checkbox-group v-if="telegramFeatureDialog.userId" v-model="telegramFeatureDialog.selected"
+          :style="{display: 'grid', gap: '6px'}">
+          <a-checkbox :value="1">{{ i18n "pages.accountSecurity.telegramGenerateLink" }}</a-checkbox>
+          <a-checkbox :value="2">{{ i18n "pages.settings.tgBrandName" }}</a-checkbox>
+          <a-checkbox :value="4">{{ i18n "pages.settings.tgSupportUsername" }}</a-checkbox>
+          <a-checkbox :value="8">{{ i18n "pages.settings.tgBrandAdvertisement" }}</a-checkbox>
+          <a-checkbox :value="16">{{ i18n "pages.accountSecurity.telegramSendSingle" }}</a-checkbox>
+          <a-checkbox :value="32">{{ i18n "pages.accountSecurity.telegramSendGroup" }}</a-checkbox>
+          <a-checkbox :value="64">{{ i18n "pages.accountSecurity.telegramDeliveryReports" }}</a-checkbox>
+          <a-checkbox :value="128">/start</a-checkbox>
+          <a-checkbox :value="256">/help</a-checkbox>
+          <a-checkbox :value="512">/status</a-checkbox>
+          <a-checkbox :value="1024">/id</a-checkbox>
+        </a-checkbox-group>
+      </a-modal>
+    </a-collapse-panel>
 </a-collapse>
 {{end}}

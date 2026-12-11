@@ -34,7 +34,7 @@ func (t *Tgbot) handleCampaignPicker(query *telego.CallbackQuery, pickers map[in
 	t.sendCallbackAnswerTgBot(query.ID, "")
 	db := database.GetDB()
 	actor, err := campaignActor(db, chatID)
-	if err != nil {
+	if err != nil || TelegramManagerFeatures(db, actor)&(TelegramFeatureSingle|TelegramFeatureGroup) == 0 {
 		delete(pickers, chatID)
 		return true
 	}
@@ -82,6 +82,13 @@ func (t *Tgbot) handleCampaignPicker(query *telego.CallbackQuery, pickers map[in
 			case picker.selected[selector]:
 				delete(picker.selected, selector)
 			case len(picker.selected) < 100:
+				features := TelegramManagerFeatures(db, actor)
+				if features&TelegramFeatureGroup == 0 {
+					if !strings.HasPrefix(selector, "id:") {
+						break
+					}
+					clear(picker.selected)
+				}
 				if rows, err := campaignSelection(db, actor, selector); err == nil && len(rows) > 0 {
 					picker.selected[selector] = true
 				}
@@ -102,7 +109,10 @@ func (t *Tgbot) showCampaignPicker(chatID int64, messageID int, actor *model.Use
 		}
 		return tu.InlineKeyboardRow(button(label, "toggle:"+selector))
 	}
-	rows := [][]telego.InlineKeyboardButton{toggle("همهٔ کلاینت‌های خودم", "own")}
+	var rows [][]telego.InlineKeyboardButton
+	if TelegramManagerFeatures(database.GetDB(), actor)&TelegramFeatureGroup != 0 {
+		rows = append(rows, toggle("همهٔ کلاینت‌های خودم", "own"))
+	}
 	if actor.IsPanelOwner {
 		rows = append(rows, toggle("همهٔ کلاینت‌های پنل", "all"), tu.InlineKeyboardRow(button("مدیران و نماینده‌ها", "owners")))
 	}

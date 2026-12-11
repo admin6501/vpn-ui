@@ -80,7 +80,7 @@ func TestDelegatedSettingsBrowserRuntime(t *testing.T) {
 					}
 					if rq.URL.Path == "/test/panel/settings" {
 						w.Header().Set("Content-Type", "text/html; charset=utf-8")
-						if err := tpl.ExecuteTemplate(w, "settings.html", map[string]any{"base_path": "/test/", "two_factor": false, "title": "menu.settings", "perms": map[string]bool{"panelOwner": user.IsPanelOwner, "superAdmin": user.IsSuperAdmin, "accessPanelSettings": true}}); err != nil {
+						if err := tpl.ExecuteTemplate(w, "settings.html", map[string]any{"base_path": "/test/", "two_factor": false, "account_is_panel_owner": user.IsPanelOwner, "title": "menu.settings", "perms": map[string]bool{"panelOwner": user.IsPanelOwner, "superAdmin": user.IsSuperAdmin, "accessPanelSettings": true}}); err != nil {
 							t.Error(err)
 						}
 						return
@@ -106,8 +106,12 @@ func TestDelegatedSettingsBrowserRuntime(t *testing.T) {
 				}
 				var setting model.Setting
 				db.Where("key = ?", "tgBotToken").First(&setting)
-				if setting.Value != "browser-updated-token" {
-					t.Fatal("full settings save did not persist token")
+				want := "browser-private-token"
+				if user.IsPanelOwner {
+					want = "browser-updated-token"
+				}
+				if setting.Value != want {
+					t.Fatal("settings save did not preserve Telegram token ownership")
 				}
 			})
 		}

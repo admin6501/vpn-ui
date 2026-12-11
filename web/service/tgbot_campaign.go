@@ -73,19 +73,7 @@ func campaignActor(db *gorm.DB, chatID int64) (*model.User, error) {
 	if err != nil || actor.IsPanelOwner {
 		return actor, err
 	}
-	if actor.AdminRoleID > 0 && !actor.IsSuperAdmin && !actor.IsReseller {
-		actor.AdminRole = &model.AdminRole{}
-		if err := db.First(actor.AdminRole, actor.AdminRoleID).Error; err != nil {
-			return nil, err
-		}
-	}
-	if actor.IsRepresentativeAccount() && actor.RepresentativeRoleID > 0 {
-		actor.RepresentativeRole = &model.RepresentativeRole{}
-		if err := db.First(actor.RepresentativeRole, actor.RepresentativeRoleID).Error; err != nil {
-			return nil, err
-		}
-	}
-	if !actor.Can(model.PermEditClient) {
+	if TelegramManagerFeatures(db, actor)&(TelegramFeatureSingle|TelegramFeatureGroup|TelegramFeatureReports) == 0 {
 		return nil, gorm.ErrRecordNotFound
 	}
 	return actor, nil
@@ -98,6 +86,15 @@ func campaignAccounts(db *gorm.DB, actor *model.User) *gorm.DB {
 		q = q.Where("("+database.VerifiedAccountOwnerSQL+")=?", actor.Id)
 	}
 	return q
+}
+
+func campaignSendAllowed(db *gorm.DB, actor *model.User, selection string) bool {
+	features := TelegramManagerFeatures(db, actor)
+	selection = strings.TrimSpace(selection)
+	if !strings.Contains(selection, ",") && (strings.HasPrefix(selection, "client:") || strings.HasPrefix(selection, "id:")) {
+		return features&TelegramFeatureSingle != 0
+	}
+	return features&TelegramFeatureGroup != 0
 }
 
 func campaignSelection(db *gorm.DB, actor *model.User, selectors string) ([]campaignAccount, error) {
@@ -274,6 +271,9 @@ func (t *Tgbot) campaignCommand(chatID int64, command string, msg *telego.Messag
 			respond("پیش‌نویس در دسترس نیست.")
 			return
 		}
+		if !campaignSendAllowed(db, actor, draft.Selection) {
+			return
+		}
 		var parts []campaignPart
 		if err := json.Unmarshal([]byte(draft.Parts), &parts); err != nil {
 			respond("پیش‌نمایش در دسترس نیست.")
@@ -310,6 +310,9 @@ func (t *Tgbot) campaignCommand(chatID int64, command string, msg *telego.Messag
 		count := 0
 		err = database.SnapshotTransaction(db, func(tx *gorm.DB) error {
 			if command == "campaign" {
+				if !campaignSendAllowed(tx, actor, arg) {
+					return gorm.ErrRecordNotFound
+				}
 				recipients, err := campaignSelection(tx, actor, arg)
 				if err != nil {
 					return err
@@ -335,6 +338,9 @@ func (t *Tgbot) campaignCommand(chatID int64, command string, msg *telego.Messag
 			if err := tx.Where("actor_id=? AND chat_id=? AND state=?", actor.Id, chatID, "draft").Take(&draft).Error; err != nil {
 				return err
 			}
+			if !campaignSendAllowed(tx, actor, draft.Selection) {
+				return gorm.ErrRecordNotFound
+			}
 			var previous []campaignPart
 			if err := json.Unmarshal([]byte(draft.Parts), &previous); err != nil {
 				return err
@@ -359,13 +365,26 @@ func (t *Tgbot) campaignCommand(chatID int64, command string, msg *telego.Messag
 		}
 		t.sendCampaignConfirmation(chatID, draft.ID, count)
 	case "confirm", "cancelcampaign", "campaignstatus":
-		id, parseErr := strconv.Atoi(arg)
+		campaignID, pageArg, _ := strings.Cut(arg, " ")
+		id, parseErr := strconv.Atoi(campaignID)
 		if parseErr != nil || id <= 0 {
 			respond("شمارهٔ پیش‌نویس را وارد کنید.")
 			return
 		}
 		if command == "campaignstatus" {
-			respond(campaignStatus(db, actor.Id, id))
+			if TelegramManagerFeatures(db, actor)&TelegramFeatureReports == 0 {
+				return
+			}
+			if pageArg != "" {
+				const maxPage = 1000
+				page, err := strconv.Atoi(strings.TrimSpace(pageArg))
+				if err != nil || page < 1 || page > maxPage {
+					return
+				}
+				respond(t.campaignRecipientStatus(db, actor, id, page))
+			} else {
+				respond(campaignStatus(db, actor.Id, id) + fmt.Sprintf("\nجزئیات گیرندگان: /campaignstatus %d 1", id))
+			}
 			return
 		}
 		if command == "cancelcampaign" {
@@ -396,6 +415,9 @@ func (t *Tgbot) confirmTelegramCampaign(db *gorm.DB, actor *model.User, chatID i
 		if err := tx.Where("id=? AND actor_id=? AND chat_id=? AND state=?", id, actor.Id, chatID, "draft").Take(&draft).Error; err != nil {
 			return err
 		}
+		if !campaignSendAllowed(tx, actor, draft.Selection) {
+			return gorm.ErrRecordNotFound
+		}
 		now := time.Now().UnixMilli()
 		ready := tx.Model(&model.TelegramCampaignTarget{}).Where("campaign_id=? AND state=?", id, "draft").Update("state", "queued")
 		if ready.Error != nil {
@@ -411,17 +433,10 @@ func (t *Tgbot) confirmTelegramCampaign(db *gorm.DB, actor *model.User, chatID i
 
 func stageCampaignTargets(tx *gorm.DB, id int, rows []campaignAccount) error {
 	targets := make([]model.TelegramCampaignTarget, 0, len(rows))
-	seen := map[[2]int64]bool{}
 	for _, r := range rows {
 		target := model.TelegramCampaignTarget{CampaignID: id, AccountID: r.ID, OwnerID: r.OwnerID, ChatID: r.TgID, ConnectedAt: r.ConnectedAt, State: "draft"}
-		identity := [2]int64{r.TgID, int64(r.OwnerID)}
-		switch {
-		case r.TgID <= 0 || r.ConnectedAt <= 0:
+		if r.TgID <= 0 || r.ConnectedAt <= 0 {
 			target.State, target.Reason = "failed", "telegram_not_connected"
-		case seen[identity]:
-			target.State, target.Reason = "skipped", "same_chat_and_owner"
-		default:
-			seen[identity] = true
 		}
 		targets = append(targets, target)
 	}
@@ -458,6 +473,45 @@ func campaignStatus(db *gorm.DB, actorID, id int) string {
 		id, campaign.ActorName, campaign.State, campaign.Selection, count, strings.Join(details, "\n"), start, end)
 }
 
+func (t *Tgbot) campaignRecipientStatus(db *gorm.DB, actor *model.User, id, page int) string {
+	var campaign model.TelegramCampaign
+	if err := db.Where("id=? AND actor_id=?", id, actor.Id).Take(&campaign).Error; err != nil {
+		return "گزارش در دسترس نیست."
+	}
+	const pageSize = 10
+	var rows []struct {
+		model.TelegramCampaignTarget
+		Email string
+	}
+	err := db.Table("telegram_campaign_targets AS target").Select("target.*,a.email").
+		Joins("LEFT JOIN accounts a ON a.id=target.account_id AND ("+database.VerifiedAccountOwnerSQL+")=target.owner_id").
+		Where("target.campaign_id=?", id).Order("target.id").Limit(pageSize + 1).Offset((page - 1) * pageSize).Scan(&rows).Error
+	if err != nil || len(rows) == 0 {
+		return "موردی وجود ندارد."
+	}
+	result := []string{fmt.Sprintf("#%d · صفحهٔ %d", id, page)}
+	timestamp := func(value int64) string {
+		if value <= 0 {
+			return "—"
+		}
+		return t.formatMessageTime(time.UnixMilli(value))
+	}
+	for _, row := range rows[:min(len(rows), pageSize)] {
+		label := row.Email
+		if label == "" {
+			label = fmt.Sprintf("#%d", row.AccountID)
+		}
+		result = append(result, fmt.Sprintf("%s · %s %s\nشروع %s · پایان %s", label, row.State, row.Reason, timestamp(row.StartedAt), timestamp(row.FinishedAt)))
+		if row.RetryAfter > 0 {
+			result = append(result, fmt.Sprintf("انتظار اعلام‌شدهٔ تلگرام: %d ثانیه", row.RetryAfter))
+		}
+	}
+	if len(rows) > pageSize {
+		result = append(result, fmt.Sprintf("/campaignstatus %d %d", id, page+1))
+	}
+	return strings.Join(result, "\n")
+}
+
 func (t *Tgbot) SendTelegramCampaigns() {
 	db := database.GetDB()
 	if db == nil || !t.IsRunning() {
@@ -469,7 +523,7 @@ func (t *Tgbot) SendTelegramCampaigns() {
 	var stale model.TelegramCampaignTarget
 	if db.Select("id").Where("state='sending' AND next_at<?", now).Take(&stale).Error == nil {
 		db.Model(&model.TelegramCampaignTarget{}).Where("state='sending' AND next_at<?", now).
-			UpdateColumns(map[string]any{"state": "failed", "reason": "delivery_unconfirmed"})
+			UpdateColumns(map[string]any{"state": "failed", "reason": "delivery_unconfirmed", "finished_at": now})
 		t.finishTelegramCampaigns(db, now)
 	}
 	var paused model.TelegramCampaignTarget
@@ -481,26 +535,31 @@ func (t *Tgbot) SendTelegramCampaigns() {
 		return
 	}
 	res := db.Model(&target).Where("state='queued'").UpdateColumns(map[string]any{
-		"state": "sending", "next_at": now + 30000,
+		"state": "sending", "next_at": now + 30000, "started_at": gorm.Expr("CASE WHEN started_at=0 THEN ? ELSE started_at END", now),
 	})
 	if res.Error != nil || res.RowsAffected != 1 {
 		return
 	}
-	state, reason, next, part, attempts := t.deliverCampaignTarget(db, target, now)
+	state, reason, next, part, attempts := t.deliverCampaignTarget(db, &target, now)
+	var finished int64
+	if state != "queued" {
+		finished = time.Now().UnixMilli()
+	}
 	db.Model(&target).Where("state='sending'").UpdateColumns(map[string]any{
 		"state": state, "reason": reason, "next_at": next, "part": part, "attempts": attempts,
+		"finished_at": finished, "retry_after": target.RetryAfter,
 	})
 	t.finishTelegramCampaigns(db, now)
 }
 
-func (t *Tgbot) deliverCampaignTarget(db *gorm.DB, target model.TelegramCampaignTarget, now int64) (state, reason string, next int64, part, attempts int) {
+func (t *Tgbot) deliverCampaignTarget(db *gorm.DB, target *model.TelegramCampaignTarget, now int64) (state, reason string, next int64, part, attempts int) {
 	part, attempts = target.Part, target.Attempts
 	var campaign model.TelegramCampaign
 	if err := db.Take(&campaign, target.CampaignID).Error; err != nil {
 		return "failed", "campaign_unavailable", 0, part, attempts
 	}
 	actor, err := campaignActor(db, campaign.ChatID)
-	if err != nil || actor.Id != campaign.ActorID {
+	if err != nil || actor.Id != campaign.ActorID || !campaignSendAllowed(db, actor, campaign.Selection) {
 		return "failed", "sender_permission_revoked", 0, part, attempts
 	}
 	var recipient campaignAccount
@@ -528,12 +587,15 @@ func (t *Tgbot) deliverCampaignTarget(db *gorm.DB, target model.TelegramCampaign
 	}
 	var rejected *telegoapi.Error
 	if errors.As(err, &rejected) {
+		if rejected.ErrorCode == 429 && rejected.Parameters != nil {
+			target.RetryAfter = rejected.Parameters.RetryAfter
+		}
 		if rejected.ErrorCode == 429 && attempts-part < 4 {
 			wait := max(2, 1<<(attempts-part))
 			if rejected.Parameters != nil {
 				wait = max(wait, rejected.Parameters.RetryAfter)
 			}
-			return "queued", "rate_limited", now + int64(wait)*1000, part, attempts
+			return "queued", "rate_limited", time.Now().Add(time.Duration(wait) * time.Second).UnixMilli(), part, attempts
 		}
 		return "failed", fmt.Sprintf("telegram_%d", rejected.ErrorCode), 0, part, attempts
 	}

@@ -211,10 +211,10 @@
           <span class="bo-person-val num">[[ userStats.online ]]</span>
           <span class="bo-person-key">{{ i18n "online" }}</span>
         </div>
-        <div class="bo-person bo-person--depleted">
+        <div class="bo-person bo-person--disabled">
           <svg class="bo-person-ico" aria-hidden="true"><use href="#bo-i-user"></use></svg>
-          <span class="bo-person-val num">[[ userStats.expired ]]</span>
-          <span class="bo-person-key">{{ i18n "pages.clients.summaryExpired" }}</span>
+          <span class="bo-person-val num">[[ userStats.disabled ]]</span>
+          <span class="bo-person-key">{{ i18n "disabled" }}</span>
         </div>
       </div>
     </article>
@@ -995,7 +995,7 @@
        ticks have to reach the server as query params.
 
        The preview is the point of the dialog, not decoration: unticking every box
-       is a legitimate choice and it produces a bare vpn-ui.zip, which reads as a
+       is a legitimate choice and it produces a name without optional parts, which reads as a
        bug unless the resulting name is on screen while you tick. -->
   <a-modal id="backup-name-modal" v-model="backupNameModal.visible"
     title='{{ i18n "pages.index.backupNameTitle" }}' :closable="true"
@@ -1864,7 +1864,7 @@
       ifaceFilter: '',
       quotaBalance: Object.assign({}, RESELLER),
       overviewRevoked: false,
-      userStats: { total: 0, online: 0, depleted: 0, expired: 0, expiring: 0 },
+      userStats: { total: 0, online: 0, disabled: 0 },
       userStatsTimer: null,
       userStatsLoading: false,
     },
@@ -1900,7 +1900,7 @@
       // and time are the browser's clock while the file carries the server's, so
       // those digits can differ by a timezone. That is fine for what this is for:
       // showing WHICH parts appear, and above all that unticking every box is a
-      // real choice that really does yield a bare vpn-ui.zip.
+      // real choice that really does yield a name without optional parts.
       backupFilename() {
         const now = new Date();
         const pad = n => String(n).padStart(2, '0');
@@ -1914,7 +1914,7 @@
           .filter(part => this.backupNameModal.parts.includes(part))
           .map(part => values[part])
           .filter(Boolean);
-        return 'vpn-ui' + (picked.length ? '_' + picked.join('_') : '') + ('{{ .backup_extension }}' || '.zip');
+        return 'vpn-ui' + (picked.length ? '_' + picked.join('_') : '') + '.zip';
       },
       // "Ubuntu 24.04 - kernel 6.8.0-31-generic", degrading gracefully when the
       // backend has not supplied a field.
@@ -3386,7 +3386,7 @@
       importDatabase() {
         const fileInput = document.createElement('input');
         fileInput.type = 'file';
-        fileInput.accept = '.db,.zip,.vpnbackup';
+        fileInput.accept = '.db,.zip';
         fileInput.addEventListener('change', async (event) => {
           const dbFile = event.target.files[0];
           if (dbFile) {

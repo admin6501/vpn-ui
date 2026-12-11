@@ -916,6 +916,7 @@ func (u *User) IsRepresentativeAccount() bool {
 
 // TelegramManager binds an authenticated panel user to a Telegram account.
 type TelegramManager struct {
+	Features               uint32  `json:"features" gorm:"not null;default:0"`
 	UserID                 int     `json:"-" gorm:"primaryKey;autoIncrement:false"`
 	TelegramID             *int64  `json:"telegramId,string" gorm:"uniqueIndex"`
 	LinkHash               *string `json:"-" gorm:"uniqueIndex"`
@@ -952,4 +953,7 @@ type TelegramCampaignTarget struct {
 	Reason      string
 	Part        int
 	Attempts    int
+	StartedAt   int64 `gorm:"not null;default:0"`
+	FinishedAt  int64 `gorm:"not null;default:0"`
+	RetryAfter  int   `gorm:"not null;default:0"`
 }

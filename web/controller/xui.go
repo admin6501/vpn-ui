@@ -1,8 +1,11 @@
 package controller
 
 import (
+	"github.com/mhsanaei/3x-ui/v2/database"
 	"github.com/mhsanaei/3x-ui/v2/database/model"
 	"github.com/mhsanaei/3x-ui/v2/web/service"
+	"github.com/mhsanaei/3x-ui/v2/web/session"
+	"net/http"
 
 	"github.com/gin-gonic/gin"
 )
@@ -40,6 +43,18 @@ func (a *XUIController) initRouter(g *gin.RouterGroup) {
 	// takes the same claim.
 	g.GET("/clients", requirePerm(model.PermAccessInbounds), a.clients)
 	g.GET("/settings", requirePerm(model.PermPanelSettings), a.settings)
+	g.GET("/settings/telegram", func(c *gin.Context) {
+		actor := session.GetLoginUser(c)
+		if actor.IsPanelOwner {
+			c.Redirect(http.StatusTemporaryRedirect, c.GetString("base_path")+"panel/settings")
+			return
+		}
+		if service.TelegramManagerFeatures(database.GetDB(), actor)&(service.TelegramFeatureBrand|service.TelegramFeatureSupport|service.TelegramFeatureIntroduction) == 0 {
+			deny(c, http.StatusForbidden, "pages.admins.forbidden", landingPath(c))
+			return
+		}
+		html(c, "security.html", "pages.settings.TGBotSettings", gin.H{"telegram_brand_page": true})
+	})
 	g.GET("/security", a.security)
 	g.GET("/activity/logins", activityPage("logins"))
 	g.GET("/activity/renewals", activityPage("renewals"))
@@ -91,7 +106,6 @@ func (a *XUIController) index(c *gin.Context) {
 	html(c, "index.html", "pages.index.title", gin.H{
 		"backup_panel_name": panelName,
 		"backup_domain":     domain,
-		"backup_extension":  service.PanelBackupPreviewExtension(),
 	})
 }
 

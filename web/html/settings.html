@@ -84,6 +84,7 @@
                           @click="gotoSectionSub(s.i)" v-text="s.label"></button>
                       </div>
                     </div>
+                    {{ if .account_is_panel_owner }}
                     <div>
                       <button type="button" class="bo-secnav-sec" :class="{ 'is-open': sectionKey === '3' }"
                         :aria-current="sectionKey === '3'"
@@ -98,6 +99,7 @@
                           @click="gotoSectionSub(s.i)" v-text="s.label"></button>
                       </div>
                     </div>
+                    {{ end }}
                     <div>
                       <button type="button" class="bo-secnav-sec" :class="{ 'is-open': sectionKey === '4' }"
                         :aria-current="sectionKey === '4'"
@@ -158,9 +160,11 @@
                     <div v-if="sectionMounted['2']" v-show="sectionKey === '2'" data-section="2" :style="{ paddingTop: '20px' }">
                       {{ template "settings/panel/security" . }}
                     </div>
+                    {{ if .account_is_panel_owner }}
                     <div v-if="sectionMounted['3']" v-show="sectionKey === '3'" data-section="3" :style="{ paddingTop: '20px' }">
                       {{ template "settings/panel/telegram" . }}
                     </div>
+                    {{ end }}
                     <div v-if="sectionMounted['4']" v-show="sectionKey === '4'" data-section="4" :style="{ paddingTop: '20px' }">
                       {{ template "settings/panel/subscription/general" . }}
                     </div>
@@ -211,6 +215,7 @@
       oldAllSetting: new AllSetting(),
       allSetting: new AllSetting(),
       telegramOutboundTags: [],
+      telegramFeatureDialog: { visible: false, loading: false, users: [], userId: undefined, selected: [] },
       entryHost: null,
       entryPort: null,
       entryProtocol: null,
@@ -374,6 +379,33 @@
       }
     },
     methods: {
+      async loadTelegramFeatures() {
+        const dialog = this.telegramFeatureDialog;
+        dialog.loading = true;
+        try {
+          const result = await HttpUtil.get('/panel/setting/telegramFeatures');
+          if (!result.success) return;
+          dialog.users = result.obj || [];
+          dialog.userId = undefined;
+          dialog.selected = [];
+          dialog.visible = true;
+        } finally { dialog.loading = false; }
+      },
+      selectTelegramFeatureUser(userId) {
+        const dialog = this.telegramFeatureDialog;
+        const row = dialog.users.find(user => user.id === userId);
+        dialog.selected = Array.from({length: 11}, (_, index) => 1 << index).filter(bit => row && (row.features & bit));
+      },
+      async saveTelegramFeatures() {
+        const dialog = this.telegramFeatureDialog;
+        if (!dialog.userId || dialog.loading) return;
+        dialog.loading = true;
+        try {
+          const features = dialog.selected.reduce((mask, bit) => mask | bit, 0);
+          const result = await HttpUtil.post('/panel/setting/telegramFeatures', {userId: dialog.userId, features});
+          if (result.success) dialog.visible = false;
+        } finally { dialog.loading = false; }
+      },
       telegramDailyBackupTime() {
         const expression = (this.allSetting.tgRunTime || '@daily').trim();
         if (expression === '@daily' || expression === '@midnight') return '00:00';
@@ -426,8 +458,10 @@
       },
       async changePage(key) {
         if (key === '3') {
+          {{ if .account_is_panel_owner }}
           const msg = await HttpUtil.get("/panel/setting/telegramOutboundTags");
           if (msg && msg.success) this.telegramOutboundTags = msg.obj || [];
+          {{ end }}
         } else if (key === '6' && this.serviceState.available === null) {
           await Promise.all([this.loadServiceState(), this.loadServiceLog()]);
         } else if (key === '7') {

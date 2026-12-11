@@ -87,6 +87,13 @@
                         title: '{{ i18n "menu.settings"}}'
                     },
                     {{ end }}
+                    {{ if and .account_telegram_brand (not .account_is_panel_owner) }}
+                    {
+                        key: '{{ .base_path }}panel/settings/telegram',
+                        icon: 'message',
+                        title: '{{ i18n "pages.settings.TGBotSettings" }}'
+                    },
+                    {{ end }}
                     {{ if .perms.accessXraySettings }}
                     {
                         key: '{{ .base_path }}panel/xray',

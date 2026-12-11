@@ -121,7 +121,6 @@ func TestManualPanelBackupDownloadsArchiveAndPreservesLegacyDB(t *testing.T) {
 	newPermTestDB(t)
 	t.Cleanup(func() { _ = database.CloseDB() })
 	t.Setenv("VPNUI_DB_FOLDER", t.TempDir())
-	t.Setenv("VPNUI_BACKUP_PASSWORD_FILE", "")
 	router := gin.New()
 	router.Use(withUser(&model.User{Enable: true, IsSuperAdmin: true, IsPanelOwner: true}))
 	(&ServerController{}).initRouter(router.Group("/panel/api/server"))

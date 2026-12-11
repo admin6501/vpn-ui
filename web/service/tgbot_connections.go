@@ -62,6 +62,15 @@ func (t *Tgbot) handleTelegramConnectionCallback(query *telego.CallbackQuery, ac
 		t.sendCallbackAnswerTgBot(query.ID, t.I18nBot("tgbot.noResult"))
 		return true
 	}
+	footer := ""
+	if !admin {
+		brand := t.telegramBrandForLinkedClient(chat.ID, target)
+		if !brand.complete() {
+			t.sendCallbackAnswerTgBot(query.ID, t.I18nBot("tgbot.noResult"))
+			return true
+		}
+		footer = brand.footer(t.I18nBot("tgbot.supportContact"))
+	}
 	t.sendCallbackAnswerTgBot(query.ID, "")
 	profiles, err := t.telegramConnectionProfiles(target, inboundID)
 	if err != nil || len(profiles) == 0 {
@@ -69,7 +78,7 @@ func (t *Tgbot) handleTelegramConnectionCallback(query *telego.CallbackQuery, ac
 		return true
 	}
 	if inboundID > 0 {
-		t.sendTelegramConnectionProfile(chat.ID, target, profiles[0])
+		t.sendTelegramConnectionProfile(chat.ID, target, profiles[0], footer)
 		return true
 	}
 	for page := range slices.Chunk(profiles, 45) {
@@ -80,7 +89,7 @@ func (t *Tgbot) handleTelegramConnectionCallback(query *telego.CallbackQuery, ac
 		}
 		back := t.telegramConnectionBack(target, 0)
 		rows = append(rows, back.InlineKeyboard...)
-		t.SendMsgToTgbot(chat.ID, t.I18nBot("tgbot.commands.pleaseChoose"), tu.InlineKeyboard(rows...))
+		t.sendTelegramMessage(chat.ID, t.I18nBot("tgbot.commands.pleaseChoose")+footer, tu.InlineKeyboard(rows...))
 	}
 	return true
 }
@@ -124,37 +133,42 @@ func (t *Tgbot) telegramConnectionProfiles(email string, inboundID int) ([]Teleg
 	return renderer.TelegramAccountConnections(traffic.SubId, traffic.Email, host, inboundID)
 }
 
-func (t *Tgbot) sendTelegramConnectionProfile(chatID int64, email string, profile TelegramConnectionProfile) {
+func (t *Tgbot) sendTelegramConnectionProfile(chatID int64, email string, profile TelegramConnectionProfile, footer string) {
 	message := "<b>" + html.EscapeString(profile.Label) + "</b>"
 	for _, field := range profile.Fields {
 		message += "\n" + t.I18nBot("tgbot."+field.Name) + " <code>" + html.EscapeString(field.Value) + "</code>"
 	}
 	back := t.telegramConnectionBack(email, profile.ID)
-	t.SendMsgToTgbot(chatID, message, back)
+	t.sendTelegramMessage(chatID, message+footer, back)
+	sendFile := func(content []byte, name string) error {
+		params := tu.Document(tu.ID(chatID), tu.FileFromBytes(content, name))
+		params.Caption, params.ParseMode = strings.TrimSpace(footer), telego.ModeHTML
+		return telegramSendDocument(params)
+	}
 	if len(profile.Links) == 0 && len(profile.Files) == 0 && len(profile.Fields) == 0 {
 		t.SendMsgToTgbot(chatID, t.I18nBot("tgbot.noResult"))
 	}
 	for i, link := range profile.Links {
 		if len(link) < 1200 {
-			t.SendMsgToTgbot(chatID, "<code>"+html.EscapeString(link)+"</code>")
-		} else if err := telegramSendDocument(tu.Document(tu.ID(chatID), tu.FileFromBytes([]byte(link), "connection-link.txt"))); err != nil {
+			t.sendTelegramMessage(chatID, "<code>"+html.EscapeString(link)+"</code>"+footer, back)
+		} else if err := sendFile([]byte(link), "connection-link.txt"); err != nil {
 			t.SendMsgToTgbot(chatID, t.I18nBot("tgbot.answers.errorOperation"))
 		}
 		if png, err := qrcode.Encode(link, qrcode.Medium, 320); err == nil {
 			name := fmt.Sprintf("connection-qr-%d.png", i+1)
-			if err := telegramSendDocument(tu.Document(tu.ID(chatID), tu.FileFromBytes(png, name))); err != nil {
+			if err := sendFile(png, name); err != nil {
 				t.SendMsgToTgbot(chatID, t.I18nBot("tgbot.answers.errorOperation"))
 			}
 		}
 	}
 	for i, file := range profile.Files {
-		if err := telegramSendDocument(tu.Document(tu.ID(chatID), tu.FileFromBytes([]byte(file.Content), file.Name))); err != nil {
+		if err := sendFile([]byte(file.Content), file.Name); err != nil {
 			t.SendMsgToTgbot(chatID, t.I18nBot("tgbot.answers.errorOperation"))
 		}
 		if file.QR {
 			if png, err := qrcode.Encode(file.Content, qrcode.Medium, 320); err == nil {
 				name := fmt.Sprintf("wireguard-qr-%d.png", i+1)
-				if err := telegramSendDocument(tu.Document(tu.ID(chatID), tu.FileFromBytes(png, name))); err != nil {
+				if err := sendFile(png, name); err != nil {
 					t.SendMsgToTgbot(chatID, t.I18nBot("tgbot.answers.errorOperation"))
 				}
 			}

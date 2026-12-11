@@ -158,8 +158,14 @@ func TestTelegramStartBindsOnlyAPISenderAndShowsAdvertisementButton(t *testing.T
 		t.Fatal(err)
 	}
 	const ad = "📢 معرفی و خدمات\nhttps://example.com/"
-	if err := (&SettingService{}).setString("tgBrandAdvertisement", ad); err != nil {
-		t.Fatal(err)
+	for key, value := range map[string]string{
+		"tgBrandAdvertisement": ad,
+		"tgBrandName":          "Test VPN",
+		"tgSupportUsername":    "@test_support",
+	} {
+		if err := (&SettingService{}).setString(key, value); err != nil {
+			t.Fatal(err)
+		}
 	}
 	messages := make(chan telego.SendMessageParams, 4)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

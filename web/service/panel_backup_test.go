@@ -205,37 +205,8 @@ func TestPanelBackupRestoresSSLManagerAcrossInstallPaths(t *testing.T) {
 	}
 }
 
-func TestProtectedPanelBackupRejectsWrongPasswordAndTampering(t *testing.T) {
-	passwordFile := filepath.Join(t.TempDir(), "password")
-	if err := os.WriteFile(passwordFile, []byte("a long test-only backup passphrase\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("VPNUI_BACKUP_PASSWORD_FILE", passwordFile)
-	plain := []byte("test archive")
-	ciphertext, err := protectPanelBackup(plain)
-	if err != nil || PanelBackupExtension(ciphertext) != ".vpnbackup" || bytes.Contains(ciphertext, plain) {
-		t.Fatalf("invalid encrypted output: %v", err)
-	}
-	got, err := openProtectedPanelBackup(bytes.Clone(ciphertext))
-	if err != nil || !bytes.Equal(got, plain) {
-		t.Fatalf("encrypted backup cannot be opened: %v", err)
-	}
-	changed := bytes.Clone(ciphertext)
-	changed[len(changed)-1] ^= 1
-	if _, err := openProtectedPanelBackup(changed); err == nil {
-		t.Fatal("tampered backup accepted")
-	}
-	if err := os.WriteFile(passwordFile, []byte("a different test-only password"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := openProtectedPanelBackup(ciphertext); err == nil {
-		t.Fatal("wrong password accepted")
-	}
-}
-
 func TestScheduledTelegramBackupSendsArchiveAndThresholdDetails(t *testing.T) {
 	accounts := newAccountsDB(t)
-	t.Setenv("VPNUI_BACKUP_PASSWORD_FILE", "")
 	settings := &SettingService{}
 	if err := settings.setString("tgBotBackup", "true"); err != nil {
 		t.Fatal(err)

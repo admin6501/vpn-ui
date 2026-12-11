@@ -2,6 +2,22 @@
 {{ template "page/head_end" .}}
 {{ template "page/body_start" .}}
 {{ template "page/shell_start" .}}
+{{ if .telegram_brand_page }}
+<a-card title='{{ i18n "pages.settings.TGBotSettings" }}' :style="{ maxWidth: '720px', margin: '0 auto' }">
+  <form @submit.prevent="saveTelegramBrand">
+    <a-form-item label='{{ i18n "pages.settings.tgBrandName" }}'>
+      <a-input :disabled="!(telegramManager.features & 2)" v-model="telegramManager.name" :max-length="80"></a-input>
+    </a-form-item>
+    <a-form-item label='{{ i18n "pages.settings.tgSupportUsername" }}'>
+      <a-input :disabled="!(telegramManager.features & 4)" v-model="telegramManager.support" placeholder="@SupportID" :max-length="33"></a-input>
+    </a-form-item>
+    <a-form-item label='{{ i18n "pages.settings.tgBrandAdvertisement" }}'>
+      <a-textarea :disabled="!(telegramManager.features & 8)" v-model="telegramManager.advertisement" :max-length="1500" :rows="4"></a-textarea>
+    </a-form-item>
+    <a-button type="primary" html-type="submit" :loading="telegramBusy">{{ i18n "save" }}</a-button>
+  </form>
+</a-card>
+{{ else }}
 <a-card title='{{ i18n "pages.accountSecurity.title" }}' :style="{ maxWidth: '720px', margin: '0 auto' }">
   <a-alert v-if="required && !enabled" type="warning" show-icon :style="{ marginBottom: '24px' }"
     message='{{ i18n "pages.accountSecurity.required" }}'></a-alert>
@@ -29,6 +45,7 @@
   </form>
 </a-card>
 
+{{ if .account_telegram_link }}
 <a-card v-if="!required || enabled" title='{{ i18n "pages.accountSecurity.telegramTitle" }}' :style="{ maxWidth: '720px', margin: '16px auto' }">
   <a-space>
     <a-tag :color="telegramManager.telegramId ? 'green' : 'orange'">
@@ -38,28 +55,17 @@
     <a-button :loading="telegramBusy" @click="telegramManagerAction('link')">{{ i18n "pages.accountSecurity.telegramGenerateLink" }}</a-button>
     <a-button v-if="telegramManager.telegramId" :loading="telegramBusy" @click="telegramManagerAction('disconnect')">{{ i18n "pages.accountSecurity.telegramDisconnect" }}</a-button>
   </a-space>
-  <p v-if="telegramLink"><a :href="telegramLink" target="_blank" rel="noopener noreferrer">{{ i18n "pages.accountSecurity.telegramConfirmConnection" }}</a></p>
-  {{ if .account_is_panel_owner }}
-    <a-divider></a-divider>
-    <a-checkbox :checked="telegramManager.useDefaultForUnbranded" :disabled="telegramBusy" @change="saveDefaultBrand($event.target.checked)">
-      {{ i18n "pages.accountSecurity.telegramUseDefaultBrand" }}
-    </a-checkbox>
-  {{ else if .account_can_edit_clients }}
-  <a-divider></a-divider>
-  <form @submit.prevent="saveTelegramBrand">
-    <a-form-item label='{{ i18n "pages.settings.tgBrandName" }}'>
-      <a-input v-model="telegramManager.name" :max-length="80"></a-input>
-    </a-form-item>
-    <a-form-item label='{{ i18n "pages.settings.tgSupportUsername" }}'>
-      <a-input v-model="telegramManager.support" placeholder="@SupportID" :max-length="33"></a-input>
-    </a-form-item>
-    <a-form-item label='{{ i18n "pages.settings.tgBrandAdvertisement" }}'>
-      <a-textarea v-model="telegramManager.advertisement" :max-length="1500" :rows="4"></a-textarea>
-    </a-form-item>
-    <a-button type="primary" html-type="submit" :loading="telegramBusy">{{ i18n "save" }}</a-button>
-  </form>
-  {{ end }}
+  <div v-if="telegramLink" :style="{ marginTop: '12px' }">
+    <a-input :value="telegramLink" readonly dir="ltr"></a-input>
+    <a-space wrap :style="{ marginTop: '8px' }">
+      <a :href="telegramLink" target="_blank" rel="noopener noreferrer">{{ i18n "pages.accountSecurity.telegramConfirmConnection" }}</a>
+      <a-button icon="copy" @click="copyTelegramLink">{{ i18n "pages.clients.telegramCopy" }}</a-button>
+      <span dir="ltr">[[ telegramLinkRemaining ]]</span>
+    </a-space>
+  </div>
 </a-card>
+{{ end }}
+{{ end }}
 {{ template "page/shell_end" .}}
 {{ template "page/body_scripts" .}}
 <script src="{{ .base_path }}assets/otpauth/otpauth.umd.min.js"></script>
@@ -74,18 +80,24 @@
     el: '#app',
     data: {
       themeSwitcher,
-      pageTitle: '{{ i18n "pages.accountSecurity.title" }}',
+      pageTitle: '{{ if .telegram_brand_page }}{{ i18n "pages.settings.TGBotSettings" }}{{ else }}{{ i18n "pages.accountSecurity.title" }}{{ end }}',
       pageClass: '',
       enabled: {{ .two_factor }},
       oldPassword: '', newPassword: '', code: '', changingPassword: false,
       required: {{ .two_factor_required }},
       telegramManager: {},
       telegramLink: '',
+      telegramLinkExpires: 0,
+      telegramLinkRemaining: '',
+      telegramLinkTimer: null,
       telegramBusy: false,
     },
     mounted() {
+      {{ if or .telegram_brand_page .account_telegram_link }}
       if (!this.required || this.enabled) this.loadTelegramManager();
+      {{ end }}
     },
+    beforeDestroy() { this.clearTelegramLink(); },
     methods: {
       async loadTelegramManager() {
         const response = await HttpUtil.get('/panel/setting/telegramManager');
@@ -93,24 +105,49 @@
       },
       async telegramManagerAction(action) {
         this.telegramBusy = true;
-        this.telegramLink = '';
+        this.clearTelegramLink();
         try {
           const response = await HttpUtil.post('/panel/setting/telegramManager/' + action, {});
-          if (response.success && action === 'link') this.telegramLink = response.obj.link;
+          if (response.success && action === 'link') {
+            this.telegramLink = response.obj.link;
+            this.telegramLinkExpires = response.obj.linkExpires;
+            this.updateTelegramLinkCountdown();
+            this.telegramLinkTimer = setInterval(this.updateTelegramLinkCountdown, 1000);
+          }
           if (response.success && action === 'disconnect') await this.loadTelegramManager();
         } finally { this.telegramBusy = false; }
       },
-      async saveDefaultBrand(enabled) {
-        this.telegramBusy = true;
-        try {
-          const response = await HttpUtil.post('/panel/setting/telegramManager/default', { enabled });
-          if (response.success) await this.loadTelegramManager();
-        } finally { this.telegramBusy = false; }
+      copyTelegramLink() {
+        ClipboardManager.copyText(this.telegramLink);
+      },
+      clearTelegramLink() {
+        clearInterval(this.telegramLinkTimer);
+        this.telegramLinkTimer = null;
+        this.telegramLink = '';
+      },
+      async updateTelegramLinkCountdown() {
+        const link = this.telegramLink;
+        const seconds = Math.ceil((this.telegramLinkExpires - Date.now()) / 1000);
+        if (seconds <= 0) {
+          this.clearTelegramLink();
+          return;
+        }
+        this.telegramLinkRemaining = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+        if (seconds % 3 === 0) {
+          const response = await HttpUtil.get('/panel/setting/telegramManager');
+          if (link !== this.telegramLink || !response.success) return;
+          this.telegramManager = response.obj;
+          if (response.obj.telegramId && !response.obj.linkExpires) this.clearTelegramLink();
+        }
       },
       async saveTelegramBrand() {
         this.telegramBusy = true;
         try {
-          const response = await HttpUtil.post('/panel/setting/telegramManager', this.telegramManager);
+          const response = await HttpUtil.post('/panel/setting/telegramManager', {
+            name: this.telegramManager.name,
+            support: this.telegramManager.support,
+            advertisement: this.telegramManager.advertisement,
+          });
           if (response.success) await this.loadTelegramManager();
         } finally { this.telegramBusy = false; }
       },

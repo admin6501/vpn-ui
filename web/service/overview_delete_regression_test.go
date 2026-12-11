@@ -136,6 +136,13 @@ func TestOverviewExpirationUsesEffectiveTrafficLimits(t *testing.T) {
 			if stats.Total != 1 || stats.Expired != tc.want || stats.Depleted != tc.want || len(stats.ExpiredEmails) != tc.want || stats.Online != 0 {
 				t.Fatalf("expiration summary = %+v, want %d expired account", stats, tc.want)
 			}
+			wantDisabled := 0
+			if !tc.enabled {
+				wantDisabled = 1
+			}
+			if stats.Disabled != wantDisabled {
+				t.Fatalf("disabled summary = %d, want %d", stats.Disabled, wantDisabled)
+			}
 			if tc.want == 1 && stats.ExpiredEmails[0] != email {
 				t.Fatalf("expired email = %q, want %q", stats.ExpiredEmails[0], email)
 			}

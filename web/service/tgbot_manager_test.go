@@ -21,6 +21,10 @@ func TestTelegramManagerLinkAndBrandAreOwnerScoped(t *testing.T) {
 		if err := db.Create(manager).Error; err != nil {
 			t.Fatal(err)
 		}
+		if err := SaveTelegramManagerFeatures(db, &model.User{Enable: true, IsPanelOwner: true}, manager.Id,
+			TelegramFeatureLink|TelegramFeatureBrand|TelegramFeatureSupport|TelegramFeatureIntroduction); err != nil {
+			t.Fatal(err)
+		}
 	}
 	service := &Tgbot{}
 	if err := service.SaveTelegramManagerBrand(&first, TelegramManagerBrand{Name: "First <VPN>", Support: "@first_help"}); err != nil {
@@ -83,5 +87,48 @@ func TestTelegramManagerLinkAndBrandAreOwnerScoped(t *testing.T) {
 	}
 	if _, err := telegramManagerActor(db, chatID); err == nil {
 		t.Fatal("revoked manager link still grants access")
+	}
+}
+
+func TestTelegramManagerFeatureGrantsAreIndependentAndRevocable(t *testing.T) {
+	newAccountsDB(t)
+	db := database.GetDB()
+	owner := &model.User{Enable: true, IsPanelOwner: true}
+	admin := &model.User{Username: "telegram-admin", Enable: true, IsSuperAdmin: true}
+	rep := &model.User{Username: "telegram-representative", Enable: true, IsReseller: true}
+	for _, user := range []*model.User{admin, rep} {
+		if err := db.Create(user).Error; err != nil {
+			t.Fatal(err)
+		}
+		if features := TelegramManagerFeatures(db, user); features != 0 {
+			t.Fatalf("new user %d has unexpected features: %d", user.Id, features)
+		}
+	}
+	if err := SaveTelegramManagerFeatures(db, admin, admin.Id, TelegramFeatureGroup); err == nil {
+		t.Fatal("administrator granted themself a bot feature")
+	}
+	if err := SaveTelegramManagerFeatures(db, owner, admin.Id, TelegramFeatureSingle|TelegramFeatureBrand); err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveTelegramManagerFeatures(db, owner, rep.Id, TelegramFeatureGroup); err != nil {
+		t.Fatal(err)
+	}
+	if !campaignSendAllowed(db, admin, "id:1") || campaignSendAllowed(db, admin, "own") ||
+		campaignSendAllowed(db, rep, "id:1") || !campaignSendAllowed(db, rep, "own") {
+		t.Fatal("single and group message grants were not independent")
+	}
+	bot := &Tgbot{}
+	if err := bot.SaveTelegramManagerBrand(admin, TelegramManagerBrand{Name: "Admin", Support: "@other"}); err == nil {
+		t.Fatal("brand-only manager changed their support ID")
+	}
+	if err := bot.SaveTelegramManagerBrand(admin, TelegramManagerBrand{Name: "Admin"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveTelegramManagerFeatures(db, owner, admin.Id, 0); err != nil {
+		t.Fatal(err)
+	}
+	if campaignSendAllowed(db, admin, "id:1") || !campaignSendAllowed(db, rep, "own") ||
+		!campaignSendAllowed(db, owner, "all") {
+		t.Fatal("revocation affected the wrong account")
 	}
 }

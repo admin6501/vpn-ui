@@ -636,7 +636,7 @@ func (a *ServerController) getDb(c *gin.Context) {
 	var err error
 	if c.Query("format") == "zip" {
 		db, err = a.serverService.BuildPanelBackup()
-		filename = strings.TrimSuffix(filename, ".db") + service.PanelBackupExtension(db)
+		filename = strings.TrimSuffix(filename, ".db") + ".zip"
 		c.Header("Cache-Control", "no-store")
 	} else {
 		db, err = a.serverService.GetDb()

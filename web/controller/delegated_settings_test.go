@@ -64,6 +64,9 @@ func TestDelegatedPanelSettingsManualAndRoleGrants(t *testing.T) {
 				t.Fatal("full settings field missing", key, read)
 			}
 		}
+		if !user.IsPanelOwner && response.Obj["tgBotToken"] != "" {
+			t.Fatal("central Telegram token leaked to a delegated administrator")
+		}
 		if strings.Contains(read, "retired-global-secret") {
 			t.Fatal("retired global 2FA leaked")
 		}
@@ -76,8 +79,12 @@ func TestDelegatedPanelSettingsManualAndRoleGrants(t *testing.T) {
 			t.Fatal(result)
 		}
 		var svc service.SettingService
+		token, server, backup := "private-bot-token", "", false
+		if user.IsPanelOwner {
+			token, server, backup = "delegated-token", "https://bot.example.test", true
+		}
 		settings, err := svc.GetAllSetting()
-		if err != nil || settings.PageSize != 45 || settings.SubTitle != "" || settings.TgBotToken != "delegated-token" || settings.LdapPassword != "delegated-password" || settings.TwoFactorToken != "retired-global-secret" {
+		if err != nil || settings.PageSize != 45 || settings.SubTitle != "" || settings.TgBotToken != token || settings.LdapPassword != "delegated-password" || settings.TwoFactorToken != "retired-global-secret" {
 			t.Fatal("full settings round trip failed", settings, err)
 		}
 		form := url.Values{"tgBotAPIServer": {"https://bot.example.test"}, "tgBotBackup": {"true"}, "ldapHost": {"ldap.example.test"}, "webDomain": {"panel.example.test"}, "subDomain": {"sub.example.test"}, "pageSize": {"30"}, "twoFactorToken": {"cannot-replace-authentication"}}.Encode()
@@ -85,7 +92,7 @@ func TestDelegatedPanelSettingsManualAndRoleGrants(t *testing.T) {
 			t.Fatal("form update denied", result)
 		}
 		settings, _ = svc.GetAllSetting()
-		if settings.PageSize != 30 || !settings.TgBotBackup || settings.TgBotAPIServer != "https://bot.example.test" || settings.LdapHost != "ldap.example.test" || settings.TwoFactorToken != "retired-global-secret" {
+		if settings.PageSize != 30 || settings.TgBotBackup != backup || settings.TgBotAPIServer != server || settings.LdapHost != "ldap.example.test" || settings.TwoFactorToken != "retired-global-secret" {
 			t.Fatal("form update or authenticator isolation failed", settings)
 		}
 		// Invalid scalar inputs must still be rejected without a partial save.
@@ -93,7 +100,7 @@ func TestDelegatedPanelSettingsManualAndRoleGrants(t *testing.T) {
 			t.Fatal("invalid settings accepted", result)
 		}
 		settings, _ = svc.GetAllSetting()
-		if settings.TgBotToken != "delegated-token" {
+		if settings.TgBotToken != token {
 			t.Fatal("invalid request partially saved")
 		}
 		// Invalid bodies reach the real SSL/systemd handlers but invoke no host mutations.
@@ -129,5 +136,45 @@ func TestDelegatedPanelSettingsManualAndRoleGrants(t *testing.T) {
 				t.Fatal(path, w.Body.String())
 			}
 		}
+	}
+}
+
+func TestTelegramManagerBrandFormRoundTrip(t *testing.T) {
+	newPermTestDB(t)
+	db := database.GetDB()
+	actor := &model.User{Username: "telegram-brand-form", Enable: true, Permissions: model.PermEditClient}
+	if err := db.Create(actor).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := service.SaveTelegramManagerFeatures(db, &model.User{Enable: true, IsPanelOwner: true}, actor.Id,
+		service.TelegramFeatureBrand|service.TelegramFeatureSupport|service.TelegramFeatureIntroduction); err != nil {
+		t.Fatal(err)
+	}
+	router := gin.New()
+	router.Use(withUser(actor))
+	NewSettingController(router.Group("/panel"))
+	const endpoint = "/panel/setting/telegramManager"
+	fields := url.Values{
+		"name":          {"Test & نام"},
+		"support":       {"@support_form"},
+		"advertisement": {"line one\nخط دوم"},
+	}
+	request := httptest.NewRequest("POST", endpoint, strings.NewReader(fields.Encode()))
+	request.Header.Set("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+	if !strings.Contains(response.Body.String(), `"success":true`) {
+		t.Fatal(response.Body.String())
+	}
+	response = httptest.NewRecorder()
+	router.ServeHTTP(response, httptest.NewRequest("GET", endpoint, nil))
+	var profile struct {
+		Success bool
+		Obj     service.TelegramManagerBrand
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &profile); err != nil || !profile.Success ||
+		profile.Obj.Name != fields.Get("name") || profile.Obj.Support != fields.Get("support") ||
+		profile.Obj.Advertisement != fields.Get("advertisement") {
+		t.Fatalf("form values did not survive a fresh read: %+v, %v", profile, err)
 	}
 }

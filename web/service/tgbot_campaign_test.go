@@ -30,6 +30,9 @@ func TestTelegramCampaignHonorsExplicitOwnershipAndDeliversOwnerBrand(t *testing
 			if err := db.Create(user).Error; err != nil {
 				t.Fatal(err)
 			}
+			if err := SaveTelegramManagerFeatures(db, &root, user.Id, TelegramFeatureBrand|TelegramFeatureSupport|TelegramFeatureSingle|TelegramFeatureGroup); err != nil {
+				t.Fatal(err)
+			}
 			if err := service.SaveTelegramManagerBrand(user, TelegramManagerBrand{Name: user.Username, Support: "@" + strings.ReplaceAll(user.Username, "-", "_") + "_help"}); err != nil {
 				t.Fatal(err)
 			}
@@ -147,6 +150,14 @@ func TestTelegramCampaignHonorsExplicitOwnershipAndDeliversOwnerBrand(t *testing
 	if len(received) != 0 {
 		t.Fatal("campaign retried confirmed send")
 	}
+	if report := service.campaignRecipientStatus(db, &root, draft.ID, 1); !strings.Contains(report, "sent") ||
+		!strings.Contains(report, "campaign-first@campaign.test") || strings.Contains(report, "پایان —") {
+		t.Fatalf("recipient report did not include the delivery and its completion time: %s", report)
+	}
+	if report := service.campaignRecipientStatus(db, &first, draft.ID, 1); strings.Contains(report, "campaign-first@campaign.test") {
+		t.Fatal("administrator read a report owned by another sender")
+	}
+
 	if report := campaignStatus(db, root.Id, draft.ID); !strings.Contains(report, "sent : 2") {
 		t.Fatal(report)
 	}
