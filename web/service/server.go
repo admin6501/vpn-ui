@@ -178,9 +178,8 @@ type ServerService struct {
 	inboundService     InboundService
 	l2tpService        L2tpService
 	pptpService        PptpService
-	cachedIPv4         string
-	cachedIPv6         string
-	noIPv6             bool
+	dashboardIPv4      dashboardIPCache
+	dashboardIPv6      dashboardIPCache
 	mu                 sync.Mutex
 	lastCPUTimes       cpu.TimesStat
 	hasLastCPUSample   bool
@@ -334,7 +333,7 @@ func getPublicIP(url string) string {
 		return "N/A"
 	}
 
-	ip, err := io.ReadAll(resp.Body)
+	ip, err := io.ReadAll(io.LimitReader(resp.Body, 128))
 	if err != nil {
 		return "N/A"
 	}
@@ -621,40 +620,9 @@ func (s *ServerService) GetStatus(lastStatus *Status) *Status {
 		logger.Warning("get udp connections failed:", err)
 	}
 
-	// IP fetching with caching
-	showIp4ServiceLists := publicIPv4Services
-	showIp6ServiceLists := []string{
-		"https://api6.ipify.org",
-		"https://ipv6.icanhazip.com",
-		"https://v6.api.ipinfo.io/ip",
-		"https://ipv6.myexternalip.com/raw",
-		"https://6.ident.me",
-	}
-
-	if s.cachedIPv4 == "" {
-		for _, ip4Service := range showIp4ServiceLists {
-			s.cachedIPv4 = getPublicIP(ip4Service)
-			if s.cachedIPv4 != "N/A" {
-				break
-			}
-		}
-	}
-
-	if s.cachedIPv6 == "" && !s.noIPv6 {
-		for _, ip6Service := range showIp6ServiceLists {
-			s.cachedIPv6 = getPublicIP(ip6Service)
-			if s.cachedIPv6 != "N/A" {
-				break
-			}
-		}
-	}
-
-	if s.cachedIPv6 == "N/A" {
-		s.noIPv6 = true
-	}
-
-	status.PublicIP.IPv4 = s.cachedIPv4
-	status.PublicIP.IPv6 = s.cachedIPv6
+	// Refresh address families independently so probes cannot block status sampling.
+	status.PublicIP.IPv4 = s.dashboardIPv4.address(now, func() string { return discoverDashboardIP(false) })
+	status.PublicIP.IPv6 = s.dashboardIPv6.address(now, func() string { return discoverDashboardIP(true) })
 
 	// Xray status
 	if s.xrayService.IsXrayRunning() {
