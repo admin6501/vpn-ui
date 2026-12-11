@@ -170,11 +170,26 @@ func TestTelegramManagerBrandFormRoundTrip(t *testing.T) {
 	router.ServeHTTP(response, httptest.NewRequest("GET", endpoint, nil))
 	var profile struct {
 		Success bool
-		Obj     service.TelegramManagerBrand
+		Obj     model.TelegramManager
 	}
 	if err := json.Unmarshal(response.Body.Bytes(), &profile); err != nil || !profile.Success ||
-		profile.Obj.Name != fields.Get("name") || profile.Obj.Support != fields.Get("support") ||
+		!profile.Obj.BrandSaved || profile.Obj.BrandName != fields.Get("name") || profile.Obj.Support != fields.Get("support") ||
 		profile.Obj.Advertisement != fields.Get("advertisement") {
 		t.Fatalf("form values did not survive a fresh read: %+v, %v", profile, err)
 	}
+	other := &model.User{Username: "telegram-other-brand-form", Enable: true, IsReseller: true}
+	if err := db.Create(other).Error; err != nil {
+		t.Fatal(err)
+	}
+	otherRouter := gin.New()
+	otherRouter.Use(withUser(other))
+	NewSettingController(otherRouter.Group("/panel"))
+	response = httptest.NewRecorder()
+	otherRouter.ServeHTTP(response, httptest.NewRequest("GET", endpoint, nil))
+	profile.Obj = model.TelegramManager{}
+	if err := json.Unmarshal(response.Body.Bytes(), &profile); err != nil || !profile.Success ||
+		profile.Obj.BrandSaved || profile.Obj.BrandName != "" || profile.Obj.Support != "" || profile.Obj.Advertisement != "" {
+		t.Fatalf("another account’s brand was exposed: %+v, %v", profile, err)
+	}
+
 }

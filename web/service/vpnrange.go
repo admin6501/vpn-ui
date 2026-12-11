@@ -845,9 +845,6 @@ func userLimitOverrideApplies(inbound *model.Inbound) bool {
 	if inbound == nil {
 		return false
 	}
-	if transportLimitEnforcedInCore(inbound) {
-		return true
-	}
 	switch inbound.Protocol {
 	case model.L2TP, model.PPTP, model.OPENVPN, model.OPENCONNECT, model.SSTP, model.SSH, model.MTPROTO:
 		return true

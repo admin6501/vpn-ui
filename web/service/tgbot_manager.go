@@ -148,6 +148,7 @@ func (t *Tgbot) SaveTelegramManagerBrand(actor *model.User, brand TelegramManage
 		if len(fields) == 0 {
 			return gorm.ErrRecordNotFound
 		}
+		fields["brand_saved"] = true
 		return tx.Model(&m).UpdateColumns(fields).Error
 	})
 }

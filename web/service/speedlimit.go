@@ -72,15 +72,14 @@ type speedLimitBinding struct {
 }
 
 type speedLimitUser struct {
-	Bindings     []speedLimitBinding `json:"ipBindings,omitempty"`
-	Email        string              `json:"email"`
-	DownBps      int64               `json:"downBps"`
-	UpBps        int64               `json:"upBps"`
-	IPLimit      int                 `json:"ipLimit,omitempty"`
-	SessionLimit int                 `json:"sessionLimit,omitempty"`
-	LiveRate     bool                `json:"liveRate,omitempty"`
-	Strategy     string              `json:"strategy,omitempty"`
-	IPs          []string            `json:"ips"`
+	Bindings []speedLimitBinding `json:"ipBindings,omitempty"`
+	Email    string              `json:"email"`
+	DownBps  int64               `json:"downBps"`
+	UpBps    int64               `json:"upBps"`
+	IPLimit  int                 `json:"ipLimit,omitempty"`
+	LiveRate bool                `json:"liveRate,omitempty"`
+	Strategy string              `json:"strategy,omitempty"`
+	IPs      []string            `json:"ips"`
 }
 
 // speedLimitDoc is the sidecar's whole schema.
@@ -98,11 +97,10 @@ type speedLimitDoc struct {
 // resolveIPLimit), while the rate columns are nullable and can therefore mean "this account
 // is exempt" with a 0 that is genuinely distinct from "inherit".
 type speedLimitClient struct {
-	email        string
-	ipLimit      int
-	sessionLimit int
-	speedDown    *float64 // KB/s, nil = inherit the inbound's rate
-	speedUp      *float64
+	email     string
+	ipLimit   int
+	speedDown *float64 // KB/s, nil = inherit the inbound's rate
+	speedUp   *float64
 }
 
 // hasSpeedOverride reports whether this client carries a rate of its own in either
@@ -205,9 +203,9 @@ func resolveSpeedLimitRates(inb *model.Inbound, c speedLimitClient) (down, up in
 // reset field, the periodic reset job, an admin's manual reset). A latched flag would
 // leave an account throttled after its quota was restored.
 func speedLimitArmed(inb *model.Inbound, usage int64) bool {
-	// 0 means apply from the very first byte, and is also the column default, so the
-	// >= below already covers it. Spelled out because "0 = immediately" is a contract.
-	return usage >= inb.SpeedLimitAfter
+	// A threshold belongs to an enabled inbound policy. Disabling it must not
+	// silently turn off a client-level override while retaining the old threshold.
+	return !inb.SpeedLimitEnable || usage >= inb.SpeedLimitAfter
 }
 
 // minNonZero merges two candidate limits of the same kind, most restrictive wins. Used
@@ -384,11 +382,10 @@ func speedLimitIPs(email string, ipMap map[string][]string) []string {
 // alone would make every tick look like a change.
 func computeSpeedLimits(policies []speedLimitPolicy, usage map[string]int64, ipMap map[string][]string) []speedLimitUser {
 	type limits struct {
-		down, up     int64
-		prepared     bool
-		ipLimit      int
-		sessionLimit int
-		strategy     string
+		down, up int64
+		prepared bool
+		ipLimit  int
+		strategy string
 	}
 	merged := make(map[string]limits)
 	nonLive := make(map[string]bool)
@@ -396,7 +393,7 @@ func computeSpeedLimits(policies []speedLimitPolicy, usage map[string]int64, ipM
 	for _, p := range policies {
 		inbDown, inbUp := inboundSpeedLimitRates(p.inbound)
 		coreIPCap := ipLimitEnforcedInCore(p.inbound)
-		if !transportLimitEnforcedInCore(p.inbound) {
+		if !liveSpeedLimitSupported(p.inbound) {
 			for _, c := range p.clients {
 				nonLive[c.email] = true
 			}
@@ -456,16 +453,13 @@ func computeSpeedLimits(policies []speedLimitPolicy, usage map[string]int64, ipM
 				// happens at a cap set somewhere else.
 				m.strategy = mergeIPLimitStrategy(m.strategy, normIPLimitStrategy(p.inbound))
 			}
-			if transportLimitEnforcedInCore(p.inbound) && c.sessionLimit > 0 {
-				m.sessionLimit = minNonZero(m.sessionLimit, c.sessionLimit)
-			}
 			merged[c.email] = m
 		}
 	}
 
 	users := make([]speedLimitUser, 0, len(merged))
 	for email, r := range merged {
-		if r.down == 0 && r.up == 0 && r.ipLimit == 0 && r.sessionLimit == 0 && !r.prepared {
+		if r.down == 0 && r.up == 0 && r.ipLimit == 0 && !r.prepared {
 			continue // no configured speed entitlement or IP cap
 		}
 		// The default is published as an ABSENCE, not as the word: r.strategy is only ever
@@ -476,13 +470,12 @@ func computeSpeedLimits(policies []speedLimitPolicy, usage map[string]int64, ipM
 			strategy = ""
 		}
 		users = append(users, speedLimitUser{
-			Email:        email,
-			DownBps:      r.down,
-			UpBps:        r.up,
-			IPLimit:      r.ipLimit,
-			SessionLimit: r.sessionLimit,
-			LiveRate:     !nonLive[email] && len(ipMap[email]) == 0 && (r.prepared || r.sessionLimit > 0),
-			Strategy:     strategy,
+			Email:    email,
+			DownBps:  r.down,
+			UpBps:    r.up,
+			IPLimit:  r.ipLimit,
+			LiveRate: !nonLive[email] && len(ipMap[email]) == 0 && r.prepared,
+			Strategy: strategy,
 			// Accounts with no addresses (ssh, mtproto, native Xray) still belong here:
 			// their email arrives on the session itself, so they never touch the trie.
 			IPs: speedLimitIPs(email, ipMap),
@@ -536,7 +529,6 @@ func loadSpeedLimitPolicies() []speedLimitPolicy {
 	type clientEntry struct {
 		Email          string   `json:"email"`
 		LimitIP        int      `json:"limitIp"`
-		SessionLimit   int      `json:"userLimitOverride"`
 		SpeedLimitDown *float64 `json:"speedLimitDown"` // nil = inherit the inbound's rate
 		SpeedLimitUp   *float64 `json:"speedLimitUp"`
 	}
@@ -577,11 +569,11 @@ func loadSpeedLimitPolicies() []speedLimitPolicy {
 			// BuildVpnEmailToIPMap and client_traffics use, and those are the stored
 			// string. Normalization belongs on write (see normalizeClientEmails), not here.
 			client := speedLimitClient{
-				email: c.Email, ipLimit: c.LimitIP, sessionLimit: c.SessionLimit,
+				email: c.Email, ipLimit: c.LimitIP,
 				speedDown: c.SpeedLimitDown, speedUp: c.SpeedLimitUp,
 			}
 			clients = append(clients, client)
-			if c.LimitIP > 0 || (transportLimitEnforcedInCore(inbound) && c.SessionLimit > 0) {
+			if c.LimitIP > 0 {
 				contributes = true
 			}
 			// An override arms the policy exactly as the inbound's own limiter does, and
@@ -887,7 +879,7 @@ func RegisterSpeedLimitInvalidation() {
 	MarkSpeedLimitsDirty()
 }
 
-func transportLimitEnforcedInCore(inbound *model.Inbound) bool {
+func liveSpeedLimitSupported(inbound *model.Inbound) bool {
 	if inbound == nil {
 		return false
 	}

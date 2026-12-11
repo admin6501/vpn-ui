@@ -162,3 +162,42 @@ func TestTelegramRegistersCommandsMenu(t *testing.T) {
 		}
 	}
 }
+
+func TestTelegramRepairsChatSpecificWebAppMenuOverride(t *testing.T) {
+	const chatID = int64(12345)
+	var gotRequest []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var params struct {
+			ChatID     int64                     `json:"chat_id"`
+			MenuButton telego.MenuButtonCommands `json:"menu_button"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&params); err != nil || params.ChatID != chatID {
+			t.Errorf("wrong request parameters: %+v, %v", params, err)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/getChatMenuButton"):
+			gotRequest = append(gotRequest, "get")
+			_, _ = w.Write([]byte(`{"ok":true,"result":{"type":"web_app","text":"old","web_app":{"url":"https://example.test/"}}}`))
+		case strings.HasSuffix(r.URL.Path, "/setChatMenuButton"):
+			gotRequest = append(gotRequest, "set")
+			if params.MenuButton.Type != telego.ButtonTypeCommands {
+				t.Errorf("wrong menu button: %+v", params.MenuButton)
+			}
+			_, _ = w.Write([]byte(`{"ok":true,"result":true}`))
+		default:
+			t.Errorf("unexpected request %s", r.URL.Path)
+		}
+	}))
+	defer server.Close()
+	client, err := telego.NewBot("123456789:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", telego.WithAPIServer(server.URL), telego.WithHTTPClient(server.Client()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := repairTelegramChatMenu(context.Background(), client, chatID); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(gotRequest, ","); got != "get,set" {
+		t.Fatalf("requests = %q", got)
+	}
+}

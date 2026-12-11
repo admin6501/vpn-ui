@@ -413,7 +413,14 @@ func (a *SettingController) saveTelegramManagerBrand(c *gin.Context) {
 		jsonMsg(c, "", err)
 		return
 	}
-	jsonMsg(c, "", (&service.Tgbot{}).SaveTelegramManagerBrand(session.GetLoginUser(c), brand))
+	actor := session.GetLoginUser(c)
+	bot := &service.Tgbot{}
+	if err := bot.SaveTelegramManagerBrand(actor, brand); err != nil {
+		jsonMsg(c, "", err)
+		return
+	}
+	profile, err := bot.TelegramManagerProfile(actor)
+	jsonObj(c, profile, err)
 }
 
 func (a *SettingController) telegramManagerLink(c *gin.Context) {

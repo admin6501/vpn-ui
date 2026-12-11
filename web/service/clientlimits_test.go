@@ -222,8 +222,8 @@ func TestLimitOverridesAreProjectedOntoTheClientEntry(t *testing.T) {
 func TestClientLimitCapabilitiesMatchActualEnforcement(t *testing.T) {
 	for _, protocol := range []model.Protocol{model.VLESS, model.VMESS, model.Trojan, model.Shadowsocks} {
 		inbound := &model.Inbound{Protocol: protocol}
-		if !userLimitOverrideApplies(inbound) || !ipLimitEnforcedInCore(inbound) {
-			t.Fatalf("%s does not expose transport and IP caps", protocol)
+		if userLimitOverrideApplies(inbound) || !ipLimitEnforcedInCore(inbound) {
+			t.Fatalf("%s must expose only an IP cap", protocol)
 		}
 	}
 	for _, protocol := range []model.Protocol{model.L2TP, model.PPTP, model.OPENVPN, model.OPENCONNECT, model.SSTP, model.SSH, model.MTPROTO} {
@@ -246,15 +246,15 @@ func TestClientLimitCapabilitiesMatchActualEnforcement(t *testing.T) {
 	}
 }
 
-func TestCoreTransportLimitIsPublishedIndependently(t *testing.T) {
-	input := []speedLimitPolicy{
-		{inbound: &model.Inbound{Protocol: model.VLESS, SpeedLimitAfter: 10000}, clients: []speedLimitClient{{email: "shared", sessionLimit: 3}}},
-		{inbound: &model.Inbound{Protocol: model.Shadowsocks}, clients: []speedLimitClient{{email: "shared", sessionLimit: 2}}},
-		{inbound: &model.Inbound{Protocol: model.WireGuard}, clients: []speedLimitClient{{email: "gateway", sessionLimit: 1}}},
-	}
-	users := computeSpeedLimits(input, nil, nil)
-	if len(users) != 1 || users[0].Email != "shared" || users[0].SessionLimit != 2 || users[0].IPLimit != 0 {
-		t.Fatalf("unexpected core transport policy: %+v", users)
+func TestXrayClientPoliciesKeepIPAndLiveRatesWithoutDeviceLimit(t *testing.T) {
+	for _, protocol := range []model.Protocol{model.VLESS, model.VMESS, model.Trojan, model.Shadowsocks} {
+		inbound := &model.Inbound{Protocol: protocol}
+		users := computeSpeedLimits([]speedLimitPolicy{{inbound: inbound, clients: []speedLimitClient{{
+			email: "limited", ipLimit: 2, speedDown: speedRatePtr(500),
+		}}}}, nil, nil)
+		if len(users) != 1 || users[0].IPLimit != 2 || users[0].DownBps != 500*1024 || !users[0].LiveRate {
+			t.Fatalf("IP and rate limits for %s = %+v", protocol, users)
+		}
 	}
 }
 
@@ -269,5 +269,16 @@ func TestFractionalSpeedLimitsReachWholeBytesPerSecond(t *testing.T) {
 	down, up = resolveSpeedLimitRates(inbound, speedLimitClient{speedDown: speedRatePtr(0.125), speedUp: speedRatePtr(0)})
 	if down != 128 || up != 0 {
 		t.Fatalf("fractional override or unlimited direction was lost: %d / %d", down, up)
+	}
+}
+
+func TestClientSpeedOverrideIgnoresThresholdOfDisabledInboundLimiter(t *testing.T) {
+	inbound := &model.Inbound{Protocol: model.VLESS, SpeedLimitAfter: 1 << 30}
+	rows := computeSpeedLimits([]speedLimitPolicy{{inbound: inbound, clients: []speedLimitClient{{
+		email: "limited", speedDown: speedRatePtr(20_000_000 / 8.0 / 1024),
+		speedUp: speedRatePtr(10_000_000 / 8.0 / 1024),
+	}}}}, nil, nil)
+	if len(rows) != 1 || rows[0].DownBps != 2_500_000 || rows[0].UpBps != 1_250_000 {
+		t.Fatalf("disabled inbound threshold blocked client rates: %+v", rows)
 	}
 }

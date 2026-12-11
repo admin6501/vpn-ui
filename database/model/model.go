@@ -925,6 +925,7 @@ type TelegramManager struct {
 	Support                string  `json:"support"`
 	Advertisement          string  `json:"advertisement"`
 	UseDefaultForUnbranded bool    `json:"useDefaultForUnbranded" gorm:"not null;default:false"`
+	BrandSaved             bool    `json:"brandSaved" gorm:"not null;default:false"`
 }
 
 // TelegramCampaign and its targets preserve confirmation and delivery state

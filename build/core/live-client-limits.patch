@@ -37,45 +37,6 @@ index c8baaa4..499ec29 100644
  		speedlimit.DisableSplice(sessionInbound)
  		link.Reader = speedlimit.NewReader(ctx, link.Reader, l.Up)
  		link.Writer = speedlimit.NewWriter(ctx, link.Writer, l.Down)
-diff --git a/app/proxyman/inbound/worker.go b/app/proxyman/inbound/worker.go
-index b55ce6f..c5a1356 100644
---- a/app/proxyman/inbound/worker.go
-+++ b/app/proxyman/inbound/worker.go
-@@ -15,6 +15,7 @@ import (
- 	"github.com/xtls/xray-core/common/serial"
- 	"github.com/xtls/xray-core/common/session"
- 	"github.com/xtls/xray-core/common/signal/done"
-+	"github.com/xtls/xray-core/common/speedlimit"
- 	"github.com/xtls/xray-core/common/task"
- 	"github.com/xtls/xray-core/features/routing"
- 	"github.com/xtls/xray-core/features/stats"
-@@ -63,7 +64,7 @@ func getTProxyType(s *internet.MemoryStreamConfig) internet.SocketConfig_TProxyM
- func (w *tcpWorker) callback(conn stat.Connection) {
- 	ctx, cancel := context.WithCancel(w.ctx)
- 	sid := session.NewID()
--	ctx = c.ContextWithID(ctx, sid)
-+	ctx = speedlimit.WithTransportSession(c.ContextWithID(ctx, sid))
- 
- 	outbounds := []*session.Outbound{{}}
- 	if w.recvOrigDest {
-@@ -355,7 +356,7 @@ func (w *udpWorker) callback(b *buf.Buffer, source net.Destination, originalDest
- 			ctx, cancel := context.WithCancel(w.ctx)
- 			conn.cancel = cancel
- 			sid := session.NewID()
--			ctx = c.ContextWithID(ctx, sid)
-+			ctx = speedlimit.WithTransportSession(c.ContextWithID(ctx, sid))
- 
- 			outbounds := []*session.Outbound{{}}
- 			if originalDest.IsValid() {
-@@ -508,7 +509,7 @@ type dsWorker struct {
- func (w *dsWorker) callback(conn stat.Connection) {
- 	ctx, cancel := context.WithCancel(w.ctx)
- 	sid := session.NewID()
--	ctx = c.ContextWithID(ctx, sid)
-+	ctx = speedlimit.WithTransportSession(c.ContextWithID(ctx, sid))
- 
- 	if w.uplinkCounter != nil || w.downlinkCounter != nil {
- 		conn = &stat.CounterConnection{
 diff --git a/common/speedlimit/io.go b/common/speedlimit/io.go
 index 54ab316..b4b8d30 100644
 --- a/common/speedlimit/io.go
@@ -137,20 +98,6 @@ index 54ab316..b4b8d30 100644
  			buf.ReleaseMulti(mb)
  			return nil, werr
  		}
-diff --git a/common/speedlimit/iplimit.go b/common/speedlimit/iplimit.go
-index 7e3d287..2ebbd1b 100644
---- a/common/speedlimit/iplimit.go
-+++ b/common/speedlimit/iplimit.go
-@@ -199,6 +199,9 @@ func (t *table) admit(ctx context.Context) (context.Context, error) {
- 		// costs one map miss and no allocation.
- 		return ctx, nil
- 	}
-+	if err := l.admitTransport(ctx, inbound); err != nil {
-+		return ctx, err
-+	}
- 	c, release, err := l.admitIP(inbound)
- 	if err != nil {
- 		return ctx, err
 diff --git a/common/speedlimit/live_rate.go b/common/speedlimit/live_rate.go
 new file mode 100644
 index 0000000..c2602b5
@@ -206,175 +153,11 @@ index 0000000..c2602b5
 +	}
 +	return &Reader{ctx: ctx, reader: reader, dynamic: lookup, conn: c}
 +}
-diff --git a/common/speedlimit/sessionlimit.go b/common/speedlimit/sessionlimit.go
-new file mode 100644
-index 0000000..0663ccc
---- /dev/null
-+++ b/common/speedlimit/sessionlimit.go
-@@ -0,0 +1,64 @@
-+package speedlimit
-+
-+import (
-+	"context"
-+
-+	"github.com/xtls/xray-core/common/errors"
-+	"github.com/xtls/xray-core/common/session"
-+)
-+
-+type transportSessionKey struct{}
-+
-+type transportSession struct {
-+	lifetime context.Context
-+}
-+
-+// WithTransportSession associates every dispatch on an inbound transport with
-+// its lifetime. Mux substreams inherit the marker and share one reservation.
-+func WithTransportSession(ctx context.Context) context.Context {
-+	return context.WithValue(ctx, transportSessionKey{}, &transportSession{lifetime: ctx})
-+}
-+
-+func (l *Limits) admitTransport(ctx context.Context, inbound *session.Inbound) error {
-+	if l.sessionLimit.Load() <= 0 || inbound.User == nil || inbound.User.Email == "" {
-+		return nil
-+	}
-+	l.ipMu.Lock()
-+	defer l.ipMu.Unlock()
-+	limit := l.sessionLimit.Load()
-+	if limit <= 0 {
-+		return nil
-+	}
-+	transport, ok := ctx.Value(transportSessionKey{}).(*transportSession)
-+	if !ok {
-+		return errors.New("speedlimit: missing inbound transport lifetime")
-+	}
-+	if transport.lifetime.Err() != nil {
-+		return transport.lifetime.Err()
-+	}
-+	if _, admitted := l.transports[transport]; admitted {
-+		return nil
-+	}
-+	// Cancellation runs the cleanup asynchronously. Reclaim cancelled slots
-+	// before rejecting a newcomer if the callback has not run yet.
-+	if int64(len(l.transports)) >= limit {
-+		for active := range l.transports {
-+			if active.lifetime.Err() != nil {
-+				delete(l.transports, active)
-+			}
-+		}
-+	}
-+	if int64(len(l.transports)) >= limit {
-+		return errors.New("speedlimit: account reached its limit of ", limit, " concurrent transports")
-+	}
-+	if l.transports == nil {
-+		l.transports = make(map[*transportSession]struct{})
-+	}
-+	l.transports[transport] = struct{}{}
-+	context.AfterFunc(transport.lifetime, func() {
-+		l.ipMu.Lock()
-+		delete(l.transports, transport)
-+		l.ipMu.Unlock()
-+	})
-+	return nil
-+}
-diff --git a/common/speedlimit/sessionlimit_test.go b/common/speedlimit/sessionlimit_test.go
-new file mode 100644
-index 0000000..881a50f
---- /dev/null
-+++ b/common/speedlimit/sessionlimit_test.go
-@@ -0,0 +1,39 @@
-+package speedlimit
-+
-+import (
-+	"context"
-+	"testing"
-+
-+	"github.com/xtls/xray-core/common/protocol"
-+	"github.com/xtls/xray-core/common/session"
-+)
-+
-+func TestTransportLimitCountsSameSourceAndSharesMuxSlots(t *testing.T) {
-+	inbound := &session.Inbound{User: &protocol.MemoryUser{Email: "account@example.test"}}
-+	for _, cap := range []int{1, 2, 3} {
-+		l := &Limits{}
-+		l.sessionLimit.Store(int64(cap))
-+		transports := make([]context.Context, cap+1)
-+		cancels := make([]context.CancelFunc, len(transports))
-+		for i := range transports {
-+			ctx, cancel := context.WithCancel(context.Background())
-+			transports[i], cancels[i] = WithTransportSession(ctx), cancel
-+			t.Cleanup(cancel)
-+		}
-+		for i := 0; i < cap; i++ {
-+			if err := l.admitTransport(transports[i], inbound); err != nil {
-+				t.Fatalf("limit %d refused slot %d: %v", cap, i+1, err)
-+			}
-+			if err := l.admitTransport(session.SubContextFromMuxInbound(transports[i]), inbound); err != nil {
-+				t.Fatalf("limit %d charged a mux substream: %v", cap, err)
-+			}
-+		}
-+		if err := l.admitTransport(transports[cap], inbound); err == nil {
-+			t.Fatalf("limit %d admitted one transport too many", cap)
-+		}
-+		cancels[0]()
-+		if err := l.admitTransport(transports[cap], inbound); err != nil {
-+			t.Fatalf("limit %d did not free the cancelled transport: %v", cap, err)
-+		}
-+	}
-+}
 diff --git a/common/speedlimit/speedlimit.go b/common/speedlimit/speedlimit.go
 index 1c6014e..78a382d 100644
 --- a/common/speedlimit/speedlimit.go
 +++ b/common/speedlimit/speedlimit.go
-@@ -33,6 +33,7 @@ import (
- 	"os"
- 	"sort"
- 	"sync"
-+	"sync/atomic"
- 	"time"
- 
- 	"github.com/xtls/xray-core/common/errors"
-@@ -75,7 +76,9 @@ type Limits struct {
- 
- 	ipMu sync.Mutex
- 	// ipLimit is K, the cap on concurrent distinct source IPs. 0 is unlimited.
--	ipLimit int
-+	ipLimit      int
-+	sessionLimit atomic.Int64
-+	transports   map[*transportSession]struct{}
- 	// evictOldest is the "accept" strategy: at K, a new address takes the oldest
- 	// address's slot instead of being refused. False is "reject".
- 	evictOldest bool
-@@ -108,13 +111,14 @@ type sidecarBinding struct {
- }
- 
- type sidecarUser struct {
--	Bindings []sidecarBinding `json:"ipBindings,omitempty"`
--	Email    string           `json:"email"`
--	DownBps  int64            `json:"downBps"`
--	UpBps    int64            `json:"upBps"`
--	IPLimit  int              `json:"ipLimit"`
--	Strategy string           `json:"strategy"`
--	IPs      []string         `json:"ips"`
-+	SessionLimit int              `json:"sessionLimit"`
-+	Bindings     []sidecarBinding `json:"ipBindings,omitempty"`
-+	Email        string           `json:"email"`
-+	DownBps      int64            `json:"downBps"`
-+	UpBps        int64            `json:"upBps"`
-+	IPLimit      int              `json:"ipLimit"`
-+	Strategy     string           `json:"strategy"`
-+	IPs          []string         `json:"ips"`
- }
- 
- // index is an immutable snapshot. It is replaced wholesale on reload, but the
-@@ -424,6 +428,7 @@ func buildIndex(prev *index, f *sidecarFile) (*index, error) {
- 		// Reusing the *Limits is what makes K change in place: the live refcounts
- 		// are on it, so lowering K cannot disturb connections already admitted.
- 		l.setIPLimit(u.IPLimit, u.Strategy)
-+		l.sessionLimit.Store(int64(u.SessionLimit))
- 		idx.byEmail[u.Email] = l
- 
- 		for _, pfx := range p.prefixes {
-@@ -490,15 +495,8 @@
+@@ -490,15 +490,8 @@
  }
 -
 +
@@ -427,3 +210,22 @@ diff --git a/common/speedlimit/speedlimit_test.go b/common/speedlimit/speedlimit
 +		t.Fatalf("first 64 KiB write at 64 KiB/s took %v, want roughly one second", d)
  	}
  	if inner.n != 64*1024 {
+diff --git a/proxy/trojan/protocol.go b/proxy/trojan/protocol.go
+--- a/proxy/trojan/protocol.go
++++ b/proxy/trojan/protocol.go
+@@ -49,3 +49,15 @@
+ // WriteMultiBuffer implements buf.Writer
+ func (c *ConnWriter) WriteMultiBuffer(mb buf.MultiBuffer) error {
++	// BufferedWriter.Write can reject a full first payload when the Trojan
++	// header already occupies some buffer space. Its MultiBuffer path splits
++	// the payload across flushes and owns the buffers after handoff.
++	if writer, ok := c.Writer.(buf.Writer); ok && !mb.IsEmpty() {
++		if !c.headerSent {
++			if err := c.writeHeader(); err != nil {
++				buf.ReleaseMulti(mb)
++				return errors.New("failed to write request header").Base(err)
++			}
++		}
++		return writer.WriteMultiBuffer(mb)
++	}
+ 	defer buf.ReleaseMulti(mb)

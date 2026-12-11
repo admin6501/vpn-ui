@@ -240,7 +240,7 @@ func (t *Tgbot) Start(i18nFS embed.FS) error {
 	tgBotMutex.Lock()
 	bot = newBot
 	tgBotMutex.Unlock()
-	t.trySetBotCommands(newBot)
+	t.trySetBotCommands(newBot, parsedAdminIds...)
 
 	// Start receiving Telegram bot messages
 	tgBotMutex.Lock()
@@ -254,7 +254,7 @@ func (t *Tgbot) Start(i18nFS embed.FS) error {
 	return nil
 }
 
-func (t *Tgbot) trySetBotCommands(bot *telego.Bot) {
+func (t *Tgbot) trySetBotCommands(bot *telego.Bot, adminChats ...int64) {
 	defer func() {
 		if r := recover(); r != nil {
 			logger.Warning("Failed to register bot commands (Telegram may be rate-limiting); bot will continue without them:", r)
@@ -280,7 +280,32 @@ func (t *Tgbot) trySetBotCommands(bot *telego.Bot) {
 	if err := bot.SetChatMenuButton(menuCtx, &telego.SetChatMenuButtonParams{
 		MenuButton: &telego.MenuButtonCommands{Type: telego.ButtonTypeCommands},
 	}); err != nil {
-		logger.Warning("Failed to set the Telegram commands menu button")
+		logger.Warning("Failed to set the Telegram commands menu button:", err)
+	}
+	for _, chatID := range adminChats {
+		if chatID <= 0 || menuCtx.Err() != nil {
+			continue
+		}
+		if err := repairTelegramChatMenu(menuCtx, bot, chatID); err != nil {
+			logger.Warning("Failed to verify or repair the administrator’s Telegram menu:", err)
+		}
+	}
+}
+
+// A previously configured private-chat Web App or menu override takes precedence
+// over the default. Repair it for the panel's configured administrator chats.
+func repairTelegramChatMenu(ctx context.Context, bot *telego.Bot, chatID int64) error {
+	current, err := bot.GetChatMenuButton(ctx, &telego.GetChatMenuButtonParams{ChatID: chatID})
+	if err != nil {
+		return err
+	}
+	switch current.(type) {
+	case *telego.MenuButtonCommands, *telego.MenuButtonDefault:
+		return nil
+	default:
+		return bot.SetChatMenuButton(ctx, &telego.SetChatMenuButtonParams{
+			ChatID: chatID, MenuButton: &telego.MenuButtonCommands{Type: telego.ButtonTypeCommands},
+		})
 	}
 }
 
