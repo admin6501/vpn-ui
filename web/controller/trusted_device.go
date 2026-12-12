@@ -365,8 +365,9 @@ func verifyDevicePIN(q *gorm.DB, now int64, userID int, f trustedDeviceForm) err
 	q = q.Where("failures = ? AND retry_at = ? AND pin_hash = ? AND locked = ? AND last_active = ?", row.Failures, row.RetryAt, row.PINHash, row.Locked, row.LastActive)
 	if !validDevicePIN.MatchString(supplied) || bcrypt.CompareHashAndPassword(row.PINHash, pin) != nil {
 		failures := row.Failures + 1
-		retry := int64(1 << min(failures, 9))
-		if err := q.Updates(map[string]any{"failures": failures, "retry_at": now + retry, "locked": row.Locked || failures >= maxDevicePINFailures}).Error; err != nil {
+		retry := time.Duration(1<<min(failures, 9)) * time.Second
+		retryAt := time.Now().Add(retry).Unix()
+		if err := q.Updates(map[string]any{"failures": failures, "retry_at": retryAt, "locked": row.Locked || failures >= maxDevicePINFailures}).Error; err != nil {
 			return err
 		}
 		logger.Warning(fmt.Sprintf("Incorrect trusted device PIN for account %d", userID))

@@ -159,14 +159,14 @@ func (w *WebSocketController) writeDevicePump(client *websocket.Client, conn *ws
 	for {
 		select {
 		case message, ok := <-client.Send:
-			current := session.CurrentUserSession(snapshot)
-			if current == nil || !deviceAllowed() {
-				return
-			}
 			conn.SetWriteDeadline(time.Now().Add(writeWait))
 			if !ok {
-				// Hub closed the channel
+				// Closing the hub channel does not require another database lookup.
 				conn.WriteMessage(ws.CloseMessage, []byte{})
+				return
+			}
+			current := session.CurrentUserSession(snapshot)
+			if current == nil || !deviceAllowed() {
 				return
 			}
 

@@ -142,6 +142,14 @@ func TestTrustedDeviceSessionAuthorization(t *testing.T) {
 	call("GET", api, anotherBrowser, nil, 200)
 	call("POST", update, adminBrowser, url.Values{"action": {"activity"}}, 400)
 	call("POST", pinPath, adminBrowser, url.Values{"action": {"unlock"}, "pin": {"999999"}}, 400)
+	var failed model.TrustedDevice
+	if err := db.Take(&failed, "id = ?", details.Current).Error; err != nil || failed.Failures != 1 || failed.RetryAt == 0 {
+		t.Fatalf("PIN failure was not persisted: %+v, %v", failed, err)
+	}
+	// Keep the assertion deterministic even if the CI runner pauses after bcrypt.
+	if err := db.Model(&failed).Update("retry_at", time.Now().Add(time.Minute).Unix()).Error; err != nil {
+		t.Fatal(err)
+	}
 	call("POST", pinPath, adminBrowser, url.Values{"action": {"unlock"}, "pin": {"123456"}}, 400)
 	db.Model(&model.TrustedDevice{}).Where("id = ?", details.Current).Update("retry_at", 0)
 	call("POST", pinPath, adminBrowser, url.Values{"action": {"unlock"}, "pin": {"123456"}}, 200)
