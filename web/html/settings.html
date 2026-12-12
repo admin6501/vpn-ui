@@ -3,6 +3,9 @@
 
 {{ template "page/body_start" .}}
 {{template "page/shell_start" . }}
+      {{ if .account_is_panel_owner }}
+      <a-button href="{{ .base_path }}panel/security#trusted-devices" icon="safety-certificate" :style="{marginBottom:'12px'}">{{ i18n "trustedDevice.title" }}</a-button>
+      {{ end }}
       <a-spin :spinning="loadingStates.spinning" :delay="500" tip='{{ i18n "loading"}}' size="large">
         <transition name="list" appear>
           <a-alert type="error" v-if="confAlerts.length>0 && loadingStates.fetched" :style="{ marginBottom: '10px' }"

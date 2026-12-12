@@ -1,0 +1,199 @@
+package session
+
+import (
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/gin-contrib/sessions"
+	"github.com/gin-gonic/gin"
+	"github.com/mhsanaei/3x-ui/v2/database"
+	"github.com/mhsanaei/3x-ui/v2/database/model"
+	"github.com/mhsanaei/3x-ui/v2/web/middleware"
+	"gorm.io/gorm"
+)
+
+const deviceKey = "TRUSTED_DEVICE"
+const deviceCandidateKey = "TRUSTED_DEVICE_CANDIDATE"
+const deviceLoginTimeKey = "DEVICE_LOGIN_TIME"
+const browserCookie = "vpnui_trusted_browser"
+
+type DeviceState string
+
+const (
+	DeviceNone    DeviceState = ""
+	DeviceOpen    DeviceState = "open"
+	DeviceLocked  DeviceState = "locked"
+	DeviceInvalid DeviceState = "invalid"
+)
+
+func DeviceID(c *gin.Context) string {
+	value, ok := c.Get(sessions.DefaultKey)
+	store, _ := value.(sessions.Session)
+	if !ok || store == nil {
+		return ""
+	}
+	id, _ := store.Get(deviceKey).(string)
+	return id
+}
+
+// DeviceReference distinguishes a login awaiting enrollment from a previously
+// trusted login, whose missing database row must invalidate the session.
+func DeviceReference(c *gin.Context) string {
+	id := DeviceID(c)
+	if id == "" {
+		return ""
+	}
+	if _, pending := sessions.Default(c).Get(deviceCandidateKey).(string); pending {
+		return "pending:" + id
+	}
+	return id
+}
+
+func browserDeviceID(userID int, token string) string {
+	if len(token) != 64 {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(token + ":" + strconv.Itoa(userID)))
+	return hex.EncodeToString(sum[:])
+}
+
+// AttachBrowserDevice binds an existing trusted browser to a newly authenticated login.
+func AttachBrowserDevice(c *gin.Context, userID int) error {
+	s := sessions.Default(c)
+	s.Delete(deviceKey)
+	s.Set(deviceLoginTimeKey, time.Now().Unix())
+	s.Delete(deviceCandidateKey)
+	token, _ := c.Cookie(browserCookie + "_" + strconv.Itoa(userID))
+	id := browserDeviceID(userID, token)
+	if id != "" {
+		var row model.TrustedDevice
+		err := database.GetDB().Select("id", "revoked", "expires_at").Where("id = ? AND user_id = ?", id, userID).Take(&row).Error
+		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
+		if err == nil && !row.Revoked && row.ExpiresAt > time.Now().Unix() {
+			s.Set(deviceKey, id)
+			return nil
+		}
+	}
+
+	nextID, nextToken, err := PendingBrowserDevice(c, userID)
+	if err != nil {
+		return err
+	}
+	s.Set(deviceKey, nextID)
+	s.Set(deviceCandidateKey, nextToken)
+	return nil
+}
+
+func PendingBrowserDevice(c *gin.Context, userID int) (id, token string, err error) {
+	if pending, ok := sessions.Default(c).Get(deviceCandidateKey).(string); ok {
+		return browserDeviceID(userID, pending), pending, nil
+	}
+	var secret [32]byte
+	if _, err = rand.Read(secret[:]); err != nil {
+		return "", "", err
+	}
+	token = hex.EncodeToString(secret[:])
+	return browserDeviceID(userID, token), token, nil
+}
+
+func BindBrowserDevice(c *gin.Context, userID int, id, token string) error {
+	s := sessions.Default(c)
+	s.Set(deviceKey, id)
+	s.Delete(deviceCandidateKey)
+	if err := s.Save(); err != nil {
+		return err
+	}
+	http.SetCookie(c.Writer, &http.Cookie{
+		Name: browserCookie + "_" + strconv.Itoa(userID), Value: token, Path: c.GetString("base_path"),
+		MaxAge: 86400 * 400, Secure: middleware.IsSecureRequest(c.Request),
+		HttpOnly: true, SameSite: http.SameSiteLaxMode,
+	})
+	return nil
+}
+
+func TrustedPolicy(db *gorm.DB) (model.TrustedDevicePolicy, error) {
+	value := model.TrustedDevicePolicy{ID: 1, Days: 7, AllowNoIdle: true, MinSeconds: 15, MaxSeconds: 3600}
+	err := db.Where("id = 1").Take(&value).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		err = nil
+	}
+	return value, err
+}
+
+func TrustedPreference(db *gorm.DB, userID int) (model.TrustedDevicePreference, error) {
+	value := model.TrustedDevicePreference{UserID: userID, IdleSeconds: 60}
+	err := db.Where("user_id = ?", userID).Take(&value).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		err = nil
+	}
+	return value, err
+}
+
+func EffectiveIdle(p model.TrustedDevicePolicy, pref model.TrustedDevicePreference) int64 {
+	if p.AllowNoIdle && pref.IdleOff {
+		return 0
+	}
+	return int64(min(p.MaxSeconds, max(p.MinSeconds, pref.IdleSeconds)))
+}
+
+// CheckDevice derives idle expiry at the authorization boundary, including across tabs.
+func CheckDevice(db *gorm.DB, userID int, id string, now int64) (DeviceState, error) {
+	if id == "" {
+		return DeviceNone, nil
+	}
+	candidate, pending := strings.CutPrefix(id, "pending:")
+	var row model.TrustedDevice
+	err := db.Where("id = ? AND user_id = ?", candidate, userID).Take(&row).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		if !pending {
+			return DeviceInvalid, nil
+		}
+		return DeviceNone, nil
+	}
+	if err != nil {
+		return DeviceInvalid, err
+	}
+	if row.Revoked || row.ExpiresAt <= now || len(row.PINHash) == 0 {
+		return DeviceInvalid, nil
+	}
+	policy, err := TrustedPolicy(db)
+	if err != nil {
+		return DeviceInvalid, err
+	}
+	if !policy.Enabled {
+		return DeviceNone, nil
+	}
+	if row.Locked {
+		return DeviceLocked, nil
+	}
+	pref, err := TrustedPreference(db, userID)
+	if err != nil {
+		return DeviceInvalid, err
+	}
+	if idle := EffectiveIdle(policy, pref); idle > 0 && now-row.LastActive >= idle {
+		return DeviceLocked, nil
+	}
+	return DeviceOpen, nil
+}
+
+func LoginTime(c *gin.Context, fallback int64) int64 {
+	if t, ok := sessions.Default(c).Get(deviceLoginTimeKey).(int64); ok && t > 0 {
+		return t
+	}
+	return fallback
+}
+
+// ForgetLogin clears only the present cookie after device-specific revocation.
+func ForgetLogin(c *gin.Context) error {
+	s := sessions.Default(c)
+	s.Clear()
+	return s.Save()
+}

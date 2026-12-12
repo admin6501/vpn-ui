@@ -60,6 +60,7 @@
   </form>
 </a-card>
 
+{{ if not (and .two_factor_required (not .two_factor)) }}<trusted-devices></trusted-devices>{{ end }}
 {{ if .account_telegram_link }}
 <a-card v-if="!required || enabled" title='{{ i18n "pages.accountSecurity.telegramTitle" }}' :style="{ maxWidth: '720px', margin: '16px auto' }">
   <a-space>
@@ -83,6 +84,7 @@
 {{ end }}
 {{ template "page/shell_end" .}}
 {{ template "page/body_scripts" .}}
+{{ if not .telegram_brand_page }}{{ template "component/trustedDevices" . }}{{ end }}
 <script src="{{ .base_path }}assets/otpauth/otpauth.umd.min.js"></script>
 <script src="{{ .base_path }}assets/qrcode/qrious2.min.js?{{ .asset_ver }}"></script>
 {{ template "component/aSidebar" .}}

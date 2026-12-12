@@ -1,0 +1,165 @@
+{{ define "component/trustedDevices" }}
+<script type="text/x-template" id="trusted-devices-template">
+  <section id="trusted-devices" :style="{maxWidth: '720px', margin: '16px auto'}">
+    <a-card title='{{ i18n "trustedDevice.title" }}' :loading="loading">
+      <a-alert v-if="error" type="error" :message="error" show-icon></a-alert>
+      <template v-if="policy">
+        <a-form v-if="owner" layout="vertical" @submit.prevent="save('policy', policyDraft)">
+          <a-form-item label='{{ i18n "trustedDevice.enable" }}'><a-switch v-model="policyDraft.enabled"></a-switch></a-form-item>
+          <a-row :gutter="12">
+            <a-col :xs="24" :sm="8"><a-form-item label='{{ i18n "trustedDevice.trustDays" }}'>
+              <input class="ant-input" type="number" min="1" max="365" list="trust-days-list" v-model.number="policyDraft.days" required>
+              <datalist id="trust-days-list"><option>1</option><option>3</option><option>7</option><option>14</option><option>30</option></datalist>
+            </a-form-item></a-col>
+            <a-col :xs="12" :sm="8"><a-form-item label='{{ i18n "trustedDevice.minSeconds" }}'><a-input-number v-model="policyDraft.minSeconds" :min="5" :max="86400"></a-input-number></a-form-item></a-col>
+            <a-col :xs="12" :sm="8"><a-form-item label='{{ i18n "trustedDevice.maxSeconds" }}'><a-input-number v-model="policyDraft.maxSeconds" :min="5" :max="86400"></a-input-number></a-form-item></a-col>
+          </a-row>
+          <a-space direction="vertical">
+            <a-checkbox v-model="policyDraft.allowNoIdle">{{ i18n "trustedDevice.allowOff" }}</a-checkbox>
+            <a-checkbox v-model="policyDraft.applyExisting">{{ i18n "trustedDevice.applyExisting" }}</a-checkbox>
+            <a-button type="primary" html-type="submit" :loading="busy">{{ i18n "save" }}</a-button>
+          </a-space>
+        </a-form>
+        <a-divider v-if="owner && policy.enabled"></a-divider>
+        <a-form v-if="policy.enabled" layout="vertical" @submit.prevent="save('preference', idlePreference())">
+          <a-form-item label='{{ i18n "trustedDevice.autoLock" }}'>
+            <a-checkbox v-if="policy.allowNoIdle" v-model="pref.idleOff">{{ i18n "trustedDevice.noIdle" }}</a-checkbox>
+            <a-space v-if="!pref.idleOff" wrap>
+              <input class="ant-input" type="number" :step="idleUnit === 60 ? 'any' : '1'" min="0.01" list="trust-idle-list" v-model.number="idleValue" required dir="ltr">
+              <datalist id="trust-idle-list"><option v-for="n in idleOptions" :value="n" :key="n"></option></datalist>
+              <a-select :value="idleUnit" @change="setIdleUnit">
+                <a-select-option :value="1">{{ i18n "trustedDevice.seconds" }}</a-select-option>
+                <a-select-option :value="60">{{ i18n "trustedDevice.minutes" }}</a-select-option>
+              </a-select>
+            </a-space>
+            <div class="bo-cf-hint" dir="ltr">[[ policy.minSeconds ]]–[[ policy.maxSeconds ]] s</div>
+          </a-form-item>
+          <a-button html-type="submit" :loading="busy">{{ i18n "save" }}</a-button>
+        </a-form>
+        <a-divider v-if="policy.enabled"></a-divider>
+        <a-space v-if="policy.enabled" wrap>
+          <a-button v-if="!current" type="primary" @click="open('enroll')">{{ i18n "trustedDevice.enroll" }}</a-button>
+          <a-button v-else @click="open('change')">{{ i18n "trustedDevice.change" }}</a-button>
+          <a-button v-if="current" @click="open('recover')">{{ i18n "trustedDevice.reset" }}</a-button>
+        </a-space>
+        <a-input-search v-if="owner && devices.length" v-model="search" placeholder='{{ i18n "trustedDevice.search" }}' :style="{marginTop:'16px'}"></a-input-search>
+        <a-list v-if="devices.length" :data-source="visibleDevices" :pagination="{pageSize: 8}" :style="{marginTop:'12px'}">
+          <a-list-item slot="renderItem" slot-scope="device">
+            <div :style="{minWidth: 0, overflowWrap: 'anywhere'}">
+              <strong>[[ device.username ]]</strong>
+              <a-tag v-if="owner">[[ role(device) ]]</a-tag>
+              <a-tag :color="device.expiresAt <= now || device.revoked ? 'orange' : 'green'">[[ status(device) ]]</a-tag>
+              <a-tag v-if="device.id === current">{{ i18n "trustedDevice.current" }}</a-tag>
+              <div dir="auto">[[ agent(device.browser) ]]</div>
+              <small>{{ i18n "trustedDevice.firstSeen" }} [[ date(device.firstSeen) ]]<br>
+                {{ i18n "trustedDevice.trustedAt" }} [[ date(device.trustedAt) ]]<br>
+                {{ i18n "trustedDevice.lastActive" }} [[ date(device.lastActive) ]]<br>
+                {{ i18n "trustedDevice.expiresAt" }} [[ date(device.expiresAt) ]]<br>
+                {{ i18n "trustedDevice.daysLeft" }} [[ device.revoked ? 0 : Math.max(0, Math.ceil((device.expiresAt - now) / 86400)) ]]<br>
+                PIN · [[ device.revoked || device.expiresAt <= now ? '—' : '●●●●' ]]
+              </small>
+              <a-space v-if="!device.revoked" wrap :style="{display: 'flex', marginTop: '6px'}">
+                <a-popconfirm title='{{ i18n "trustedDevice.revoke" }}' @confirm="save('revoke', device)"><a-button type="danger" size="small">{{ i18n "trustedDevice.revoke" }}</a-button></a-popconfirm>
+                <a-popconfirm v-if="owner" title='{{ i18n "trustedDevice.revokeAll" }}' @confirm="save('revokeAll', {userId:device.userId})"><a-button size="small">{{ i18n "trustedDevice.revokeAll" }}</a-button></a-popconfirm>
+              </a-space>
+            </div>
+          </a-list-item>
+        </a-list>
+      </template>
+    </a-card>
+    <a-modal v-model="editing" :title="actionTitle" :footer="null" @cancel="clear" :after-close="clear" :class="themeClass">
+      <a-form layout="vertical" @submit.prevent="save(action, form)">
+        <a-alert v-if="actionError" type="error" :message="actionError" show-icon></a-alert>
+        <a-form-item v-if="action === 'change'" label='{{ i18n "trustedDevice.oldPIN" }}'><a-input-password v-model="form.oldPin" inputmode="numeric" :max-length="6" required></a-input-password></a-form-item>
+        <template v-if="action !== 'recover'">
+          <a-form-item label="PIN"><a-input-password v-model="form.pin" inputmode="numeric" :max-length="6" required></a-input-password></a-form-item>
+          <a-form-item label='{{ i18n "trustedDevice.confirmPIN" }}'><a-input-password v-model="form.confirm" inputmode="numeric" :max-length="6" required></a-input-password></a-form-item>
+        </template>
+        <a-form-item v-if="action !== 'change'" label='{{ i18n "pages.settings.currentPassword" }}'><a-input-password v-model="form.password" autocomplete="current-password" required></a-input-password></a-form-item>
+        <a-form-item v-if="action !== 'change' && twoFactor" label='{{ i18n "twoFactorCode" }}'><a-input v-model="form.code" inputmode="numeric" autocomplete="one-time-code" required></a-input></a-form-item>
+        <a-button type="primary" html-type="submit" :loading="busy">{{ i18n "save" }}</a-button>
+      </a-form>
+    </a-modal>
+  </section>
+</script>
+<script>
+  Vue.component('trusted-devices', {
+    template: '#trusted-devices-template',
+    delimiters: ['[[', ']]'],
+    data() {
+      return {
+        loading: true, busy: false, error: '', actionError: '', editing: false, action: '',
+        owner: false, twoFactor: false, current: '', policy: null, policyDraft: null,
+        pref: {}, devices: [], now: 0, idleUnit: 1, idleValue: 60, search: '', form: {},
+      };
+    },
+    computed: {
+      visibleDevices() {
+        const query = this.search.trim().toLowerCase();
+        return this.devices.filter(device => !query || (device.username || '').toLowerCase().includes(query) || String(device.userId) === query);
+      },
+      idleOptions() { return this.idleUnit === 60 ? [1, 2, 5, 10] : [15, 30, 45, 60, 120, 300, 600]; },
+      actionTitle() {
+        return {
+          enroll: '{{ i18n "trustedDevice.enroll" }}',
+          change: '{{ i18n "trustedDevice.change" }}',
+          recover: '{{ i18n "trustedDevice.reset" }}',
+        }[this.action];
+      },
+      themeClass() { return document.body.classList.contains('dark') ? 'dark' : 'light'; },
+    },
+    mounted() { this.load(); },
+    methods: {
+      idlePreference() { return { ...this.pref, idleSeconds: Math.round(this.idleValue * this.idleUnit) }; },
+      setIdleUnit(unit) { this.idleValue = this.idleValue * this.idleUnit / unit; this.idleUnit = unit; },
+      date(value) { return value ? new Date(value * 1000).toLocaleString(document.documentElement.lang) : '—'; },
+      agent(value) {
+        const info = value || '';
+        const os = info.match(/Android|iPhone|iPad|Windows|Macintosh|Linux/);
+        const browser = info.match(/(?:Edg|OPR|Firefox|Chrome|Safari)\//g)?.filter(x => x !== 'Safari/')[0] || (info.includes('Safari/') ? 'Safari/' : '');
+        return [os?.[0], browser.replace('/', '')].filter(Boolean).join(' · ') || info || '—';
+      },
+      role(device) { return device.owner ? '{{ i18n "trustedDevice.owner" }}' : device.reseller ? '{{ i18n "trustedDevice.reseller" }}' : '{{ i18n "trustedDevice.admin" }}'; },
+      status(device) {
+        if (device.revoked) return '{{ i18n "trustedDevice.revoked" }}';
+        return device.expiresAt <= this.now ? '{{ i18n "trustedDevice.expired" }}' : '{{ i18n "trustedDevice.trusted" }}';
+      },
+      clear() { this.form = {pin:'', confirm:'', oldPin:'', password:'', code:''}; this.actionError = ''; },
+      open(action) { this.clear(); this.action = action; this.editing = true; },
+      async load() {
+        try {
+          const data = await window.trustedDevicePanel.check(true);
+          if (!data.policy) return;
+          const { owner, twoFactor, current, policy, preference, devices, now } = data;
+          Object.assign(this, { owner, twoFactor, current, policy, devices, now });
+          this.policyDraft = { ...policy, applyExisting: false };
+          this.pref = { ...preference };
+          this.idleValue = (data.idle || preference.idleSeconds) / this.idleUnit;
+        } catch (failure) {
+          this.error = failure.response?.data?.msg || failure.message;
+        } finally { this.loading = false; }
+      },
+      async save(action, data) {
+        if (this.busy) return;
+        this.busy = true;
+        this.error = this.actionError = '';
+        try {
+          await window.trustedDevicePanel.post(action, data);
+          this.editing = false;
+          window.trustedDevicePanel.signal();
+          if (action === 'recover') {
+            window.location.assign(basePath + 'login-device-reauth');
+            return;
+          }
+          await this.load();
+          this.$message.success(action === 'enroll' ? '{{ i18n "trustedDevice.enrolled" }}' : '{{ i18n "pages.core.toasts.configSaved" }}');
+        } catch (failure) {
+          const message = failure.response?.data?.msg || failure.message;
+          if (this.editing) this.actionError = message;
+          else this.error = message;
+        } finally { this.busy = false; }
+      },
+    },
+  });
+</script>
+{{ end }}

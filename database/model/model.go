@@ -471,9 +471,10 @@ type Client struct {
 	// projection's delete-when-nil (renderClientEntry) round-trips: an absent key and
 	// a nil pointer have to render identically or every existing entry would gain
 	// three nulls on its next projection.
-	SpeedLimitDown    *float64 `json:"speedLimitDown,omitempty"`
-	SpeedLimitUp      *float64 `json:"speedLimitUp,omitempty"`
-	UserLimitOverride *int     `json:"userLimitOverride,omitempty"`
+	FairUse           *FairUsePolicy `json:"fairUse,omitempty"`
+	SpeedLimitDown    *float64       `json:"speedLimitDown,omitempty"`
+	SpeedLimitUp      *float64       `json:"speedLimitUp,omitempty"`
+	UserLimitOverride *int           `json:"userLimitOverride,omitempty"`
 
 	// VpnUsername is the account's VPN login name CARRIED on an entry addressed to
 	// some other protocol. It is not what any inbound authenticates on: the login
@@ -757,8 +758,9 @@ type Account struct {
 	// speedlimit.go converts once (kbpsToBps). 0 in a direction is unlimited THERE,
 	// which for an account on an otherwise limited inbound is a genuine per-account
 	// exemption and not a way of saying "inherit".
-	SpeedLimitDown *float64 `json:"speedLimitDown" gorm:"type:integer;column:speed_limit_down"`
-	SpeedLimitUp   *float64 `json:"speedLimitUp" gorm:"type:integer;column:speed_limit_up"`
+	FairUse        *FairUsePolicy `json:"fairUse" gorm:"serializer:json;type:text"`
+	SpeedLimitDown *float64       `json:"speedLimitDown" gorm:"type:integer;column:speed_limit_down"`
+	SpeedLimitUp   *float64       `json:"speedLimitUp" gorm:"type:integer;column:speed_limit_up"`
 
 	// UserLimitOverride is the account's own device cap, and it may only LOWER the
 	// inbound's User Limit K. Never raise it: an account's tunnel addresses are laid

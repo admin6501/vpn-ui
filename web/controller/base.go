@@ -25,7 +25,7 @@ func (a *BaseController) checkLogin(c *gin.Context) {
 		}
 		c.Abort()
 	} else {
-		if enforceTwoFactorEnrollment(c) {
+		if enforceTwoFactorEnrollment(c) || enforceTrustedDevice(c) {
 			return
 		}
 		c.Next()

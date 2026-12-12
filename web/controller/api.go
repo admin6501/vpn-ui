@@ -32,7 +32,7 @@ func (a *APIController) checkAPIAuth(c *gin.Context) {
 		c.AbortWithStatus(http.StatusNotFound)
 		return
 	}
-	if enforceTwoFactorEnrollment(c) {
+	if enforceTwoFactorEnrollment(c) || enforceTrustedDevice(c) {
 		return
 	}
 	c.Next()

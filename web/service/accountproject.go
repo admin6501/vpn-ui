@@ -219,6 +219,11 @@ func renderClientEntry(account *model.Account, membership *model.AccountInbound,
 	entry["email"] = account.Email
 	entry["subId"] = account.SubID
 	entry["totalGB"] = account.TotalGB
+	if account.FairUse != nil {
+		entry["fairUse"] = account.FairUse
+	} else {
+		delete(entry, "fairUse")
+	}
 	entry["expiryTime"] = account.ExpiryTime
 	// Do not add a key to legacy entries during migration's round-trip check.
 	if account.RenewalDuration > 0 {
@@ -594,6 +599,9 @@ func (s *AccountService) upsertAccountFromEntry(tx *gorm.DB, entry map[string]an
 	switch {
 	case err == gorm.ErrRecordNotFound:
 		fresh := newAccountFromEntry(entry)
+		if err := validateFairUse(fresh.FairUse, fresh.TotalGB); err != nil {
+			return nil, err
+		}
 		fresh.OwnerAdminID = creatorID
 		fresh.OwnerConfirmed = creatorID > 0
 		if err := captureRenewalDuration(fresh, nil, entry); err != nil {
@@ -624,6 +632,15 @@ func (s *AccountService) upsertAccountFromEntry(tx *gorm.DB, entry map[string]an
 		return nil, err
 	}
 	updated.Id = account.Id
+	if _, mentioned := entry["fairUse"]; !mentioned {
+		updated.FairUse = account.FairUse
+	}
+	if err := validateFairUse(updated.FairUse, updated.TotalGB); err != nil {
+		return nil, err
+	}
+	if updated.FairUse != nil && account.AutoRenew && account.AutoRenewQuota != nil && *account.AutoRenewQuota != 0 {
+		return nil, common.NewError("Fair use requires an unlimited automatic renewal package")
+	}
 	if account.TelegramConnectedAt != 0 {
 		updated.TgID = account.TgID
 	}

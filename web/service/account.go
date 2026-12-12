@@ -221,6 +221,21 @@ func ValidateShadowsocksKeys(inbound *model.Inbound, clients []model.Client, sto
 	return nil
 }
 
+func validateFairUse(policy *model.FairUsePolicy, quota int64) error {
+	if policy == nil {
+		return nil
+	}
+	if quota != 0 {
+		return common.NewError("Fair use is available for unlimited traffic packages")
+	}
+	if policy.ThresholdBytes <= 0 || policy.ThresholdBytes > maxAutoRenewQuota ||
+		!validSpeedRate(policy.DownKBps) || !validSpeedRate(policy.UpKBps) ||
+		kbpsToBps(policy.DownKBps) <= 0 || kbpsToBps(policy.UpKBps) <= 0 {
+		return common.NewError("Fair use requires a positive traffic threshold and valid download and upload limits")
+	}
+	return nil
+}
+
 // validateClientLimits refuses a per-client limit override that no reader can act on.
 //
 // The read paths already absorb a negative: kbpsToBps reads one as unlimited,
@@ -241,6 +256,9 @@ func ValidateShadowsocksKeys(inbound *model.Inbound, clients []model.Client, sto
 func validateClientLimits(clients []model.Client) error {
 	for i := range clients {
 		c := &clients[i]
+		if err := validateFairUse(c.FairUse, c.TotalGB); err != nil {
+			return err
+		}
 		if c.RenewalDuration < 0 || c.RenewalDuration > maxRenewalDuration {
 			return common.NewError("invalid renewal period")
 		}

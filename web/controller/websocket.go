@@ -2,6 +2,7 @@ package controller
 
 import (
 	"encoding/json"
+	"github.com/mhsanaei/3x-ui/v2/database"
 	"github.com/mhsanaei/3x-ui/v2/web/service"
 	"net/http"
 	"time"
@@ -64,6 +65,9 @@ func (w *WebSocketController) HandleWebSocket(c *gin.Context) {
 		return
 	}
 
+	if enforceTrustedDevice(c) {
+		return
+	}
 	// Upgrade connection to WebSocket
 	conn, err := upgrader.Upgrade(c.Writer, c.Request, nil)
 	if err != nil {
@@ -87,7 +91,7 @@ func (w *WebSocketController) HandleWebSocket(c *gin.Context) {
 
 	// Start goroutines for reading and writing
 	snapshot := *user
-	go w.writePump(client, conn, &snapshot)
+	go w.writeDevicePump(client, conn, &snapshot, session.DeviceReference(c))
 	go w.readPump(client, conn)
 }
 
@@ -131,8 +135,16 @@ func (w *WebSocketController) readPump(client *websocket.Client, conn *ws.Conn) 
 
 // writePump pumps messages from the hub to the WebSocket connection
 func (w *WebSocketController) writePump(client *websocket.Client, conn *ws.Conn, snapshot *model.User) {
+	w.writeDevicePump(client, conn, snapshot, "")
+}
+
+func (w *WebSocketController) writeDevicePump(client *websocket.Client, conn *ws.Conn, snapshot *model.User, deviceID string) {
 	ticker := time.NewTicker(pingPeriod)
 	overviewDeniedSent := false
+	deviceAllowed := func() bool {
+		state, err := session.CheckDevice(database.GetDB(), snapshot.Id, deviceID, time.Now().Unix())
+		return err == nil && (state == session.DeviceOpen || state == session.DeviceNone)
+	}
 	defer func() {
 		if r := common.Recover("WebSocket writePump panic"); r != nil {
 			logger.Error("WebSocket writePump panic recovered:", r)
@@ -145,7 +157,7 @@ func (w *WebSocketController) writePump(client *websocket.Client, conn *ws.Conn,
 		select {
 		case message, ok := <-client.Send:
 			current := session.CurrentUserSession(snapshot)
-			if current == nil {
+			if current == nil || !deviceAllowed() {
 				return
 			}
 			conn.SetWriteDeadline(time.Now().Add(writeWait))
@@ -183,7 +195,7 @@ func (w *WebSocketController) writePump(client *websocket.Client, conn *ws.Conn,
 			}
 
 		case <-ticker.C:
-			if !session.IsCurrentUserSession(snapshot) {
+			if !session.IsCurrentUserSession(snapshot) || !deviceAllowed() {
 				return
 			}
 			conn.SetWriteDeadline(time.Now().Add(writeWait))
@@ -201,7 +213,8 @@ func filterSocketMessage(user *model.User, message []byte) ([]byte, bool) {
 	var envelope struct {
 		Type    websocket.MessageType `json:"type"`
 		Payload json.RawMessage       `json:"payload"`
-		Time    int64                 `json:"time"`
+		Time    int64                 `json:"time"
+ "github.com/mhsanaei/3x-ui/v2/database"`
 	}
 	if json.Unmarshal(message, &envelope) != nil {
 		return message, true

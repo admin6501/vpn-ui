@@ -42,6 +42,23 @@ func NewIndexController(g *gin.RouterGroup) *IndexController {
 func (a *IndexController) initRouter(g *gin.RouterGroup) {
 	g.GET("/", a.index)
 	g.GET("/logout", a.logout)
+	g.GET("/login-device-reauth", func(c *gin.Context) {
+		if session.GetLoginUser(c) != nil {
+			state, err := deviceRequest(c)
+			if err != nil {
+				c.AbortWithStatus(http.StatusServiceUnavailable)
+				return
+			}
+			if state == session.DeviceInvalid {
+				if err := session.ForgetLogin(c); err != nil {
+					c.AbortWithStatus(http.StatusServiceUnavailable)
+					return
+				}
+			}
+		}
+		c.Redirect(http.StatusSeeOther, c.GetString("base_path"))
+	})
+	registerTrustedDevices(g)
 
 	g.POST("/login", newLoginLimiter().middleware(), a.login)
 	g.POST("/getTwoFactorEnable", a.getTwoFactorEnable)
@@ -106,6 +123,11 @@ func (a *IndexController) login(c *gin.Context) {
 	a.tgbot.UserLoginNotify(safeUser, getRemoteIp(c), attemptedAt, service.LoginSuccess)
 
 	session.SetLoginUser(c, user)
+	if err := session.AttachBrowserDevice(c, user.Id); err != nil {
+		logger.Warning("Unable to validate trusted device:", err)
+		pureJsonMsg(c, http.StatusServiceUnavailable, false, "Unable to validate trusted device")
+		return
+	}
 	if err := sessions.Default(c).Save(); err != nil {
 		logger.Warning("Unable to save session: ", err)
 		return

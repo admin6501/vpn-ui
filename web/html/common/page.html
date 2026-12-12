@@ -180,6 +180,7 @@
     <header class="bo-topbar">
       <div class="bo-topbar-inner">
         <div class="bo-topbar-left">
+          {{ if .me }}<button hidden type="button" class="ant-btn panel-lock-button" id="panel-lock-now" title='{{ i18n "trustedDevice.lock" }}' aria-label='{{ i18n "trustedDevice.lock" }}'><a-icon type="lock" aria-hidden="true"></a-icon></button>{{ end }}
           <h1 class="bo-topbar-title" v-text="pageTitle"></h1>
         </div>
         {{ if .me }}<panel-activity></panel-activity>{{ end }}
@@ -192,6 +193,7 @@
     </main>
   </div>
 </div>
+{{ if .me }}{{ template "component/deviceLock" . }}{{ end }}
 {{ end }}
 
 {{ define "page/body_scripts" }}
@@ -211,6 +213,7 @@
 </script>
 <script src="{{ .base_path }}assets/js/websocket.js?{{ .asset_ver }}"></script>
 {{ if .me }}
+<script src="{{ .base_path }}assets/js/trusted-device.js?{{ .asset_ver }}"></script>
 <script type="text/x-template" id="panel-activity-template">
   <div class="panel-activity-bar">
     <div class="panel-activity-badge" v-if="notices.expired && notices.expired.count">

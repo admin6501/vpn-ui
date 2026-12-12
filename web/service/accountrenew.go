@@ -79,6 +79,9 @@ func (plan AutoRenewPlan) PackageFor(account *model.Account) (quota, period int6
 	} else {
 		period = *plan.Duration
 	}
+	if err == nil && account.FairUse != nil && quota != 0 {
+		err = common.NewError("Fair use requires an unlimited automatic renewal package")
+	}
 	if err == nil && quota == 0 && period == 0 {
 		err = common.NewError("automatic renewal requires a quota or expiration")
 	}

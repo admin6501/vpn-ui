@@ -3088,3 +3088,22 @@ button.bo-renew-status:focus-visible { outline:2px solid currentColor; outline-o
 }
 .connection-purge-dates label { display: grid; min-width: 0; gap: 4px; }
 .connection-purge-options .ant-checkbox-wrapper { margin-inline: 0; }
+
+/* Trusted device controls share the panel's palette across light and dark themes. */
+.device-lock-dialog {
+  width: min(390px, calc(100vw - 32px));
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 24px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-md);
+}
+.device-lock-dialog:not([open]), .panel-lock-button[hidden] { display: none; }
+.device-lock-dialog::backdrop { background: var(--bg); }
+.device-lock-dialog h2 { color: var(--text); margin: 0 0 16px; }
+.device-lock-dialog label, .device-lock-dialog summary { display: block; margin: 12px 0 6px; }
+.device-lock-dialog summary { cursor: pointer; color: var(--text-2); }
+.device-lock-actions { display: flex; align-items: center; gap: 12px; }
+.device-lock-error { color: var(--error); margin: 8px 0; }
+.panel-lock-button.ant-btn, .panel-lock-button.ant-btn:hover, .panel-lock-button.ant-btn:focus { color: var(--error); }

@@ -31,6 +31,9 @@ const (
 func initModels() error {
 	models := []any{
 		&model.User{},
+		&model.TrustedDevice{},
+		&model.TrustedDevicePolicy{},
+		&model.TrustedDevicePreference{},
 		&model.AdminRole{},
 		&model.Inbound{},
 		&model.InboundAccess{},

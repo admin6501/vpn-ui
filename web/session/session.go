@@ -67,7 +67,20 @@ func SetLoginUser(c *gin.Context, user *model.User) {
 		return
 	}
 	s := sessions.Default(c)
+	// Credential refreshes retain the current device binding.
+	device := DeviceID(c)
+	pending, _ := s.Get(deviceCandidateKey).(string)
+	loginTime, _ := s.Get(deviceLoginTimeKey).(int64)
 	s.Clear()
+	if loginTime > 0 {
+		s.Set(deviceLoginTimeKey, loginTime)
+	}
+	if pending != "" {
+		s.Set(deviceCandidateKey, pending)
+	}
+	if device != "" {
+		s.Set(deviceKey, device)
+	}
 	s.Set(loginUserKey, user.Id)
 	s.Set(loginAuthKey, authBinding(user))
 	c.Set(loginUserCtxKey, user)

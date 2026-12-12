@@ -613,7 +613,14 @@ func newAccountFromEntry(entry map[string]any) *model.Account {
 		return &v
 	}
 
+	var fairUse *model.FairUsePolicy
+	if value, ok := entry["fairUse"]; ok {
+		if raw, err := json.Marshal(value); err == nil {
+			_ = json.Unmarshal(raw, &fairUse)
+		}
+	}
 	return &model.Account{
+		FairUse:           fairUse,
 		Email:             str("email"),
 		SubID:             str("subId"),
 		TotalGB:           num("totalGB"),

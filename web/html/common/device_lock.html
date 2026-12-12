@@ -1,0 +1,27 @@
+{{ define "component/deviceLock" }}
+<dialog id="panel-device-lock" class="device-lock-dialog" aria-labelledby="device-lock-title">
+  <form id="device-unlock-form">
+    <h2 id="device-lock-title">{{ i18n "trustedDevice.locked" }}</h2>
+    <label for="device-unlock-pin">PIN</label>
+    <input class="ant-input" id="device-unlock-pin" name="pin" type="password" maxlength="6" minlength="4" inputmode="numeric" pattern="[0-9]{4,6}" required autofocus>
+    <p class="device-lock-error" role="alert"></p>
+    <div class="device-lock-actions">
+      <button class="ant-btn ant-btn-primary" type="submit">{{ i18n "trustedDevice.unlock" }}</button>
+      <a href="{{ .base_path }}logout">{{ i18n "menu.logout" }}</a>
+    </div>
+  </form>
+  <details>
+    <summary>{{ i18n "trustedDevice.forgot" }}</summary>
+    <form id="device-recovery-form">
+      <label for="device-recovery-password">{{ i18n "pages.settings.currentPassword" }}</label>
+      <input class="ant-input" id="device-recovery-password" name="password" type="password" autocomplete="current-password" required>
+      {{ if .two_factor }}
+      <label for="device-recovery-code">{{ i18n "twoFactorCode" }}</label>
+      <input class="ant-input" id="device-recovery-code" name="code" inputmode="numeric" autocomplete="one-time-code" required>
+      {{ end }}
+      <p class="device-lock-error" role="alert"></p>
+      <button class="ant-btn" type="submit">{{ i18n "trustedDevice.reset" }}</button>
+    </form>
+  </details>
+</dialog>
+{{ end }}

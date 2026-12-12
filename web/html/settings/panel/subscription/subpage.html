@@ -302,6 +302,19 @@
                     </section>
                     {{ end }}
 
+                    {{ range .fairUsePolicies }}
+                    <section class="sub-renewal-card" v-pre>
+                        <h3>{{ i18n "fairUse.title" }}</h3>
+                        {{ if .Email }}<p class="sub-renewal-account"><bdi>{{ .Email }}</bdi></p>{{ end }}
+                        <dl>
+                            <dt>{{ i18n "fairUse.threshold" }}</dt><dd><bdi>{{ .Threshold }}</bdi></dd>
+                            <dt>{{ i18n "fairUse.download" }}</dt><dd><bdi>{{ .Download }} Mbps</bdi></dd>
+                            <dt>{{ i18n "fairUse.upload" }}</dt><dd><bdi>{{ .Upload }} Mbps</bdi></dd>
+                            <dt>{{ i18n "subscription.status" }}</dt><dd>{{ if .Active }}{{ i18n "fairUse.active" }}{{ else }}{{ i18n "fairUse.inactive" }}{{ end }}</dd>
+                        </dl>
+                    </section>
+                    {{ end }}
+
                     <br />
                     <div v-for="(link, idx) in links" :key="link"
                         style="position: relative; margin-bottom: 20px; text-align: center;">

@@ -188,6 +188,34 @@ func (sc *subScope) automaticRenewals() []subscriptionRenewal {
 	return summaries
 }
 
+type subscriptionFairUse struct {
+	Email, Threshold, Download, Upload string
+	Active                             bool
+}
+
+func (sc *subScope) fairUsePolicies() []subscriptionFairUse {
+	var policies []subscriptionFairUse
+	for _, account := range sc.accounts {
+		if account == nil || account.TotalGB != 0 || account.FairUse == nil || !account.FairUse.ShowOnSub {
+			continue
+		}
+		policy := account.FairUse
+		traffic, ok := sc.traffic(account.Email)
+		entry := subscriptionFairUse{
+			Threshold: common.FormatTraffic(policy.ThresholdBytes),
+			Download:  strconv.FormatFloat(policy.DownKBps*8192/1000000, 'f', -1, 64),
+			Upload:    strconv.FormatFloat(policy.UpKBps*8192/1000000, 'f', -1, 64),
+			Active:    ok && traffic.Up+traffic.Down >= policy.ThresholdBytes,
+		}
+		if len(sc.accounts) > 1 {
+			entry.Email = account.Email
+		}
+		policies = append(policies, entry)
+	}
+	sort.Slice(policies, func(i, j int) bool { return policies[i].Email < policies[j].Email })
+	return policies
+}
+
 // A representative's exhausted allowance suspends the data plane, not the
 // customer's access to their existing connection details. Only the browser and
 // its config-file downloads use this; raw/JSON/Clash exports keep their enabled

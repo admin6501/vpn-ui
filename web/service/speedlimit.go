@@ -101,12 +101,13 @@ type speedLimitClient struct {
 	ipLimit   int
 	speedDown *float64 // KB/s, nil = inherit the inbound's rate
 	speedUp   *float64
+	fairUse   *model.FairUsePolicy
 }
 
 // hasSpeedOverride reports whether this client carries a rate of its own in either
 // direction.
 func (c speedLimitClient) hasSpeedOverride() bool {
-	return c.speedDown != nil || c.speedUp != nil
+	return c.speedDown != nil || c.speedUp != nil || c.fairUse != nil
 }
 
 // speedLimitPolicy pairs one inbound's limiter columns with the clients it covers.
@@ -421,7 +422,7 @@ func computeSpeedLimits(policies []speedLimitPolicy, usage map[string]int64, ipM
 			m := merged[c.email]
 			// Keep the same buckets before/after a threshold or traffic reset.
 			// Otherwise existing connections opened before the threshold bypass pacing.
-			m.prepared = m.prepared || down > 0 || up > 0
+			m.prepared = m.prepared || down > 0 || up > 0 || c.fairUse != nil
 			// Same email on several inbounds: minimum non-zero wins, per direction and
 			// independently. The bucket is per email, so per-(email, inbound) rates would
 			// hand a user on two inbounds twice their intended bandwidth.
@@ -434,9 +435,14 @@ func computeSpeedLimits(policies []speedLimitPolicy, usage map[string]int64, ipM
 			// "Limit After" stays the INBOUND's, and an override is armed by it like
 			// any other rate. A per-client threshold was deliberately not added: it is
 			// a quota rule, and the account already has exactly one quota.
-			if speedLimitArmed(p.inbound, usage[c.email]) {
+			used := usage[c.email]
+			if speedLimitArmed(p.inbound, used) {
 				m.down = minNonZero(m.down, down)
 				m.up = minNonZero(m.up, up)
+			}
+			if fair := c.fairUse; fair != nil && used >= fair.ThresholdBytes {
+				m.down = minNonZero(m.down, kbpsToBps(fair.DownKBps))
+				m.up = minNonZero(m.up, kbpsToBps(fair.UpKBps))
 			}
 			// "Limit After" is deliberately not consulted for the cap: it is a
 			// concurrency rule, not a quota, so it applies from the first connection.
@@ -527,10 +533,12 @@ func loadSpeedLimitPolicies() []speedLimitPolicy {
 	// InboundService.GetClients: every protocol stores its accounts under settings.clients
 	// with an email, so this needs no per-protocol knowledge and pulls in no service.
 	type clientEntry struct {
-		Email          string   `json:"email"`
-		LimitIP        int      `json:"limitIp"`
-		SpeedLimitDown *float64 `json:"speedLimitDown"` // nil = inherit the inbound's rate
-		SpeedLimitUp   *float64 `json:"speedLimitUp"`
+		FairUse        *model.FairUsePolicy `json:"fairUse"`
+		TotalGB        int64                `json:"totalGB"`
+		Email          string               `json:"email"`
+		LimitIP        int                  `json:"limitIp"`
+		SpeedLimitDown *float64             `json:"speedLimitDown"` // nil = inherit the inbound's rate
+		SpeedLimitUp   *float64             `json:"speedLimitUp"`
 	}
 	type settingsJSON struct {
 		Clients []clientEntry `json:"clients"`
@@ -572,6 +580,9 @@ func loadSpeedLimitPolicies() []speedLimitPolicy {
 				email: c.Email, ipLimit: c.LimitIP,
 				speedDown: c.SpeedLimitDown, speedUp: c.SpeedLimitUp,
 			}
+			if validateFairUse(c.FairUse, c.TotalGB) == nil {
+				client.fairUse = c.FairUse
+			}
 			clients = append(clients, client)
 			if c.LimitIP > 0 {
 				contributes = true
@@ -600,7 +611,7 @@ const speedLimitOverrideMarker = "speedLimit"
 // without parsing it. Conservative in the only direction that is safe: "no" is a proof
 // (the key is not in the bytes), "yes" is a guess that costs one json.Unmarshal.
 func mayCarrySpeedOverride(settings string) bool {
-	return strings.Contains(settings, speedLimitOverrideMarker)
+	return strings.Contains(settings, speedLimitOverrideMarker) || strings.Contains(settings, `"fairUse"`)
 }
 
 // loadSpeedLimitUsage returns cumulative up+down per email.
