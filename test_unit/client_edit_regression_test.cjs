@@ -49,7 +49,7 @@ console.log('Speed units preserve limits, inheritance and unlimited state');
 const entryFor = method('entryFor(protocol, email, inboundId)').entryFor;
 const durationDays = Object.getOwnPropertyDescriptor(method('get durationDays()'), 'durationDays');
 const renewalForm = {
-  client:{id:'keep-uuid',password:'keep-password',enable:true}, storedBy:{},
+  client:{id:'keep-uuid',password:'keep-password',enable:true}, storedBy:{}, fairUse:{enabled:false},
   isEdit:false,daysTouched:false,days:30,durationUnit:'days',quotaBytes:10737418240,
   postedExpiry:()=>Date.now()+30*86400000,postedSpeed:()=>null,postedLimit:()=>null,
 };
@@ -68,3 +68,14 @@ assert.equal(entryFor.call(renewalForm,'vless','customer',1).renewalDuration,7*8
 renewalForm.days=0;
 assert.equal(entryFor.call(renewalForm,'vless','customer',1).renewalDuration,0);
 console.log('Package duration is stored on create and explicit edits, never replaced by remaining days');
+
+const disabledFairUse = entryFor.call(renewalForm, 'vless', 'customer', 1);
+assert.equal(disabledFairUse.fairUse, null);
+renewalForm.quotaBytes = 0;
+renewalForm.fairUse = {enabled:true, threshold:5, down:4, up:2, showOnSub:true};
+const fairUse = entryFor.call(renewalForm, 'vless', 'customer', 1).fairUse;
+assert.equal(fairUse.thresholdBytes, 5 * 1073741824);
+assert.equal(fairUse.downKBps, 4 * 1000000 / 8192);
+assert.equal(fairUse.upKBps, 2 * 1000000 / 8192);
+assert.equal(fairUse.showOnSub, true);
+console.log('Fair-use saves round-trip threshold, independent rates and subscription visibility');
