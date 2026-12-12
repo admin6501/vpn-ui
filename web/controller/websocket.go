@@ -142,6 +142,9 @@ func (w *WebSocketController) writeDevicePump(client *websocket.Client, conn *ws
 	ticker := time.NewTicker(pingPeriod)
 	overviewDeniedSent := false
 	deviceAllowed := func() bool {
+		if deviceID == "" {
+			return true
+		}
 		state, err := session.CheckDevice(database.GetDB(), snapshot.Id, deviceID, time.Now().Unix())
 		return err == nil && (state == session.DeviceOpen || state == session.DeviceNone)
 	}
