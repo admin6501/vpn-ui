@@ -431,17 +431,26 @@
             <a-switch v-model="clientMembershipModal.fairUse.enabled"></a-switch>
           </div>
           <template v-if="clientMembershipModal.fairUse.enabled">
-            <a-row :gutter="12">
-              <a-col :xs="24" :sm="8"><a-form-item label='{{ i18n "fairUse.threshold" }} (GB)'>
+            <!-- Field grid, not a-row/a-form-item: antd's form label is an
+                 inline-block with white-space:nowrap, so in a one-third column
+                 "Download after threshold (Mbps)" and "Upload after threshold
+                 (Mbps)" ran into each other and out of the dialog. Same
+                 .bo-cf-field the rest of this pane uses, in a wrapping grid so
+                 a long label breaks inside its own column in every locale. -->
+            <div class="bo-cf-fairuse">
+              <div class="bo-cf-field">
+                <label>{{ i18n "fairUse.threshold" }} (GB)</label>
                 <a-input-number v-model="clientMembershipModal.fairUse.threshold" :min="0"></a-input-number>
-              </a-form-item></a-col>
-              <a-col :xs="12" :sm="8"><a-form-item label='{{ i18n "fairUse.download" }} (Mbps)'>
+              </div>
+              <div class="bo-cf-field">
+                <label>{{ i18n "fairUse.download" }} (Mbps)</label>
                 <a-input-number v-model="clientMembershipModal.fairUse.down" :min="0"></a-input-number>
-              </a-form-item></a-col>
-              <a-col :xs="12" :sm="8"><a-form-item label='{{ i18n "fairUse.upload" }} (Mbps)'>
+              </div>
+              <div class="bo-cf-field">
+                <label>{{ i18n "fairUse.upload" }} (Mbps)</label>
                 <a-input-number v-model="clientMembershipModal.fairUse.up" :min="0"></a-input-number>
-              </a-form-item></a-col>
-            </a-row>
+              </div>
+            </div>
             <a-checkbox v-model="clientMembershipModal.fairUse.showOnSub">{{ i18n "fairUse.showOnSub" }}</a-checkbox>
             <div class="bo-cf-hint" v-if="!clientMembershipModal.fairUseValid" :style="{color:'var(--error)'}">{{ i18n "fairUse.invalid" }}</div>
           </template>
