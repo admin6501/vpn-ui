@@ -1318,6 +1318,20 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
 .bo-cf-renew-plan .bo-cf-field { display:grid; grid-template-rows:1fr auto; gap:4px; margin:0; }
 .bo-cf-renew-plan .bo-cf-d { grid-column:1 / -1; }
 .bo-cf-renew-plan .ant-input-number { width:100%; }
+/* Fair use's three numeric caps. Auto-fit rather than fixed thirds: the labels
+   are sentences in several locales, and a column that can drop to a full row
+   lets a long one wrap instead of colliding with its neighbour. Each field is
+   its own two-row grid so all three inputs share a baseline even when only one
+   of the labels wraps. */
+.bo-cf-fairuse {
+  display:grid;
+  grid-template-columns:repeat(auto-fit, minmax(min(100%, 170px), 1fr));
+  gap:8px 12px;
+  margin-bottom:14px;
+}
+.bo-cf-fairuse .bo-cf-field { display:grid; grid-template-rows:1fr auto; gap:4px; margin:0; min-width:0; }
+.bo-cf-fairuse .bo-cf-field > label { overflow-wrap:anywhere; }
+.bo-cf-fairuse .ant-input-number { width:100%; }
 .bo-cf-t { font-size:13.5px; color:var(--text); }
 .bo-cf-d { font-size:11.5px; color:var(--text-3); margin-top:2px; }
 
@@ -3107,3 +3121,13 @@ button.bo-renew-status:focus-visible { outline:2px solid currentColor; outline-o
 .device-lock-actions { display: flex; align-items: center; gap: 12px; }
 .device-lock-error { color: var(--error); margin: 8px 0; }
 .panel-lock-button.ant-btn, .panel-lock-button.ant-btn:hover, .panel-lock-button.ant-btn:focus { color: var(--error); }
+
+/* The trusted device list is an ant List, and ant's own .ant-list rule paints
+   the row rgba(0,0,0,.65). That is right on a white card and unreadable on the
+   dark surface, where every spec line (OS, browser, the trust dates and PIN)
+   came out black. Tokens instead: --text-2 matches the grey the row already had
+   in light and stays legible in dark and ultra-dark, --text lifts the account
+   name back to primary so the row still has a heading. Tags and buttons keep
+   their own colours. */
+#trusted-devices .ant-list-item { color:var(--text-2); }
+#trusted-devices .ant-list-item strong { color:var(--text); }
