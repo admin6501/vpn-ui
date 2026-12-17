@@ -78,7 +78,7 @@ echo "== building against ppp $PPP_VER (must match pppd-bundle.sh) =="
 # The project moved off SourceForge; GitLab is the only place 1.0.20 exists, and
 # a GitLab archive is a git snapshot with no ./configure, hence autogen.sh.
 cd /tmp
-wget -q "https://gitlab.com/sstp-project/sstp-client/-/archive/${SSTP_VER}/sstp-client-${SSTP_VER}.tar.gz" -O sstp-client.tar.gz
+wget --no-verbose --timeout=45 --tries=4 --waitretry=5 "https://gitlab.com/sstp-project/sstp-client/-/archive/${SSTP_VER}/sstp-client-${SSTP_VER}.tar.gz" -O sstp-client.tar.gz
 tar xf sstp-client.tar.gz
 cd "sstp-client-${SSTP_VER}"
 ./autogen.sh >/dev/null 2>&1

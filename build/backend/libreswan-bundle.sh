@@ -63,7 +63,7 @@ apk add --no-cache \
 
 # --- fetch source -------------------------------------------------------------
 cd /tmp
-wget -q "https://download.libreswan.org/libreswan-${LIBRESWAN_VER}.tar.gz"
+wget --no-verbose --timeout=45 --tries=4 --waitretry=5 "https://download.libreswan.org/libreswan-${LIBRESWAN_VER}.tar.gz"
 tar xf "libreswan-${LIBRESWAN_VER}.tar.gz"
 cd "libreswan-${LIBRESWAN_VER}"
 
