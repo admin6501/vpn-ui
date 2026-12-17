@@ -94,7 +94,7 @@
 
   --text:#1b2430;          /* 15.65:1 on --surface */
   --text-2:#5a6675;        /*  5.85:1 on --surface */
-  --text-3:#6b7787;        /*  4.55:1 on --surface - see contrast note */
+  --text-3:#606c7a;
 
   /* Brand. --accent is the identity colour and is used for text, borders,
      icons and rings. --accent-strong is ONLY for filled surfaces that carry
@@ -102,6 +102,7 @@
   --accent:#008771;        /*  4.46:1 as text on --surface */
   --accent-strong:#00806b; /*  4.88:1 behind white text */
   --accent-weak:#e2f2ee;
+  --accent-ink:#006854; /* selected labels on tinted surfaces */
   --on-accent:#ffffff;
 
   /* Status scale. RESERVED: these four encode state and nothing else, and
@@ -109,15 +110,14 @@
 
      Values are computed, not picked. Every one clears 4.5:1 as TEXT on this
      surface (ant's stock #52c41a/#faad14 sit near 2:1 and were illegible on
-     the tinted pills this panel uses them in):
-       ok 5.36  warn 5.59  error 6.54  info 4.95  off 4.55
+     the tinted pills this panel uses them in).
      They are also muted relative to ant's defaults so they sit with the
      teal/slate system instead of shouting over it. */
   --ok:#1c7a45;
-  --info:#1f6fd0;
+  --info:#155ca9;
   --warn:#8a6008;
-  --error:#b3261e;
-  --off:#6b7787;
+  --error:#9c201b;
+  --off:var(--text-3);
 
   --ok-weak:rgba(28,122,69,.10);
   --info-weak:rgba(31,111,208,.10);
@@ -152,20 +152,20 @@ body.dark {
 
   --text:rgba(255,255,255,.88);     /* 12.97:1 on --surface */
   --text-2:rgba(255,255,255,.60);   /*  6.68:1 on --surface */
-  --text-3:rgba(255,255,255,.48);   /*  4.81:1 on --surface */
+  --text-3:rgba(255,255,255,.55);
 
   --accent:#1bbf9f;
+  --accent-ink:var(--accent);
   --accent-strong:#1bbf9f;          /* 7.70:1 behind --on-accent; no lift needed */
   --accent-weak:rgba(27,191,159,.14);
   --on-accent:#071a16;
 
-  /* Dark steps of the same reserved scale. Contrast as TEXT on --surface:
-     ok 8.44  warn 7.82  error 5.81  info 6.76  off 5.29 */
+  /* Dark steps of the same reserved scale. */
   --ok:#4fd08d;
-  --info:#6fa8f5;
+  --info:#99caff;
   --warn:#e0a94a;
-  --error:#f2726a;
-  --off:#8593a8;
+  --error:#ff8c82;
+  --off:var(--text-2);
 
   --ok-weak:rgba(79,208,141,.13);
   --info-weak:rgba(111,168,245,.13);
@@ -198,18 +198,19 @@ html[data-theme='ultra-dark'] body.dark {
 
   --text:rgba(255,255,255,.85);
   --text-2:rgba(255,255,255,.58);
-  --text-3:rgba(255,255,255,.48);   /* 5.02:1 on --surface */
+  --text-3:rgba(255,255,255,.55);
 
   --accent:#59cbac;
+  --accent-ink:var(--accent);
   --accent-strong:#59cbac;
   --accent-weak:rgba(89,203,172,.14);
   --on-accent:#06140f;
 
   --ok:#59cbac;
-  --info:#3c89e8;
+  --info:#80baff;
   --warn:#e89a3c;
-  --error:#e84749;
-  --off:#5a5f6b;
+  --error:#ff8488;
+  --off:var(--text-2);
 
   --ok-weak:rgba(89,203,172,.14);
   --info-weak:rgba(60,137,232,.14);

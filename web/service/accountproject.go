@@ -274,6 +274,13 @@ func renderClientEntry(account *model.Account, membership *model.AccountInbound,
 		// read and fail a comparison that is otherwise about meaning.
 		entry[key] = float64(*v)
 	}
+	for key, unit := range map[string]string{"speedLimitDownUnit": account.SpeedLimitDownUnit, "speedLimitUpUnit": account.SpeedLimitUpUnit} {
+		if unit != "" {
+			entry[key] = unit
+		} else {
+			delete(entry, key)
+		}
+	}
 	for key, value := range map[string]*float64{"speedLimitDown": account.SpeedLimitDown, "speedLimitUp": account.SpeedLimitUp} {
 		if value == nil {
 			delete(entry, key)
@@ -709,6 +716,12 @@ func (s *AccountService) upsertAccountFromEntry(tx *gorm.DB, entry map[string]an
 	// the Limits tab posts when the box is emptied. Mentioned-but-null and absent have
 	// to stay different, which is exactly why the test is on PRESENCE and not on the
 	// decoded value.
+	if _, ok := entry["speedLimitDownUnit"]; !ok {
+		updated.SpeedLimitDownUnit = account.SpeedLimitDownUnit
+	}
+	if _, ok := entry["speedLimitUpUnit"]; !ok {
+		updated.SpeedLimitUpUnit = account.SpeedLimitUpUnit
+	}
 	if _, mentioned := entry["speedLimitDown"]; !mentioned {
 		updated.SpeedLimitDown = account.SpeedLimitDown
 	}

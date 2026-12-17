@@ -26,6 +26,8 @@ function method(name) {
     await page.setContent('<div id="renew-test">'+translate(menu+modal)+'</div>');
     await page.addStyleTag({path:'web/assets/ant-design-vue/antd.min.css'});
     for (const path of ['web/assets/vue/vue.min.js','web/assets/ant-design-vue/antd.min.js']) await page.addScriptTag({path});
+    const util = fs.readFileSync('web/assets/js/util/index.js', 'utf8');
+    await page.addScriptTag({content: util.slice(util.indexOf('class RandomUtil'), util.indexOf('\nclass ', util.indexOf('class RandomUtil') + 6))});
     await page.addScriptTag({content:translate(`
       const themeSwitcher={currentTheme:'light'};
       const fixture={posts:[],reject:false,hold:null,reloads:0,balances:0};
@@ -56,7 +58,11 @@ function method(name) {
     assert.equal(await page.evaluate(()=>fixture.posts.length),1,'double click sent a duplicate renewal');
     await page.evaluate(()=>{finishRenew();fixture.hold=null});
     await page.waitForFunction(()=>!app.renewal.visible);
-    assert.deepEqual(await page.evaluate(()=>fixture.posts[0]),{path:'/panel/api/inbounds/renewClient/Renew%20Customer',body:{renewalDuration:2592000000}});
+    const posted = await page.evaluate(() => fixture.posts[0]);
+    assert.equal(posted.path, '/panel/api/inbounds/renewClient/Renew%20Customer');
+    assert.equal(posted.body.renewalDuration, 2592000000);
+    assert.equal(posted.body.renewalRevision, 0);
+    assert.match(posted.body.renewalOperation, /^[0-9a-f-]{36}$/);
     assert.equal(await page.evaluate(()=>fixture.reloads),1);
     assert.equal(await page.evaluate(()=>fixture.balances),1);
 

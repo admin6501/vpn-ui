@@ -2601,8 +2601,13 @@ func (t *Tgbot) sendServerUsage() string {
 	return info
 }
 
-// prepareServerUsageInfo prepares the server usage information string.
+// prepareServerUsageInfo includes the hostname for standalone usage messages.
 func (t *Tgbot) prepareServerUsageInfo() string {
+	return t.I18nBot("tgbot.messages.hostname", "Hostname=="+html.EscapeString(hostname)) + t.prepareServerUsageStats()
+}
+
+// prepareServerUsageStats omits the hostname so reports can provide their own heading.
+func (t *Tgbot) prepareServerUsageStats() string {
 	// Check if we have cached data first
 	if cachedStats, found := t.getCachedServerStats(); found {
 		return cachedStats
@@ -2619,7 +2624,6 @@ func (t *Tgbot) prepareServerUsageInfo() string {
 	}
 	onlines := t.inboundService.GetOnlineClients()
 
-	info += t.I18nBot("tgbot.messages.hostname", "Hostname=="+hostname)
 	info += t.I18nBot("tgbot.messages.version", "Version=="+config.GetVersion())
 	info += t.I18nBot("tgbot.messages.xrayVersion", "XrayVersion=="+fmt.Sprint(t.lastStatus.Xray.Version))
 

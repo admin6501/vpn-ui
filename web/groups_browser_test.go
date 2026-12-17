@@ -15,6 +15,8 @@ import (
 	"github.com/op/go-logging"
 	"github.com/pelletier/go-toml/v2"
 	"golang.org/x/text/language"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 	"html/template"
 	"net/http"
 	"net/http/httptest"
@@ -81,7 +83,7 @@ func TestGroupsBrowserRuntime(t *testing.T) {
 			if err := db.Create(&third).Error; err != nil {
 				t.Fatal(err)
 			}
-			role := model.RepresentativeRole{Name: "Historic representative", Permissions: `{"users":{"read":{"scope":1},"create":true,"update":{"scope":1}},"system":{"read":true}}`, Limits: `{}`, Features: `{}`, Access: `{"allowed_group_ids":[]}`}
+			role := model.RepresentativeRole{Name: "Historic representative", Permissions: `{"users":{"read":{"scope":1},"create":true,"update":{"scope":1}},"system":{"read":true}}`, Limits: `{}`, Features: `{}`, Access: `{}`}
 			if err := db.Create(&role).Error; err != nil {
 				t.Fatal(err)
 			}
@@ -137,9 +139,26 @@ func TestGroupsBrowserRuntime(t *testing.T) {
 				c.Next()
 			})
 			r.POST("/test/fixtures/representative", func(c *gin.Context) {
-				err := db.Create(&model.ResellerClient{UserId: representative.Id, Email: "new-group-user", InboundId: inbounds[0].Id}).Error
+				err := db.Transaction(func(tx *gorm.DB) error {
+					var account model.Account
+					if err := tx.Where("email = ?", "new-group-user").First(&account).Error; err != nil {
+						return err
+					}
+					var groups []int
+					if err := tx.Model(&model.AccountGroup{}).Where("account_id = ?", account.Id).Pluck("group_id", &groups).Error; err != nil {
+						return err
+					}
+					for _, id := range groups {
+						if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&model.RepresentativeGroupAccess{UserID: representative.Id, GroupID: id}).Error; err != nil {
+							return err
+						}
+					}
+					return tx.Create(&model.ResellerClient{
+						UserId: representative.Id, Email: account.Email, InboundId: inbounds[0].Id,
+					}).Error
+				})
 				if err != nil {
-					c.JSON(500, gin.H{"success": false})
+					c.JSON(500, gin.H{"success": false, "error": err.Error()})
 					return
 				}
 				c.JSON(200, gin.H{"success": true})

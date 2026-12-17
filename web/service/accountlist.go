@@ -126,13 +126,15 @@ type AccountRow struct {
 	// LimitIP above is the IP-limit override and is deliberately NOT one of these: it
 	// is a plain int that predates the feature, where 0 already means "inherit" (see
 	// resolveIPLimit).
-	FairUse           *model.FairUsePolicy    `json:"fairUse"`
-	SpeedLimitDown    *float64                `json:"speedLimitDown"`
-	SpeedLimitUp      *float64                `json:"speedLimitUp"`
-	UserLimitOverride *int                    `json:"userLimitOverride"`
-	Up                int64                   `json:"up"`
-	Down              int64                   `json:"down"`
-	Memberships       []AccountMembershipView `json:"memberships"`
+	SpeedLimitDownUnit string                  `json:"speedLimitDownUnit,omitempty"`
+	SpeedLimitUpUnit   string                  `json:"speedLimitUpUnit,omitempty"`
+	FairUse            *model.FairUsePolicy    `json:"fairUse"`
+	SpeedLimitDown     *float64                `json:"speedLimitDown"`
+	SpeedLimitUp       *float64                `json:"speedLimitUp"`
+	UserLimitOverride  *int                    `json:"userLimitOverride"`
+	Up                 int64                   `json:"up"`
+	Down               int64                   `json:"down"`
+	Memberships        []AccountMembershipView `json:"memberships"`
 	// Credentials is set only when Memberships is empty. See AccountCredentials.
 	Credentials *AccountCredentials `json:"credentials,omitempty"`
 	// OwnedByReseller is the reseller's user id, or 0 for a house account. Shown
@@ -318,6 +320,7 @@ func (s *AccountService) listAccounts(user *model.User, page, size int, search, 
 			AutoRenewLimit: account.AutoRenewLimit, AutoRenewCount: account.AutoRenewCount,
 			AutoRenewQuota: account.AutoRenewQuota, AutoRenewDuration: account.AutoRenewDuration,
 			Reset: account.Reset, LimitIP: account.LimitIP, TgID: account.TgID,
+			SpeedLimitDownUnit: account.SpeedLimitDownUnit, SpeedLimitUpUnit: account.SpeedLimitUpUnit,
 			FairUse: account.FairUse, SpeedLimitDown: account.SpeedLimitDown, SpeedLimitUp: account.SpeedLimitUp,
 			UserLimitOverride: account.UserLimitOverride,
 			Memberships:       mine, OwnedByReseller: owner[key],

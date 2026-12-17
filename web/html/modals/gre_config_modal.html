@@ -12,7 +12,7 @@
          :closable="!greConfigModal.saving" :keyboard="!greConfigModal.saving" :mask-closable="false" :footer="null" width="720px" class="gre-cfg-modal">
   <a-spin :spinning="greConfigModal.loading">
     <div v-if="!greConfigModal.loading && greConfigModal.peers.length === 0"
-         :style="{ padding: '24px 0', textAlign: 'center', color: '#888' }">
+         :style="{ padding: '24px 0', textAlign: 'center', color: 'var(--text-2)' }">
       {{ i18n "pages.interface.thisAccountHasNoPeerSlotsYetAdd" }}
     </div>
     <div v-for="(peer, index) in greConfigModal.peers" :key="index" class="gre-cfg-peer">
@@ -21,19 +21,19 @@
       </a-divider>
       <a-row :gutter="8" :style="{ marginBottom: '8px' }">
         <a-col :xs="24" :md="12" :style="{ marginBottom: '8px' }">
-          <div :style="{ marginBottom: '4px', color: '#888' }">{{ i18n "pages.interface.serverAddressTheirRemote" }}</div>
+          <div :style="{ marginBottom: '4px', color: 'var(--text-2)' }">{{ i18n "pages.interface.serverAddressTheirRemote" }}</div>
           <a-input :value="peer.serverIp" read-only @click="copy(peer.serverIp)"></a-input>
         </a-col>
         <a-col :xs="24" :md="12" :style="{ marginBottom: '8px' }">
-          <div :style="{ marginBottom: '4px', color: '#888' }">{{ i18n "pages.interface.theirTunnelAddress" }}</div>
+          <div :style="{ marginBottom: '4px', color: 'var(--text-2)' }">{{ i18n "pages.interface.theirTunnelAddress" }}</div>
           <a-input :value="peer.innerIp" read-only @click="copy(peer.innerIp)"></a-input>
         </a-col>
         <a-col :xs="24" :md="12" :style="{ marginBottom: '8px' }">
-          <div :style="{ marginBottom: '4px', color: '#888' }">{{ i18n "pages.interface.gatewayTheirDefaultRoute" }}</div>
+          <div :style="{ marginBottom: '4px', color: 'var(--text-2)' }">{{ i18n "pages.interface.gatewayTheirDefaultRoute" }}</div>
           <a-input :value="peer.gatewayIp" read-only @click="copy(peer.gatewayIp)"></a-input>
         </a-col>
         <a-col :xs="24" :md="12" :style="{ marginBottom: '8px' }">
-          <div :style="{ marginBottom: '4px', color: '#888' }">{{ i18n "pages.inboundForm.greRouterPublicIP" }}</div>
+          <div :style="{ marginBottom: '4px', color: 'var(--text-2)' }">{{ i18n "pages.inboundForm.greRouterPublicIP" }}</div>
           <a-input
             v-model.trim="peer.draftIp"
             :disabled="!greConfigModal.canEdit || greConfigModal.saving"
@@ -72,7 +72,7 @@
         message="{{ i18n "pages.interfaceExtra.ipsecOptionalBothEncryptedAndBareGREAre" }}"
       ></a-alert>
       <a-form-item v-if="peer.ipsecPsk" :style="{ marginBottom: '8px' }">
-        <div :style="{ marginBottom: '4px', color: '#888' }">{{ i18n "pages.xray.outbound.vpnOutIpsecPsk" }}</div>
+        <div :style="{ marginBottom: '4px', color: 'var(--text-2)' }">{{ i18n "pages.xray.outbound.vpnOutIpsecPsk" }}</div>
         <a-input :value="peer.ipsecPsk" read-only @click="copy(peer.ipsecPsk)"></a-input>
       </a-form-item>
 
@@ -112,7 +112,7 @@
       <!-- One section per platform rather than a single blob: the customer runs exactly one
            of them, and RouterOS syntax pasted into a shell (or the reverse) fails in ways
            that look like the tunnel is broken. -->
-      <div :style="{ marginBottom: '4px', color: '#888' }">
+      <div :style="{ marginBottom: '4px', color: 'var(--text-2)' }">
         {{ i18n "pages.interface.mikrotikRouterOSSetupClickToCopy" }}
       </div>
       <a-textarea
@@ -128,7 +128,7 @@
         @click="download(peer, 'mikrotik')"
       >{{ i18n "pages.interface.downloadTxt" }}</a-button>
 
-      <div :style="{ margin: '16px 0 4px', color: '#888' }">
+      <div :style="{ margin: '16px 0 4px', color: 'var(--text-2)' }">
         {{ i18n "pages.interface.linuxSetupClickToCopy" }}
       </div>
       <a-textarea

@@ -20,7 +20,7 @@
                 :style="{ marginBottom: '4px' }"
             ></a-input>
         </template>
-        <span v-else :style="{ color: '#888' }">{{ i18n "pages.inboundForm.assignedAutomaticallyOnSave" }}</span>
+        <span v-else :style="{ color: 'var(--text-2)' }">{{ i18n "pages.inboundForm.assignedAutomaticallyOnSave" }}</span>
     </a-form-item>
     <a-form-item label="DNS 1">
         <a-input v-model.trim="inbound.settings.dns1" placeholder="8.8.8.8"></a-input>

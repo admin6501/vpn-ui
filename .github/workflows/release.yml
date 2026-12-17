@@ -3,9 +3,9 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: Publish the verified assets to v1.0.0
+        description: Publish the verified assets to v1.0.1
         required: true
-        default: true
+        default: false
         type: boolean
       verified_run:
         description: Successful release run ID to publish without building again
@@ -42,6 +42,8 @@ jobs:
       - name: Build all portable VPN backends
         if: steps.backend-cache.outputs.cache-hit != 'true'
         run: bash build/backend/build.sh ${{ matrix.arch }}
+      - name: Verify daemon bundle including cache hits
+        run: bash build/backend/check-bundle.sh "backend/bin/${{ matrix.arch }}"
       - name: Save portable VPN backends after build
         if: steps.backend-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
@@ -68,23 +70,17 @@ jobs:
         run: |
           mkdir -p dist
           CGO_ENABLED=1 go build -tags netgo,osusergo -trimpath -ldflags='-s -w -linkmode external -extldflags "-static"' -o dist/vpn-ui-${{ matrix.arch }} .
-          test "$(dist/vpn-ui-${{ matrix.arch }} -v)" = "1.0.0"
+          test "$(dist/vpn-ui-${{ matrix.arch }} -v)" = "1.0.1"
           CGO_ENABLED=1 go build -tags netgo,osusergo -trimpath -ldflags='-s -w -linkmode external -extldflags "-static"' -o dist/vpn-ui-node-${{ matrix.arch }} ./cmd/vpn-ui-node
-          test "$(dist/vpn-ui-node-${{ matrix.arch }} -v)" = "1.0.0"
+          test "$(dist/vpn-ui-node-${{ matrix.arch }} -v)" = "1.0.1"
           file dist/vpn-ui-${{ matrix.arch }} dist/vpn-ui-node-${{ matrix.arch }}
           go test ./corebundle -run TestExtractXray -count=1
-      - name: Package migration and checksums
+      - name: Package installers and checksums
         run: |
-          mkdir -p dist/migration
-          cp migration/migrate.sh migration/convert.py migration/preflight.py migration/INSTALL-MIGRATION.fa.md migration/install.sh migration/config.json migration/diagnose.py migration/repair.py migration/repair.sh dist/migration/
-          test ! -e dist/migration/vpn-ui-custom
-          test ! -e dist/migration/pasarguard-db
-          cd dist/migration
-          zip -q ../vpn-ui-auto-migration.zip *
-          cd ..
+          cd dist
           cp ../install-offline.sh ../install-node.sh .
           bash -n install-offline.sh install-node.sh
-          sha256sum vpn-ui-${{ matrix.arch }} vpn-ui-node-${{ matrix.arch }} vpn-ui-auto-migration.zip install-offline.sh install-node.sh > SHA256SUMS
+          sha256sum vpn-ui-${{ matrix.arch }} vpn-ui-node-${{ matrix.arch }} install-offline.sh install-node.sh > SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
           name: release-${{ matrix.arch }}
@@ -331,7 +327,7 @@ jobs:
       actions: read
       contents: write
     concurrency:
-      group: vpn-ui-v1.0.0-publish
+      group: vpn-ui-v1.0.1-publish
       cancel-in-progress: false
     runs-on: ubuntu-24.04
     steps:
@@ -363,5 +359,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cd dist
-          sha256sum vpn-ui-amd64 vpn-ui-arm64 vpn-ui-node-amd64 vpn-ui-node-arm64 vpn-ui-auto-migration.zip install-offline.sh install-node.sh > SHA256SUMS
-          gh release upload v1.0.0 vpn-ui-amd64 vpn-ui-arm64 vpn-ui-node-amd64 vpn-ui-node-arm64 vpn-ui-auto-migration.zip install-offline.sh install-node.sh SHA256SUMS --clobber --repo "$GITHUB_REPOSITORY"
+          sha256sum vpn-ui-amd64 vpn-ui-arm64 vpn-ui-node-amd64 vpn-ui-node-arm64 install-offline.sh install-node.sh > SHA256SUMS
+          gh release create v1.0.1 vpn-ui-amd64 vpn-ui-arm64 vpn-ui-node-amd64 vpn-ui-node-arm64 install-offline.sh install-node.sh SHA256SUMS --target "$GITHUB_SHA" --title "VPN-UI v1.0.1" --notes "Trusted Devices theme, Fair Usage layout and speed units, panel theme consistency, and Telegram localization and backup hostname fixes." --latest --repo "$GITHUB_REPOSITORY"

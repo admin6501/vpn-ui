@@ -21,7 +21,7 @@
         <a-icon slot="addonAfter" type="copy" :style="{ cursor: 'pointer' }" @click="copy(subLink)"></a-icon>
       </a-input>
       <template v-if="subJsonLink">
-        <div :style="{ color: '#888', fontSize: '12px', margin: '12px 0 4px' }">
+        <div :style="{ color: 'var(--text-2)', fontSize: '12px', margin: '12px 0 4px' }">
           {{ i18n "pages.settings.subSettings" }} Json
         </div>
         <a-input :value="subJsonLink" read-only

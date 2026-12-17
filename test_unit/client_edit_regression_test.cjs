@@ -30,10 +30,16 @@ const protocols = online.onlineProtocols.call({row:{},app:{membershipOnline:(r)=
 assert.equal(JSON.stringify(protocols), '["trojan"]');
 console.log('Client quota round trips, editable identity, and online protocol evidence passed');
 
-const speed = {limitDown:'12345',limitDownUnit:'KB/s', ...method('speedFactor(unit)'), ...method('setSpeedUnit(field, unit)'), ...method('postedSpeed(field)')};
+const speed = {limitDown:'12345',limitDownUnit:'KB/s', ...method('speedFactor(unit)'), ...method('setSpeedUnit(field, unit, rates = this)'), ...method('postedSpeed(field, rates = this)')};
 for (const unit of ['Mbps','MB/s','KB/s']) {
   speed.setSpeedUnit('limitDown',unit);
   assert.equal(speed.postedSpeed('limitDown'),12345);
+}
+for (const [mb, mbps] of [[1,8],[5,40],[12.5,100]]) {
+  speed.limitDown=String(mb); speed.limitDownUnit='MB/s';
+  assert.equal(speed.postedSpeed('limitDown')*1024,mb*1000000);
+  speed.setSpeedUnit('limitDown','Mbps');
+  assert.equal(Number(speed.limitDown),mbps);
 }
 speed.limitDown='10'; speed.limitDownUnit='Mbps';
 assert.equal(speed.postedSpeed('limitDown'),1220.703125);
@@ -51,7 +57,7 @@ const durationDays = Object.getOwnPropertyDescriptor(method('get durationDays()'
 const renewalForm = {
   client:{id:'keep-uuid',password:'keep-password',enable:true}, storedBy:{}, fairUse:{enabled:false},
   isEdit:false,daysTouched:false,days:30,durationUnit:'days',quotaBytes:10737418240,
-  postedExpiry:()=>Date.now()+30*86400000,postedSpeed:()=>null,postedLimit:()=>null,
+  postedExpiry:()=>Date.now()+30*86400000,postedSpeed:speed.postedSpeed,speedFactor:speed.speedFactor,postedLimit:()=>null,
 };
 Object.defineProperty(renewalForm, 'durationDays', durationDays);
 assert.equal(entryFor.call(renewalForm,'vless','customer',1).renewalDuration,30*86400000);
@@ -72,10 +78,15 @@ console.log('Package duration is stored on create and explicit edits, never repl
 const disabledFairUse = entryFor.call(renewalForm, 'vless', 'customer', 1);
 assert.equal(disabledFairUse.fairUse, null);
 renewalForm.quotaBytes = 0;
-renewalForm.fairUse = {enabled:true, threshold:5, down:4, up:2, showOnSub:true};
+renewalForm.fairUse = {enabled:true, threshold:5, down:'4', downUnit:'Mbps', up:'2', upUnit:'MB/s', showOnSub:true};
 const fairUse = entryFor.call(renewalForm, 'vless', 'customer', 1).fairUse;
 assert.equal(fairUse.thresholdBytes, 5 * 1073741824);
 assert.equal(fairUse.downKBps, 4 * 1000000 / 8192);
-assert.equal(fairUse.upKBps, 2 * 1000000 / 8192);
+assert.equal(fairUse.upKBps, 2 * 1000000 / 1024);
+speed.setSpeedUnit('down', 'KB/s', renewalForm.fairUse);
+speed.setSpeedUnit('up', 'Mbps', renewalForm.fairUse);
+const converted = entryFor.call(renewalForm, 'vless', 'customer', 1).fairUse;
+assert.equal(converted.downKBps, fairUse.downKBps);
+assert.equal(converted.upKBps, fairUse.upKBps);
 assert.equal(fairUse.showOnSub, true);
 console.log('Fair-use saves round-trip threshold, independent rates and subscription visibility');

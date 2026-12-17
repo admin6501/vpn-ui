@@ -10,7 +10,7 @@
          generated client config / QR handles automatically. -->
     <a-collapse :style="{ margin: '10px 0' }">
         <a-collapse-panel header="Obfuscation (AmneziaWG)">
-            <p :style="{ color: '#888', marginBottom: '12px' }">{{ i18n "pages.inboundForm.dpiObfuscationParametersTheseMustMatchOn" }}</p>
+            <p :style="{ color: 'var(--text-2)', marginBottom: '12px' }">{{ i18n "pages.inboundForm.dpiObfuscationParametersTheseMustMatchOn" }}</p>
             <a-row type="flex" :gutter="8">
                 <a-col :xs="12" :md="8" :style="{ marginBottom: '8px' }">
                     <a-tooltip title="{{ i18n "pages.interface.junkPacketCountSentBeforeTheHandshake" }}">
@@ -114,7 +114,7 @@
                 :style="{ marginBottom: '4px' }"
             ></a-input>
         </template>
-        <span v-else :style="{ color: '#888' }">{{ i18n "pages.inboundForm.assignedAutomaticallyOnSave" }}</span>
+        <span v-else :style="{ color: 'var(--text-2)' }">{{ i18n "pages.inboundForm.assignedAutomaticallyOnSave" }}</span>
     </a-form-item>
     <a-form-item label="DNS 1">
         <a-input v-model.trim="inbound.settings.dns1" placeholder="1.1.1.1"></a-input>

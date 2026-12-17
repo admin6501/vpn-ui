@@ -431,17 +431,38 @@
             <a-switch v-model="clientMembershipModal.fairUse.enabled"></a-switch>
           </div>
           <template v-if="clientMembershipModal.fairUse.enabled">
-            <a-row :gutter="12">
-              <a-col :xs="24" :sm="8"><a-form-item label='{{ i18n "fairUse.threshold" }} (GB)'>
-                <a-input-number v-model="clientMembershipModal.fairUse.threshold" :min="0"></a-input-number>
-              </a-form-item></a-col>
-              <a-col :xs="12" :sm="8"><a-form-item label='{{ i18n "fairUse.download" }} (Mbps)'>
-                <a-input-number v-model="clientMembershipModal.fairUse.down" :min="0"></a-input-number>
-              </a-form-item></a-col>
-              <a-col :xs="12" :sm="8"><a-form-item label='{{ i18n "fairUse.upload" }} (Mbps)'>
-                <a-input-number v-model="clientMembershipModal.fairUse.up" :min="0"></a-input-number>
-              </a-form-item></a-col>
-            </a-row>
+            <div class="bo-cf-fair-use">
+              <div class="bo-cf-field">
+                <label for="fair-use-threshold">{{ i18n "fairUse.threshold" }} <bdi>(GB)</bdi></label>
+                <a-input-number id="fair-use-threshold" v-model="clientMembershipModal.fairUse.threshold" :min="0"></a-input-number>
+              </div>
+              <div class="bo-cf-field">
+                <label for="fair-use-down">{{ i18n "fairUse.download" }}</label>
+                <a-input id="fair-use-down" v-model.trim="clientMembershipModal.fairUse.down" inputmode="decimal">
+                  <a-select slot="addonAfter" :value="clientMembershipModal.fairUse.downUnit"
+                    aria-label='{{ i18n "fairUse.download" }}' :dropdown-class-name="themeSwitcher.currentTheme"
+                    @change="unit => clientMembershipModal.setSpeedUnit('down', unit, clientMembershipModal.fairUse)"
+                    :style="{width: '84px'}">
+                    <a-select-option value="KB/s">KB/s</a-select-option>
+                    <a-select-option value="MB/s">MB/s</a-select-option>
+                    <a-select-option value="Mbps">Mbps</a-select-option>
+                  </a-select>
+                </a-input>
+              </div>
+              <div class="bo-cf-field">
+                <label for="fair-use-up">{{ i18n "fairUse.upload" }}</label>
+                <a-input id="fair-use-up" v-model.trim="clientMembershipModal.fairUse.up" inputmode="decimal">
+                  <a-select slot="addonAfter" :value="clientMembershipModal.fairUse.upUnit"
+                    aria-label='{{ i18n "fairUse.upload" }}' :dropdown-class-name="themeSwitcher.currentTheme"
+                    @change="unit => clientMembershipModal.setSpeedUnit('up', unit, clientMembershipModal.fairUse)"
+                    :style="{width: '84px'}">
+                    <a-select-option value="KB/s">KB/s</a-select-option>
+                    <a-select-option value="MB/s">MB/s</a-select-option>
+                    <a-select-option value="Mbps">Mbps</a-select-option>
+                  </a-select>
+                </a-input>
+              </div>
+            </div>
             <a-checkbox v-model="clientMembershipModal.fairUse.showOnSub">{{ i18n "fairUse.showOnSub" }}</a-checkbox>
             <div class="bo-cf-hint" v-if="!clientMembershipModal.fairUseValid" :style="{color:'var(--error)'}">{{ i18n "fairUse.invalid" }}</div>
           </template>
@@ -664,7 +685,7 @@
     },
     quotaUnit: 'GB',
     unlimitedTraffic: false,
-    fairUse: {enabled:false, threshold:null, down:null, up:null, showOnSub:false},
+    fairUse: {enabled:false, threshold:null, down:'', up:'', downUnit:'Mbps', upUnit:'Mbps', showOnSub:false},
     days: 0,
     durationUnit: 'days',
     client: {},
@@ -804,10 +825,14 @@
       this.isEdit = !!row;
       this.row = row;
       const fair = row?.fairUse;
+      const downUnit = this.displayUnit(fair?.downUnit, 'Mbps');
+      const upUnit = this.displayUnit(fair?.upUnit, 'Mbps');
       this.fairUse = fair ? {
         enabled: true, threshold: fair.thresholdBytes / 1073741824,
-        down: fair.downKBps * 8192 / 1000000, up: fair.upKBps * 8192 / 1000000, showOnSub: fair.showOnSub,
-      } : {enabled:false, threshold:null, down:null, up:null, showOnSub:false};
+        down: String(fair.downKBps / this.speedFactor(downUnit)),
+        up: String(fair.upKBps / this.speedFactor(upUnit)),
+        downUnit, upUnit, showOnSub: fair.showOnSub,
+      } : {enabled:false, threshold:null, down:'', up:'', downUnit:'Mbps', upUnit:'Mbps', showOnSub:false};
       clientAutoRenew.load(row);
       this.storedBy = storedBy || {};
       this.title = row ? '{{ i18n "pages.clients.editTitle" }}' : '{{ i18n "pages.clients.addTitle" }}';
@@ -844,9 +869,10 @@
         // come back as an EMPTY box rather than as a 0: 0 is a real value in two of
         // these three fields and means unlimited. Number(null) is 0, so the null
         // check cannot be skipped by leaning on the string conversion.
-        this.limitDownUnit = this.limitUpUnit = 'KB/s';
-        this.limitDown = this.storedLimit(row.speedLimitDown);
-        this.limitUp = this.storedLimit(row.speedLimitUp);
+        this.limitDownUnit = this.displayUnit(row.speedLimitDownUnit, 'KB/s');
+        this.limitUpUnit = this.displayUnit(row.speedLimitUpUnit, 'KB/s');
+        this.limitDown = row.speedLimitDown == null ? '' : String(row.speedLimitDown / this.speedFactor(this.limitDownUnit));
+        this.limitUp = row.speedLimitUp == null ? '' : String(row.speedLimitUp / this.speedFactor(this.limitUpUnit));
         this.limitDevices = this.storedLimit(row.userLimitOverride);
       } else {
         this.client = Object.assign(this.blankClient(), {
@@ -876,20 +902,23 @@
     storedLimit(v) {
       return (v === null || v === undefined) ? '' : String(v);
     },
+    displayUnit(unit, fallback) {
+      return ['MB/s', 'Mbps', 'KB/s'].includes(unit) ? unit : fallback;
+    },
     speedFactor(unit) {
-      return unit === 'Mbps' ? 1000000 / 8 / 1024 : unit === 'MB/s' ? 1024 : 1;
+      return unit === 'Mbps' ? 1000000 / 8 / 1024 : unit === 'MB/s' ? 1000000 / 1024 : 1;
     },
-    setSpeedUnit(field, unit) {
-      const text = String(this[field]).trim();
+    setSpeedUnit(field, unit, rates = this) {
+      const text = String(rates[field]).trim();
       if (text !== '' && Number.isFinite(Number(text))) {
-        this[field] = String(Number(text) * this.speedFactor(this[field + 'Unit']) / this.speedFactor(unit));
+        rates[field] = String(Number(text) * this.speedFactor(rates[field + 'Unit']) / this.speedFactor(unit));
       }
-      this[field + 'Unit'] = unit;
+      rates[field + 'Unit'] = unit;
     },
-    postedSpeed(field) {
-      const text = String(this[field]).trim();
+    postedSpeed(field, rates = this) {
+      const text = String(rates[field]).trim();
       if (text === '') return null;
-      const value = Number(text) * this.speedFactor(this[field + 'Unit']);
+      const value = Number(text) * this.speedFactor(rates[field + 'Unit']);
       // Keep invalid and negative input invalid for server-side validation.
       if (!Number.isFinite(value)) return text;
       return value;
@@ -919,9 +948,12 @@
     get quotaBytes() { return this.unlimitedTraffic ? 0 : Math.round((this.totalGb || 0) * (this.quotaUnit === 'MB' ? 1048576 : 1073741824)); },
     get fairUseValid() {
       const fair = this.fairUse;
+      if (!fair.enabled) return true;
       const threshold = Math.round(fair.threshold * 1073741824);
-      return !fair.enabled || (this.quotaBytes === 0 && Number.isSafeInteger(threshold) && threshold > 0
-        && Number.isFinite(fair.down) && Number.isFinite(fair.up) && fair.down > 0 && fair.up > 0);
+      const down = this.postedSpeed('down', fair);
+      const up = this.postedSpeed('up', fair);
+      return this.quotaBytes === 0 && Number.isSafeInteger(threshold) && threshold > 0
+        && Number.isFinite(down) && down > 0 && Number.isFinite(up) && up > 0;
     },
     get usedBytes() { return this.row ? ((this.row.up || 0) + (this.row.down || 0)) : 0; },
     get usedPercent() {
@@ -1390,9 +1422,12 @@
         // on the next open.
         fairUse: this.fairUse.enabled ? {
           thresholdBytes: Math.round(this.fairUse.threshold * 1073741824),
-          downKBps: this.fairUse.down * 1000000 / 8192, upKBps: this.fairUse.up * 1000000 / 8192,
+          downUnit: this.fairUse.downUnit, upUnit: this.fairUse.upUnit,
+          downKBps: this.postedSpeed('down', this.fairUse),
+          upKBps: this.postedSpeed('up', this.fairUse),
           showOnSub: this.fairUse.showOnSub,
         } : null,
+        speedLimitDownUnit: this.limitDownUnit, speedLimitUpUnit: this.limitUpUnit,
         speedLimitDown: this.postedSpeed('limitDown'),
         speedLimitUp: this.postedSpeed('limitUp'),
         userLimitOverride: this.postedLimit(this.limitDevices),

@@ -225,26 +225,13 @@ fi
 #    original build is named here, so a checkout that predates one still picks it
 #    up instead of quietly shipping a binary that is missing a whole protocol.
 #    Each entry is either a .tgz relocatable tree or a flat binary, by its own name.
-BUNDLE_ARTIFACTS=(
-    libreswan-bundle.tgz     # IPsec, ALL_ALGS / MODP1024
-    accel-ppp-bundle.tgz     # SSTP server
-    strongswan-bundle.tgz    # IKEv2
-    telemt                   # MTProto Proxy
-    pptp                     # PPTP client
-    openconnect              # OpenConnect client
-    vpnc-script              # its routing/DNS hook
-    sstpc-bundle.tgz         # SSTP client (a tree: sstpc needs a dlopen'd OpenSSL provider)
-    sstp-pppd-plugin.so      # and the pppd plugin it cannot handshake without
-)
+source "$REPO_ROOT/build/backend/check-bundle.sh"
 bundle_stale=0
 if (( FORCE_BUNDLE )); then
     bundle_stale=1
-elif ! compgen -G "backend/bin/$ARCH/*" > /dev/null 2>&1; then
+elif ! check_vpn_bundle "backend/bin/$ARCH"; then
     bundle_stale=1
 else
-    for a in "${BUNDLE_ARTIFACTS[@]}"; do
-        [[ -f "backend/bin/$ARCH/$a" ]] || { bundle_stale=1; info "bundle artifact missing: $a"; }
-    done
     # Presence is not enough for openvpn: a bundle built before compression was
     # turned on has the file but cannot dial a server that insists on comp-lzo,
     # and an existence-only check would keep that binary forever. --version exits
@@ -272,6 +259,7 @@ elif (( bundle_stale )); then
     step "VPN daemon bundle"
     if (( FORCE_BUNDLE )); then info "--force-bundle: rebuilding regardless of the cache"; fi
     do_run bash build/backend/build.sh "$ARCH"
+    if (( ! DRY_RUN )); then check_vpn_bundle "backend/bin/$ARCH" || exit 1; fi
 else
     ok "VPN daemon bundle already present, skipping"
 fi

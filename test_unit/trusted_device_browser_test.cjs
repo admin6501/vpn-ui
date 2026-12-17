@@ -48,6 +48,19 @@ const { chromium } = require('playwright');
         await second.locator('#panel-lock-now').waitFor();
         const card = page.locator('#trusted-devices .ant-card');
         assert.equal(await card.isVisible(), true);
+        const device = card.locator('.trusted-device-details').first();
+        await device.waitFor();
+        const themeColors = await device.evaluate(el => {
+            const probe = document.createElement('span');
+            el.append(probe);
+            const colors = [['strong', '--text'], ['small', '--text-2']].map(([selector, token]) => {
+                probe.style.color = 'var(' + token + ')';
+                return [getComputedStyle(el.querySelector(selector)).color, getComputedStyle(probe).color];
+            });
+            probe.remove();
+            return colors;
+        });
+        for (const [actual, tokenColor] of themeColors) assert.equal(actual, tokenColor);
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'device card must fit viewport');
 
         const draft = page.locator('input[autocomplete=new-password]');
@@ -75,11 +88,48 @@ const { chromium } = require('playwright');
         await fairUse.getByRole('switch').click();
         const modal = page.locator('.ant-modal').filter({ hasText: fa ? 'مصرف منصفانه' : 'Fair use' });
         assert.equal(await modal.locator('.ant-modal-footer .ant-btn-primary').isDisabled(), true);
+        for (const width of [320, 768, 1280]) {
+            await page.setViewportSize({ width, height: 900 });
+            const fields = await modal.locator('.bo-cf-fair-use label').evaluateAll(labels => labels.map(label => {
+                const range = document.createRange();
+                range.selectNodeContents(label);
+                const field = label.parentElement.getBoundingClientRect();
+                const fits = Array.from(range.getClientRects()).every(rect => rect.left >= field.left - 1 && rect.right <= field.right + 1);
+                const control = label.control;
+                return fits && control?.tagName === 'INPUT' && label.getBoundingClientRect().bottom <= control.getBoundingClientRect().top;
+            }));
+            assert.deepEqual(fields, [true, true, true], 'labels must wrap inside their own field at ' + width + 'px');
+        }
         await page.evaluate(() => {
             Object.assign(clientMembershipModal.fairUse, {threshold: 5, down: 4.2, up: 2.1, showOnSub: true});
         });
-        assert.equal(await modal.locator('.ant-modal-footer .ant-btn-primary').isDisabled(), false);
-        assert.equal(await page.evaluate(() => clientMembershipModal.entryFor('vless', 'test@example.com').fairUse.showOnSub), true);
+        const save = modal.locator('.ant-modal-footer .ant-btn-primary');
+        assert.equal(await save.isDisabled(), false);
+        const postedFairUse = () => page.evaluate(() => clientMembershipModal.entryFor('vless', 'test@example.com').fairUse);
+        const before = await postedFairUse();
+        assert.equal(before.showOnSub, true);
+        const selectors = modal.locator('.bo-cf-fair-use .ant-select');
+        for (const [index, unit] of ['KB/s', 'MB/s'].entries()) {
+            await selectors.nth(index).click();
+            const options = page.locator('.ant-select-dropdown:visible .ant-select-dropdown-menu-item');
+            await options.getByText(unit, { exact: true }).waitFor();
+            assert.deepEqual((await options.allTextContents()).map(text => text.trim()), ['KB/s', 'MB/s', 'Mbps']);
+            await options.getByText(unit, { exact: true }).click();
+        }
+        assert.deepEqual(await postedFairUse(), {...before, downUnit:"KB/s", upUnit:"MB/s"}, 'changing either unit must preserve the configured rates');
+        await modal.locator('#fair-use-up').fill('0');
+        assert.equal(await save.isDisabled(), true);
+        await modal.locator('#fair-use-up').fill('1.5');
+        assert.equal(await save.isDisabled(), false);
+        assert.equal((await postedFairUse()).upKBps, 1500000 / 1024);
+        const reopened = await page.evaluate(async () => {
+            const m = clientMembershipModal;
+            Object.assign(m, {limitDown:'12.5', limitDownUnit:'MB/s', limitUp:'40', limitUpUnit:'Mbps'});
+            const row = JSON.parse(JSON.stringify(m.entryFor('vless','test@example.com',1)));
+            await m.show({row: {...row, memberships:[]}});
+            return [m.limitDown,m.limitDownUnit,m.limitUp,m.limitUpUnit,m.fairUse.up,m.fairUse.upUnit];
+        });
+        assert.deepEqual(reopened,['12.5','MB/s','40','Mbps','1.5','MB/s']);
         assert.deepEqual(errors, []);
         console.log('Trusted devices and fair-use forms passed theme, viewport, lock, reload and input checks');
     } finally {

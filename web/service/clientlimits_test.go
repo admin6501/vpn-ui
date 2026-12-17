@@ -282,3 +282,40 @@ func TestClientSpeedOverrideIgnoresThresholdOfDisabledInboundLimiter(t *testing.
 		t.Fatalf("disabled inbound threshold blocked client rates: %+v", rows)
 	}
 }
+
+func TestClientDecimalSpeedUnitsPersist(t *testing.T) {
+	svc := newAccountsDB(t)
+	const email = "unit@local"
+	in := seedInboundWithClients(t, model.VLESS, 46405, []map[string]any{
+		{"id": "3fa85f64-5717-4562-b3fc-2c963f66afa6", "email": email, "enable": true},
+	})
+	svc.MigrationAccounts()
+	entry := map[string]any{"email": email, "enable": true, "totalGB": float64(0),
+		"speedLimitDown": 12500000.0 / 1024, "speedLimitDownUnit": "MB/s",
+		"speedLimitUp": 5000000.0 / 1024, "speedLimitUpUnit": "Mbps",
+		"fairUse": map[string]any{"thresholdBytes": float64(1024), "downKBps": 5000000.0 / 1024, "upKBps": 1000000.0 / 1024, "downUnit": "MB/s", "upUnit": "Mbps"}}
+	if _, err := svc.SaveAccountWithoutInbound(entry); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.ApplyMembershipsFrom(email, 0, []int{in.Id}, nil, true); err != nil {
+		t.Fatal(err)
+	}
+	a, err := svc.GetAccountByEmail(email)
+	if err != nil || a == nil || a.SpeedLimitDownUnit != "MB/s" || a.SpeedLimitUpUnit != "Mbps" || a.FairUse == nil || a.FairUse.DownUnit != "MB/s" || a.FairUse.UpUnit != "Mbps" {
+		t.Fatalf("units not retained: %v", err)
+	}
+	for _, tc := range []struct{ used, down, up int64 }{{0, 12500000, 5000000}, {1024, 5000000, 1000000}, {0, 12500000, 5000000}} {
+		found := false
+		for _, r := range computeSpeedLimits(loadSpeedLimitPolicies(), map[string]int64{email: tc.used}, nil) {
+			if r.Email == email {
+				found = true
+				if r.DownBps != tc.down || r.UpBps != tc.up {
+					t.Fatalf("at %d bytes: got %d/%d", tc.used, r.DownBps, r.UpBps)
+				}
+			}
+		}
+		if !found {
+			t.Fatal("missing policy")
+		}
+	}
+}

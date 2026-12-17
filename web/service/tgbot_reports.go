@@ -242,7 +242,7 @@ func (t *Tgbot) telegramBackupReport(now time.Time) []string {
 			appendLine("• " + html.EscapeString(string(name)) + " — " + value)
 		}
 	}
-	for _, line := range strings.Split(strings.TrimSpace(t.sendServerUsage()), "\n") {
+	for _, line := range strings.Split(strings.TrimSpace(t.prepareServerUsageStats()), "\n") {
 		line = strings.TrimSpace(line)
 		if line != "" && len(line) < 950 {
 			appendLine(line)

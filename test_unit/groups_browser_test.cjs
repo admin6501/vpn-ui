@@ -122,7 +122,7 @@ const {chromium}=require('playwright');
   assert.deepEqual(await page.evaluate(()=>[clientMembershipModal.totalGb,clientMembershipModal.client.email]),[17,'unsaved-name'],'reset preserves unsaved edits');
   await page.evaluate(()=>clientMembershipModal.close());
   await page.setViewportSize({width:1280,height:900});
-  const ownership=await page.request.post(base+'fixtures/representative');assert.equal(ownership.ok(),true);
+  const ownership=await page.request.post(base+'fixtures/representative');assert.equal(ownership.ok(),true,await ownership.text());
   for (const actor of ['delegate','representative']) {
    await page.setExtraHTTPHeaders({'X-Test-Actor':actor});
    await page.reload({waitUntil:'networkidle'});

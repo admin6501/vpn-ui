@@ -257,7 +257,7 @@
                 <a-select mode="multiple" :dropdown-class-name="themeSwitcher.currentTheme" :style="{ width: '100%' }" v-model="ldapInboundTagList">
                     <a-select-option v-for="opt in inboundOptions" :key="opt.value" :value="opt.value">[[ opt.label ]]</a-select-option>
                 </a-select>
-                <div v-if="inboundOptions.length==0" style="margin-top:6px;color:#999">{{ i18n "pages.interface.noInboundsFoundPleaseCreateOneInInbounds" }}</div>
+                <div v-if="inboundOptions.length==0" style="margin-top:6px;color: var(--text-2)">{{ i18n "pages.interface.noInboundsFoundPleaseCreateOneInInbounds" }}</div>
             </template>
         </a-setting-list-item>
         <a-setting-list-item paddings="small">

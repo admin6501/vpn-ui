@@ -3,7 +3,7 @@
   :closable="true" :mask-closable="true" :class="themeSwitcher.currentTheme" :footer="null" :width="640">
   <a-spin :spinning="sshConfigModal.loading">
     <div v-if="!sshConfigModal.loading && sshConfigModal.configs.length === 0"
-      :style="{ color: '#888', textAlign: 'center', padding: '24px' }">
+      :style="{ color: 'var(--text-2)', textAlign: 'center', padding: '24px' }">
       {{ i18n "pages.interface.noSSHConfigurationIsAvailableForThisAccount" }}
     </div>
     <div v-for="(cfg, index) in sshConfigModal.configs" :key="index" class="ssh-cfg-item">
@@ -13,12 +13,12 @@
       </div>
       <div class="ssh-cfg-body">
         <div class="ssh-cfg-text">
-          <div v-if="cfg.link" :style="{ color: '#888', fontSize: '12px', marginBottom: '4px' }">{{ i18n "pages.interface.shareLinkScanOrImport" }}</div>
+          <div v-if="cfg.link" :style="{ color: 'var(--text-2)', fontSize: '12px', marginBottom: '4px' }">{{ i18n "pages.interface.shareLinkScanOrImport" }}</div>
           <a-input v-if="cfg.link" :value="cfg.link" read-only
             :style="{ fontFamily: 'monospace', fontSize: '12px', marginBottom: '12px' }">
             <a-icon v-if="cfg.link" slot="addonAfter" type="copy" :style="{ cursor: 'pointer' }" @click="copy(cfg.link)"></a-icon>
           </a-input>
-          <div :style="{ color: '#888', fontSize: '12px', marginBottom: '4px' }">{{ i18n "pages.interface.connectionDetails" }}</div>
+          <div :style="{ color: 'var(--text-2)', fontSize: '12px', marginBottom: '4px' }">{{ i18n "pages.interface.connectionDetails" }}</div>
           <a-textarea :value="cfg.plain" read-only :auto-size="{ minRows: 4, maxRows: 12 }"
             :style="{ fontFamily: 'monospace', fontSize: '12px' }"></a-textarea>
           <a-space :style="{ marginTop: '8px' }">
@@ -30,7 +30,7 @@
             </a-button>
           </a-space>
 
-          <div :style="{ color: '#888', fontSize: '12px', margin: '12px 0 4px' }">{{ i18n "pages.interface.singBoxOutbound" }}</div>
+          <div :style="{ color: 'var(--text-2)', fontSize: '12px', margin: '12px 0 4px' }">{{ i18n "pages.interface.singBoxOutbound" }}</div>
           <a-textarea :value="cfg.singbox" read-only :auto-size="{ minRows: 6, maxRows: 20 }"
             :style="{ fontFamily: 'monospace', fontSize: '12px' }"></a-textarea>
           <a-space :style="{ marginTop: '8px' }">

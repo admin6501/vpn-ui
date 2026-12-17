@@ -26,7 +26,7 @@
                 :style="{ marginBottom: '4px' }"
             ></a-input>
         </template>
-        <span v-else :style="{ color: '#888' }">{{ i18n "pages.inboundForm.assignedAutomaticallyOnSave" }}</span>
+        <span v-else :style="{ color: 'var(--text-2)' }">{{ i18n "pages.inboundForm.assignedAutomaticallyOnSave" }}</span>
     </a-form-item>
     <a-form-item>
         <template slot="label">
@@ -42,7 +42,7 @@
             :max="1500"
             style="width: 110px"
         ></a-input-number>
-        <span :style="{ marginLeft: '8px', color: '#888' }">{{ i18n "pages.inboundForm.0KernelDefault" }}</span>
+        <span :style="{ marginLeft: '8px', color: 'var(--text-2)' }">{{ i18n "pages.inboundForm.0KernelDefault" }}</span>
     </a-form-item>
     <a-form-item>
         <template slot="label">
@@ -72,7 +72,7 @@
             @change="inbound.settings.userLimit = Math.max(0, Math.min(64, Math.floor($event || 0)))"
             :min="0" :max="64" :step="1" :precision="0" style="width: 90px"
         ></a-input-number>
-        <span :style="{ marginLeft: '8px', color: '#888' }">{{ i18n "pages.inboundForm.peerRouters" }}</span>
+        <span :style="{ marginLeft: '8px', color: 'var(--text-2)' }">{{ i18n "pages.inboundForm.peerRouters" }}</span>
     </a-form-item>
     <a-form-item>
         <template slot="label">
@@ -142,7 +142,7 @@
             </a-tooltip>
         </template>
         <a-switch v-model="inbound.settings.fouEnable"></a-switch>
-        <span :style="{ marginLeft: '8px', color: '#888' }">{{ i18n "pages.inboundForm.udpEncapsulation" }}</span>
+        <span :style="{ marginLeft: '8px', color: 'var(--text-2)' }">{{ i18n "pages.inboundForm.udpEncapsulation" }}</span>
     </a-form-item>
     <a-form-item v-if="inbound.settings.fouEnable">
         <template slot="label">

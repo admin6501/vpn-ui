@@ -3,7 +3,7 @@
   :closable="true" :mask-closable="true" :class="themeSwitcher.currentTheme" :footer="null" :width="640">
   <a-spin :spinning="wgcConfigModal.loading">
     <div v-if="!wgcConfigModal.loading && wgcConfigModal.devices.length === 0"
-      :style="{ color: '#888', textAlign: 'center', padding: '24px' }">
+      :style="{ color: 'var(--text-2)', textAlign: 'center', padding: '24px' }">
       {{ i18n "pages.interface.noWireGuardConfigurationIsAvailableForThisAccount" }}
     </div>
     <div v-for="(dev, index) in wgcConfigModal.devices" :key="index" class="wg-cfg-device">

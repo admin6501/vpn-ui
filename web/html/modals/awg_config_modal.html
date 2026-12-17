@@ -3,7 +3,7 @@
   :closable="true" :mask-closable="true" :class="themeSwitcher.currentTheme" :footer="null" :width="640">
   <a-spin :spinning="awgConfigModal.loading">
     <div v-if="!awgConfigModal.loading && awgConfigModal.devices.length === 0"
-      :style="{ color: '#888', textAlign: 'center', padding: '24px' }">
+      :style="{ color: 'var(--text-2)', textAlign: 'center', padding: '24px' }">
       {{ i18n "pages.interface.noAmneziaWGConfigurationIsAvailableForThisAccount" }}
     </div>
     <div v-for="(dev, index) in awgConfigModal.devices" :key="index" class="wg-cfg-device">
