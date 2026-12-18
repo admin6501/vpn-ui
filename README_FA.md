@@ -145,7 +145,7 @@ cd vpn-ui
 
 از نسخهٔ Go در `go.mod` و ساب‌ماژول‌ها/اصلاحات امنیتی قفل‌شده استفاده کنید. ریلیز کامل باید هسته‌ها، سرویس‌ها و همهٔ geodata را بسازد؛ حذف بسته‌ها باینری توسعه تولید می‌کند. ساخت به وابستگی آنلاین، ابزار C و ابزار سرویس‌ها از جمله Docker در موارد لازم نیاز دارد. ACME با وجود ابزار همراه باز هم اینترنت می‌خواهد.
 
-فرایند ریلیز هر دو معماری بومی، حسابداری و مجوز، مسیر واقعی Xray/نود، نصب/آپدیت آفلاین و رفتار مرورگر در زبان‌های پشتیبانی‌شده را بررسی می‌کند. ماتریس جداگانهٔ Incus به میزبان VM آماده و دسترسی ویژه و اینترنت نیاز دارد؛ وجودش به معنی اجرای دوبارهٔ همهٔ ردیف‌ها نیست. [آزمون‌ها](#guide-docs-v1-0-0-panel-update-fa-md)، [فهرست راهنماها](#documentation)، [API](api-reference.md) و [فرایند انتشار](.github/workflows/release.yml).
+فرایند ریلیز هر دو معماری بومی، حسابداری و مجوز، مسیر واقعی Xray/نود، نصب/آپدیت آفلاین و رفتار مرورگر در زبان‌های پشتیبانی‌شده را بررسی می‌کند. ماتریس جداگانهٔ Incus به میزبان VM آماده و دسترسی ویژه و اینترنت نیاز دارد؛ وجودش به معنی اجرای دوبارهٔ همهٔ ردیف‌ها نیست. [آزمون‌ها](.github/workflows/panel-regression.yml)، [فهرست راهنماها](#documentation)، [API](api-reference.md) و [فرایند انتشار](.github/workflows/release.yml).
 
 ## مجوز
 
@@ -168,8 +168,7 @@ curl -fsSL https://raw.githubusercontent.com/admin6501/vpn-ui/main/scripts/insta
 
 ## راهنمای گزینه‌های پنل
 
-هر عنوان را باز کنید تا کاربرد گزینه‌های همان بخش را ببینید. گزینه‌های قابل مشاهده به دسترسی حساب، نوع پروتکل و محل اجرای سرویس بستگی دارند.
-
+<a id="panel-activity"></a>
 <details>
 <summary>نمای کلی و اعلان‌های فعالیت</summary>
 
@@ -179,6 +178,9 @@ curl -fsSL https://raw.githubusercontent.com/admin6501/vpn-ui/main/scripts/insta
 
 </details>
 
+<a id="guide-docs-client-renewal-md"></a>
+<a id="guide-docs-panel-guide-md"></a>
+<a id="guide-docs-panel-guide-fa-md"></a>
 <a id="panel-clients"></a>
 <details>
 <summary>کاربران، عضویت‌ها، تمدید و اشتراک</summary>
@@ -190,6 +192,7 @@ curl -fsSL https://raw.githubusercontent.com/admin6501/vpn-ui/main/scripts/insta
 
 </details>
 
+<a id="panel-speed"></a>
 <details>
 <summary>محدودیت سرعت، مصرف منصفانه و محدودیت اتصال</summary>
 
@@ -199,7 +202,11 @@ curl -fsSL https://raw.githubusercontent.com/admin6501/vpn-ui/main/scripts/insta
 
 </details>
 
+<a id="guide-docs-architecture-md"></a>
+<a id="guide-table-md"></a>
+<a id="guide-docs-groups-fa-md"></a>
 <a id="panel-cores"></a>
+<a id="panel-inbounds"></a>
 <details>
 <summary>اینباندها، گروه‌ها و هسته‌ها</summary>
 
@@ -209,6 +216,7 @@ curl -fsSL https://raw.githubusercontent.com/admin6501/vpn-ui/main/scripts/insta
 
 </details>
 
+<a id="panel-roles"></a>
 <details>
 <summary>مدیران، نمایندگان و سطح دسترسی</summary>
 
@@ -216,7 +224,9 @@ curl -fsSL https://raw.githubusercontent.com/admin6501/vpn-ui/main/scripts/insta
 
 </details>
 
+<a id="guide-docs-nodes-md"></a>
 <a id="guide-docs-nodes-fa-md"></a>
+<a id="panel-nodes"></a>
 <details>
 <summary>نودها و مدیریت چند محل</summary>
 
@@ -224,6 +234,7 @@ curl -fsSL https://raw.githubusercontent.com/admin6501/vpn-ui/main/scripts/insta
 
 </details>
 
+<a id="guide-docs-translations-md"></a>
 <a id="panel-preferences"></a>
 <details>
 <summary>تنظیمات پنل، تم، زبان و صفحه اشتراک</summary>
@@ -234,6 +245,7 @@ curl -fsSL https://raw.githubusercontent.com/admin6501/vpn-ui/main/scripts/insta
 
 </details>
 
+<a id="guide-security-md"></a>
 <a id="panel-security"></a>
 <details>
 <summary>امنیت حساب و دستگاه‌های مورد اعتماد</summary>
@@ -242,6 +254,7 @@ curl -fsSL https://raw.githubusercontent.com/admin6501/vpn-ui/main/scripts/insta
 
 </details>
 
+<a id="panel-xray"></a>
 <details>
 <summary>پیکربندی هسته، خروجی‌ها و متعادل‌کننده‌ها</summary>
 
@@ -249,8 +262,10 @@ curl -fsSL https://raw.githubusercontent.com/admin6501/vpn-ui/main/scripts/insta
 
 </details>
 
+<a id="guide-telegram-bot-readme-sales-bot-md"></a>
 <a id="guide-telegram-bot-readme-sales-bot-fa-md"></a>
 <a id="guide-docs-bot-location-migration-fa-md"></a>
+<a id="panel-telegram"></a>
 <details>
 <summary>ربات تلگرام، گزارش‌ها و ربات فروش</summary>
 
@@ -260,6 +275,10 @@ curl -fsSL https://raw.githubusercontent.com/admin6501/vpn-ui/main/scripts/insta
 
 </details>
 
+<a id="guide-accounts-upgrade-guide-md"></a>
+<a id="guide-management-cli-plan-md"></a>
+<a id="guide-docs-offline-install-md"></a>
+<a id="guide-test-unit-readme-md"></a>
 <a id="panel-maintenance"></a>
 <details>
 <summary>پشتیبان‌گیری، بازیابی و مدیریت نصب</summary>
@@ -269,6 +288,7 @@ curl -fsSL https://raw.githubusercontent.com/admin6501/vpn-ui/main/scripts/insta
 </details>
 
 <a id="guide-migration-install-migration-fa-md"></a>
+<a id="panel-migration"></a>
 <details>
 <summary>مهاجرت پشتیبان پاسارگارد</summary>
 
@@ -276,6 +296,7 @@ curl -fsSL https://raw.githubusercontent.com/admin6501/vpn-ui/main/scripts/insta
 
 </details>
 
+<a id="panel-updates"></a>
 <a id="guide-docs-v1-0-0-panel-update-fa-md"></a>
 <details>
 <summary>اصلاحات منتشرشده در آخرین به‌روزرسانی</summary>
