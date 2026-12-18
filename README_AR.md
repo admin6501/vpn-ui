@@ -282,12 +282,3 @@ curl -fsSL https://raw.githubusercontent.com/admin6501/vpn-ui/main/scripts/insta
 اتبع تعليمات الترحيل أعلاه وتحقق من الدخول والمجموعات وعنوان الاشتراك والاستهلاك واتصال العميل في بيئة منفصلة قبل النقل.
 
 </details>
-
-<a id="panel-updates"></a>
-<a id="guide-docs-v1-0-0-panel-update-fa-md"></a>
-<details>
-<summary>آخر الإصلاحات المنشورة</summary>
-
-تحسنت قراءة بيانات الأجهزة الموثوقة وتخطيط الاستخدام العادل ووحدات السرعة والألوان والترجمات. يظهر اسم المضيف مرة واحدة في تقرير تلغرام.
-
-</details>

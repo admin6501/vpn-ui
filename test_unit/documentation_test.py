@@ -10,7 +10,7 @@ ASSETS = ['vpn-ui-amd64','vpn-ui-arm64','vpn-ui-node-amd64','vpn-ui-node-arm64',
 PANEL_TOPICS = [
     'activity', 'clients', 'speed', 'inbounds', 'roles', 'nodes',
     'preferences', 'security', 'xray', 'telegram', 'maintenance',
-    'migration', 'updates',
+    'migration',
 ]
 errors = []
 readmes = {p.name:p for p in ROOT.glob('README*.md')}

@@ -282,12 +282,3 @@ Buat cadangan basis data yang konsisten dan lindungi sertifikat serta kredensial
 Ikuti petunjuk di atas lalu periksa akses masuk, grup, alamat langganan, penggunaan, dan koneksi klien pada lingkungan terpisah.
 
 </details>
-
-<a id="panel-updates"></a>
-<a id="guide-docs-v1-0-0-panel-update-fa-md"></a>
-<details>
-<summary>Perbaikan terbaru</summary>
-
-Keterbacaan perangkat tepercaya, tata letak penggunaan wajar, satuan kecepatan, warna tema, dan terjemahan diperbaiki. Laporan Telegram menampilkan nama host sekali.
-
-</details>

@@ -282,12 +282,3 @@ Crie um backup consistente do banco e proteja certificados e credenciais. O menu
 Siga as instruções acima e verifique login, grupos, URL de assinatura, consumo e conexão dos clientes em outro ambiente antes de migrar o serviço.
 
 </details>
-
-<a id="panel-updates"></a>
-<a id="guide-docs-v1-0-0-panel-update-fa-md"></a>
-<details>
-<summary>Últimas correções publicadas</summary>
-
-Foram melhoradas a leitura dos dispositivos confiáveis, a apresentação do uso justo, as unidades, as cores e as traduções. O relatório do Telegram mostra o nome do servidor uma vez.
-
-</details>

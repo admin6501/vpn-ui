@@ -282,12 +282,3 @@ Genera una copia coherente de la base de datos y protege los certificados y las 
 Sigue las instrucciones anteriores y verifica el acceso, los grupos, la URL de suscripción, el consumo y la conexión en otro entorno antes de migrar el servicio.
 
 </details>
-
-<a id="panel-updates"></a>
-<a id="guide-docs-v1-0-0-panel-update-fa-md"></a>
-<details>
-<summary>Últimas correcciones publicadas</summary>
-
-Se mejoraron la legibilidad de dispositivos de confianza, el diseño de uso justo, las unidades de velocidad, los colores y las traducciones. Los informes de Telegram muestran el nombre del servidor una sola vez.
-
-</details>

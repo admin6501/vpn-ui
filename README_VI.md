@@ -282,12 +282,3 @@ Tạo bản sao cơ sở dữ liệu nhất quán và bảo vệ chứng chỉ c
 Làm theo hướng dẫn bên trên và kiểm tra đăng nhập, nhóm, địa chỉ đăng ký, lưu lượng cùng kết nối trong môi trường riêng trước khi chuyển dịch vụ.
 
 </details>
-
-<a id="panel-updates"></a>
-<a id="guide-docs-v1-0-0-panel-update-fa-md"></a>
-<details>
-<summary>Các sửa đổi mới nhất</summary>
-
-Cải thiện khả năng đọc thông tin thiết bị tin cậy, bố cục sử dụng hợp lý, đơn vị tốc độ, màu sắc và bản dịch. Báo cáo Telegram hiển thị tên máy chủ một lần.
-
-</details>

@@ -282,12 +282,3 @@ Xray の基本・詳細設定に加え、DNS、FakeDNS、アウトバウンド�
 上記の手順に従い、別環境でログイン、グループ、購読 URL、通信量、接続を確認してから移行してください。
 
 </details>
-
-<a id="panel-updates"></a>
-<a id="guide-docs-v1-0-0-panel-update-fa-md"></a>
-<details>
-<summary>最新の公開済み修正</summary>
-
-信頼済み端末の表示、公平利用の配置、速度単位、テーマ色と翻訳を改善しました。Telegram レポートのホスト名は一度だけ表示されます。
-
-</details>

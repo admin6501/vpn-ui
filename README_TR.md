@@ -282,12 +282,3 @@ Tutarlı veritabanı yedeği alın, sertifikaları ve kimlik bilgilerini koruyun
 Yukarıdaki adımları izleyin ve taşıma öncesi ayrı bir ortamda girişi, grupları, abonelik adresini, trafiği ve istemci bağlantısını kontrol edin.
 
 </details>
-
-<a id="panel-updates"></a>
-<a id="guide-docs-v1-0-0-panel-update-fa-md"></a>
-<details>
-<summary>Son yayımlanan düzeltmeler</summary>
-
-Güvenilir cihaz görünümü, adil kullanım düzeni, hız birimleri, renkler ve çeviriler iyileştirildi. Telegram raporunda sunucu adı bir kez görünür.
-
-</details>

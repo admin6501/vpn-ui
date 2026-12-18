@@ -282,12 +282,3 @@ Create a consistent database backup and protect certificates and credentials. Us
 Follow the migration instructions above and verify login, groups, subscription address, usage and client connectivity on a separate environment before moving service.
 
 </details>
-
-<a id="panel-updates"></a>
-<a id="guide-docs-v1-0-0-panel-update-fa-md"></a>
-<details>
-<summary>Latest published fixes</summary>
-
-Trusted device readability, fair-use layout and speed units, theme colors and translations were improved. Telegram backup reports display the hostname once.
-
-</details>

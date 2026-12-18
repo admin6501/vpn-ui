@@ -282,12 +282,3 @@ curl -fsSL https://raw.githubusercontent.com/admin6501/vpn-ui/main/scripts/insta
 按照上文步骤操作。在迁移服务前先在独立环境验证登录、分组、订阅地址、流量和客户端连接。
 
 </details>
-
-<a id="panel-updates"></a>
-<a id="guide-docs-v1-0-0-panel-update-fa-md"></a>
-<details>
-<summary>最新发布修复</summary>
-
-改进了受信任设备的可读性、公平使用布局、速度单位、主题颜色和翻译。Telegram 备份报告中的主机名只显示一次。
-
-</details>
