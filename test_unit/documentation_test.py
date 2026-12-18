@@ -11,18 +11,19 @@ errors = []
 readmes = {p.name:p for p in ROOT.glob('README*.md')}
 if set(readmes) != EXPECTED: errors.append('Root README language set differs: '+str(set(readmes)^EXPECTED))
 blocks = lambda s: re.findall(r'^```[^\n]*\n(.*?)^```',s,re.M|re.S)
-reference = blocks((ROOT/'README.md').read_text())
+reference = blocks((ROOT/'README.md').read_text().split('<!-- embedded-guides -->',1)[0])
 for name,p in sorted(readmes.items()):
     text=p.read_text()
-    if blocks(text)!=reference: errors.append(name+': executable code examples differ from English')
+    if blocks(text.split('<!-- embedded-guides -->',1)[0])!=reference: errors.append(name+': executable code examples differ from English')
+    if '<a id="panel-options"></a>' not in text or '<details>' not in text:
+        errors.append(name+': missing in-page panel documentation')
     links = re.findall(r'\]\((README[^)#]*\.md)\)',text)
     if set(links)!=EXPECTED: errors.append(name+': language navigation is incomplete')
     for asset in ASSETS:
         if '`'+asset+'`' not in text: errors.append(name+': missing release asset '+asset)
     if 'v1.0.0' not in text: errors.append(name+': missing stable release')
     if re.search(r'ZXQ(?:ID|PH)|⟦\s*\d+\s*⟧',text): errors.append(name+': unfinished translation marker')
-# Original component documentation and third-party license notices are outside the panel guide set.
-docs=list(ROOT.glob('*.md'))+list((ROOT/'docs').rglob('*.md'))+[ROOT/'migration/INSTALL-MIGRATION.fa.md',ROOT/'test_unit/README.md',ROOT/'build/acme/README.md']
+docs=list(ROOT.glob('*.md'))
 for p in sorted(docs):
     text=re.sub(r'^```[^\n]*\n.*?^```','',p.read_text(),flags=re.M|re.S)
     for dest in re.findall(r'(?<!!)\[[^\]]+\]\(([^\s)]+)(?:\s+"[^"]*")?\)',text):

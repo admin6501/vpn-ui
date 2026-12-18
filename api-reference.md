@@ -7,8 +7,8 @@ send `settings.clients` as `[]`. No group must exist yet. Create/assign a group 
 `POST /panel/groups/save`, then create or assign served accounts through the group-aware Clients
 routes using `groupIds`. Inline-account create examples retained below describe the older/legacy
 payload shape; posting those rosters to the stable listener-create route is rejected. Do not remove
-the roster check to bypass group permissions. See [groups](docs/groups-fa.md) and the
-[operating guide](docs/PANEL-GUIDE.md).
+the roster check to bypass group permissions. See [groups](README.md#guide-docs-groups-fa-md) and the
+[operating guide](README.md#guide-docs-panel-guide-md).
 
 Deleting a listener removes its group links, not its account identities or traffic. Recreating the
 same name/port yields a new ID; explicitly update the group to include that new ID. New listeners
@@ -136,7 +136,7 @@ The legacy inbound/client examples here use `application/x-www-form-urlencoded`,
 configuration encoded as JSON strings in form fields. Newer APIs, including node control/configuration,
 also accept JSON where their request binder supports it. File import uses multipart form data.
 Do not assume every POST uses the same encoding; inspect the endpoint handler or use its documented
-example. The route/source inventory is in [docs/API-ROUTES.md](docs/API-ROUTES.md).
+example. The route/source inventory is in [docs/API-ROUTES.md](#http-route-inventory).
 
 Anything structurally nested is passed as **a JSON string inside a form field**. For an inbound that
 is `settings`, `streamSettings` and `sniffing`:
@@ -1285,7 +1285,7 @@ inbound, which is what leaves RADIUS, the slot allocator, every daemon config wr
 > **What this section is not.** It is the wire contract only. What the upgrade does to a live panel,
 > which cases the backfill handles, what it fixes on the way, why the projection cannot lose your
 > WireGuard keys, the three rollback levels and the known limits are all in
-> **[accounts-upgrade-guide.md](accounts-upgrade-guide.md)**. Read that before you turn this on;
+> **[accounts-upgrade-guide.md](README.md#guide-accounts-upgrade-guide-md)**. Read that before you turn this on;
 > none of it is repeated here.
 
 ### Account fields (`accounts` table)
@@ -1756,7 +1756,7 @@ protocol `externalProxy` settings are a different feature.
 **Sources:** [roles](web/controller/representative.go),
 [representatives](web/controller/reseller.go), [account routes](web/controller/clients.go),
 [ownership service](web/service/accountowner.go), [permission policy](database/model/permission.go).
-[Documentation index](docs/INDEX.md).
+[Documentation index](README.md#documentation).
 
 ## Dedicated nodes
 
@@ -1788,7 +1788,7 @@ The `/node-agent` endpoints are an internal, versioned agent protocol scoped by
 per-node bearer credentials, not general administrative APIs. Do not use browser
 cookies or disclose pairing tokens/agent configuration files.
 
-See [node setup and accounting limits](docs/NODES.md).
+See [node setup and accounting limits](README.md#guide-docs-nodes-md).
 
 
 Node runtime controls: `POST /panel/nodes/:id/control` accepts `action=start|stop|restart` (manageNodes; JSON or form). Stops the VPN runtime, keeping the management agent alive. `POST /panel/nodes/:id/config` accepts `core`, `inspect`, `inbound`, `file`, `text`, and `reset` (JSON or form). `inspect=true` queues a configuration read; other requests queue a save or reset on that node. Results, errors and acknowledged generations are available in `/panel/nodes/list` under `report`. Configuration text is limited to 512 KiB; file names are validated against the agent's generated target catalog, never accepted as arbitrary paths. Updated agents advertise `controlSupported`.
@@ -1913,19 +1913,280 @@ Traffic reset is a different operation: it does not restart expiry or override d
 account or representative policy. An enabled switch alone is not proof of effective access.
 Shared Sub IDs can expose configurations from distinct accounts without merging their quotas.
 Historical unattributed traffic is retained explicitly rather than fabricated as a per-inbound split.
-See [renewal](docs/CLIENT-RENEWAL.md) and [panel guide](docs/PANEL-GUIDE.md).
+See [renewal](README.md#guide-docs-client-renewal-md) and [panel guide](README.md#guide-docs-panel-guide-md).
 
 Node polling is one second and diagnostics normally five seconds. A node pairs with one panel.
 IPsec is independently selectable in the central and node Cores dialogs and remains a shared dependency
-of L2TP/IKEv2. See [current node operations](docs/NODES.md).
+of L2TP/IKEv2. See [current node operations](README.md#guide-docs-nodes-md).
 
 
 ## Bot integration: additive renewal, multi-inbound deletion and migration
 
-The [Persian integration guide](docs/REPRESENTATIVE-BOT-API.fa.md) covers both self-hosted panel owners and representatives, including session authentication, groups, credential requirements and ownership boundaries. The separate [sales bot guide](telegram-bot/README-SALES-BOT.md) and [migration guide](docs/BOT-LOCATION-MIGRATION.fa.md) describe the shipped bot.
+The [representative and bot integration section](#representative-and-bot-integration) covers both self-hosted panel owners and representatives, including session authentication, groups, credential requirements and ownership boundaries. The separate [sales bot guide](README.md#guide-telegram-bot-readme-sales-bot-md) and [migration guide](README.md#guide-docs-bot-location-migration-fa-md) describe the shipped bot.
 
 `renewClient` resets period consumption; additive bot renewal edits an existing client instead. Read the exact account (`email`, `subId`, membership IDs and consumption) and its complete stored client entry. For finite quota use `max(totalGB, up+down)+purchasedBytes`; zero quota stays unlimited. For a positive expiry use `max(expiryTime, nowMs)+purchasedDays*86400000`; zero stays unlimited and a negative first-use duration is extended negatively. Preserve credentials, subscription ID, membership choices and consumption, send the full client in form field `settings` with its inbound `id`, and verify the resulting account. The bot checks the snapshot before dispatch but cannot provide an atomic compare-and-swap against changes made outside the bot; serialize external edits operationally. Never retry an uncertain write without reconciliation.
 
 For identities unsuitable for a URL path (such as `/`), `POST /panel/api/inbounds/updateClientByEmail` accepts `application/x-www-form-urlencoded` with `id` and a `settings` JSON string containing exactly one complete client and its existing `email`. It resolves the identity stored on that inbound, then applies the same edit, ownership and representative billing checks as `updateClient/:clientId`. `GET /panel/api/inbounds/updateClientByEmailCapability` returns `{supported:true, guardedExpiry:true}` in `obj`. An optional form field `expectedExpiry` on either edit rejects a policy-adjusted expiry that differs by more than 5000 ms and rolls back a reserved representative charge. It guards the final requested expiry, not concurrent updates. A representative must have edit permission and the relevant account/inbound scope; when no guarded capability exists, the shipped bot refuses representative additive renewal before writing.
 
 For multiple memberships, query `GET /panel/api/inbounds/multiDeleteCapability` (`obj.preservesSharedTraffic`), delete each actual membership by email and check after each operation. This is not atomic. For migration, `GET /panel/api/inbounds/migrationCapability` reports `usageImport`; it does not assert permission. `POST /panel/api/inbounds/migrationImportUsage/:email` accepts JSON integer bytes `{ "upload": 0, "download": 0, "allTime": 0 }` and requires a super-admin destination and a disabled account with no previous usage. An identical existing snapshot is idempotent; conflicting existing usage is rejected and lifetime is at least upload plus download. Reconcile source and destination before retrying partial transfers; consumption not yet recorded at the source can be missed.
+
+
+<a id="http-route-inventory"></a>
+## HTTP route/source inventory — v1.0.0
+
+Paths below are registration strings relative to their Gin router group, **not complete URLs**. Prefix the configured web base path and the relevant group. The API group is `/panel/api` (inbounds, clients, server, custom-geo); authenticated browser management is `/panel` (nodes, core, setting, xray, admins, resellers and groups). Node agent enrollment/sync is registered separately under `/node-agent`; subscription routes use their configured subscription path. Authentication, two-factor, role and object-scope middleware remain mandatory.
+
+See the [API reference](api-reference.md) for payloads, encoding, error envelopes and examples. This source inventory does not grant permissions or imply identical request binders.
+
+| Source | Method | Registration path |
+| --- | --- | --- |
+| [admin:81](web/controller/admin.go#L81) | GET | `/list` |
+| [admin:82](web/controller/admin.go#L82) | GET | `/roles` |
+| [admin:83](web/controller/admin.go#L83) | POST | `/roles/add` |
+| [admin:84](web/controller/admin.go#L84) | POST | `/roles/update/:id` |
+| [admin:85](web/controller/admin.go#L85) | POST | `/roles/delete/:id` |
+| [admin:86](web/controller/admin.go#L86) | GET | `/permissions` |
+| [admin:87](web/controller/admin.go#L87) | GET | `/inbounds` |
+| [admin:88](web/controller/admin.go#L88) | GET | `/groups` |
+| [admin:89](web/controller/admin.go#L89) | POST | `/add` |
+| [admin:90](web/controller/admin.go#L90) | POST | `/update/:id` |
+| [admin:91](web/controller/admin.go#L91) | POST | `/del/:id` |
+| [admin:92](web/controller/admin.go#L92) | POST | `/reassign/:from/:to` |
+| [api:84](web/controller/api.go#L84) | POST | `/backuptotgbot` |
+| [clients:41](web/controller/clients.go#L41) | GET | `/list` |
+| [clients:42](web/controller/clients.go#L42) | GET | `/assignable` |
+| [clients:43](web/controller/clients.go#L43) | GET | `/groups` |
+| [clients:47](web/controller/clients.go#L47) | GET | `/inbounds` |
+| [clients:48](web/controller/clients.go#L48) | GET | `/balance` |
+| [clients:49](web/controller/clients.go#L49) | GET | `/owners` |
+| [clients:50](web/controller/clients.go#L50) | POST | `/transferOwner` |
+| [core:29](web/controller/core.go#L29) | GET | `/status` |
+| [core:30](web/controller/core.go#L30) | GET | `/catalog` |
+| [core:31](web/controller/core.go#L31) | POST | `/provision` |
+| [core:32](web/controller/core.go#L32) | GET | `/provision-status` |
+| [core:35](web/controller/core.go#L35) | POST | `/uninstall` |
+| [core:36](web/controller/core.go#L36) | GET | `/uninstall-status` |
+| [core:38](web/controller/core.go#L38) | POST | `/reboot` |
+| [core:39](web/controller/core.go#L39) | POST | `/restart/:core` |
+| [core:40](web/controller/core.go#L40) | POST | `/restart-all` |
+| [core:41](web/controller/core.go#L41) | POST | `/stop/:core` |
+| [core:42](web/controller/core.go#L42) | GET | `/logs/:core` |
+| [core:43](web/controller/core.go#L43) | GET | `/config/:core` |
+| [core:50](web/controller/core.go#L50) | POST | `/config/:core` |
+| [custom_geo:31](web/controller/custom_geo.go#L31) | GET | `/list` |
+| [custom_geo:32](web/controller/custom_geo.go#L32) | GET | `/aliases` |
+| [custom_geo:36](web/controller/custom_geo.go#L36) | POST | `/add` |
+| [custom_geo:37](web/controller/custom_geo.go#L37) | POST | `/update/:id` |
+| [custom_geo:38](web/controller/custom_geo.go#L38) | POST | `/delete/:id` |
+| [custom_geo:39](web/controller/custom_geo.go#L39) | POST | `/download/:id` |
+| [custom_geo:40](web/controller/custom_geo.go#L40) | POST | `/update-all` |
+| [groups:17](web/controller/groups.go#L17) | GET | `/` |
+| [groups:18](web/controller/groups.go#L18) | GET | `/list` |
+| [groups:22](web/controller/groups.go#L22) | GET | `/inbounds` |
+| [groups:26](web/controller/groups.go#L26) | POST | `/save` |
+| [groups:47](web/controller/groups.go#L47) | POST | `/delete/:id` |
+| [inbound:135](web/controller/inbound.go#L135) | GET | `/multiDeleteCapability` |
+| [inbound:134](web/controller/inbound.go#L134) | GET | `/migrationCapability` |
+| [inbound:133](web/controller/inbound.go#L133) | POST | `/migrationImportUsage/:email` |
+| [inbound:95](web/controller/inbound.go#L95) | GET | `/updateClientByEmailCapability` |
+| [inbound:94](web/controller/inbound.go#L94) | POST | `/updateClientByEmail` |
+| [inbound:60](web/controller/inbound.go#L60) | GET | `/nodes` |
+| [inbound:65](web/controller/inbound.go#L65) | GET | `/list` |
+| [inbound:70](web/controller/inbound.go#L70) | GET | `/resellerBalance` |
+| [inbound:71](web/controller/inbound.go#L71) | GET | `/get/:id` |
+| [inbound:72](web/controller/inbound.go#L72) | GET | `/getClientTraffics/:email` |
+| [inbound:78](web/controller/inbound.go#L78) | GET | `/getClientTrafficsById/:id` |
+| [inbound:80](web/controller/inbound.go#L80) | POST | `/add` |
+| [inbound:85](web/controller/inbound.go#L85) | POST | `/reorder` |
+| [inbound:86](web/controller/inbound.go#L86) | POST | `/del/:id` |
+| [inbound:87](web/controller/inbound.go#L87) | POST | `/update/:id` |
+| [inbound:88](web/controller/inbound.go#L88) | POST | `/clientIps/:email` |
+| [inbound:89](web/controller/inbound.go#L89) | POST | `/clearClientIps/:email` |
+| [inbound:90](web/controller/inbound.go#L90) | POST | `/addClient` |
+| [inbound:91](web/controller/inbound.go#L91) | POST | `/:id/copyClients` |
+| [inbound:92](web/controller/inbound.go#L92) | POST | `/:id/delClient/:clientId` |
+| [inbound:93](web/controller/inbound.go#L93) | POST | `/updateClient/:clientId` |
+| [inbound:103](web/controller/inbound.go#L103) | POST | `/renameUnservedAccount` |
+| [inbound:104](web/controller/inbound.go#L104) | POST | `/saveAccount` |
+| [inbound:105](web/controller/inbound.go#L105) | POST | `/delAccount/:email` |
+| [inbound:111](web/controller/inbound.go#L111) | POST | `/:id/setMembershipEnable/:email` |
+| [inbound:112](web/controller/inbound.go#L112) | POST | `/bulkUpdateClients` |
+| [inbound:113](web/controller/inbound.go#L113) | POST | `/bulkPreview` |
+| [inbound:119](web/controller/inbound.go#L119) | POST | `/bulkMembership` |
+| [inbound:122](web/controller/inbound.go#L122) | POST | `/:id/resetClientTraffic/:email` |
+| [inbound:124](web/controller/inbound.go#L124) | POST | `/renewClient/:email` |
+| [inbound:125](web/controller/inbound.go#L125) | POST | `/resetAllTraffics` |
+| [inbound:126](web/controller/inbound.go#L126) | POST | `/resetAllClientTraffics/:id` |
+| [inbound:127](web/controller/inbound.go#L127) | POST | `/delDepletedClients/:id` |
+| [inbound:128](web/controller/inbound.go#L128) | POST | `/import` |
+| [inbound:129](web/controller/inbound.go#L129) | POST | `/onlines` |
+| [inbound:130](web/controller/inbound.go#L130) | POST | `/onlineMemberships` |
+| [inbound:131](web/controller/inbound.go#L131) | POST | `/lastOnline` |
+| [inbound:132](web/controller/inbound.go#L132) | POST | `/updateClientTraffic/:email` |
+| [inbound:136](web/controller/inbound.go#L136) | POST | `/:id/delClientByEmail/:email` |
+| [inbound:137](web/controller/inbound.go#L137) | GET | `/:id/ovpn/:proto` |
+| [inbound:138](web/controller/inbound.go#L138) | POST | `/:id/generate-openvpn-certs` |
+| [inbound:140](web/controller/inbound.go#L140) | POST | `/generate-openvpn-certs` |
+| [inbound:141](web/controller/inbound.go#L141) | POST | `/:id/generate-ocserv-cert` |
+| [inbound:142](web/controller/inbound.go#L142) | POST | `/generate-ocserv-cert` |
+| [inbound:143](web/controller/inbound.go#L143) | POST | `/:id/generate-sstp-cert` |
+| [inbound:144](web/controller/inbound.go#L144) | POST | `/generate-sstp-cert` |
+| [inbound:145](web/controller/inbound.go#L145) | POST | `/:id/generate-ikev2-cert` |
+| [inbound:146](web/controller/inbound.go#L146) | POST | `/generate-ikev2-cert` |
+| [inbound:147](web/controller/inbound.go#L147) | POST | `/check-ikev2-cert` |
+| [inbound:149](web/controller/inbound.go#L149) | GET | `/:id/wgc-configs` |
+| [inbound:150](web/controller/inbound.go#L150) | GET | `/:id/wgxray-configs` |
+| [inbound:152](web/controller/inbound.go#L152) | GET | `/:id/awg-configs` |
+| [inbound:153](web/controller/inbound.go#L153) | GET | `/:id/gre-configs` |
+| [inbound:154](web/controller/inbound.go#L154) | POST | `/:id/gre-peer-ip/:email` |
+| [inbound:155](web/controller/inbound.go#L155) | GET | `/:id/ssh-configs` |
+| [inbound:161](web/controller/inbound.go#L161) | GET | `/:id/ikev2-remote-id` |
+| [inbound:170](web/controller/inbound.go#L170) | GET | `/:id/addressing` |
+| [inbound:171](web/controller/inbound.go#L171) | GET | `/pools` |
+| [index:43](web/controller/index.go#L43) | GET | `/` |
+| [index:44](web/controller/index.go#L44) | GET | `/logout` |
+| [index:46](web/controller/index.go#L46) | POST | `/login` |
+| [index:47](web/controller/index.go#L47) | POST | `/getTwoFactorEnable` |
+| [node:25](web/controller/node.go#L25) | POST | `/enroll` |
+| [node:38](web/controller/node.go#L38) | POST | `/:id/sync` |
+| [node:75](web/controller/node.go#L75) | GET | `/` |
+| [node:76](web/controller/node.go#L76) | GET | `/:id/xray` |
+| [node:85](web/controller/node.go#L85) | GET | `/:id/xray/meta` |
+| [node:96](web/controller/node.go#L96) | GET | `/list` |
+| [node:117](web/controller/node.go#L117) | POST | `/:id/control` |
+| [node:130](web/controller/node.go#L130) | POST | `/:id/core-action` |
+| [node:145](web/controller/node.go#L145) | POST | `/:id/config` |
+| [node:164](web/controller/node.go#L164) | POST | `/add` |
+| [node:176](web/controller/node.go#L176) | POST | `/:id/update` |
+| [node:191](web/controller/node.go#L191) | POST | `/:id/delete` |
+| [node:198](web/controller/node.go#L198) | POST | `/:id/pair` |
+| [node:206](web/controller/node.go#L206) | POST | `/:id/install` |
+| [reseller:160](web/controller/reseller.go#L160) | GET | `/list` |
+| [reseller:161](web/controller/reseller.go#L161) | GET | `/roles` |
+| [reseller:162](web/controller/reseller.go#L162) | POST | `/roles/add` |
+| [reseller:163](web/controller/reseller.go#L163) | POST | `/roles/update/:id` |
+| [reseller:164](web/controller/reseller.go#L164) | POST | `/roles/delete/:id` |
+| [reseller:165](web/controller/reseller.go#L165) | GET | `/inbounds` |
+| [reseller:166](web/controller/reseller.go#L166) | GET | `/groups` |
+| [reseller:167](web/controller/reseller.go#L167) | POST | `/add` |
+| [reseller:168](web/controller/reseller.go#L168) | POST | `/update/:id` |
+| [reseller:169](web/controller/reseller.go#L169) | POST | `/del/:id` |
+| [reseller:170](web/controller/reseller.go#L170) | POST | `/recharge/:id` |
+| [server:59](web/controller/server.go#L59) | GET | `/status` |
+| [server:60](web/controller/server.go#L60) | GET | `/userStats` |
+| [server:61](web/controller/server.go#L61) | GET | `/resellerBalance` |
+| [server:62](web/controller/server.go#L62) | GET | `/serverName` |
+| [server:63](web/controller/server.go#L63) | GET | `/panelLocation` |
+| [server:64](web/controller/server.go#L64) | GET | `/cpuHistory/:bucket` |
+| [server:65](web/controller/server.go#L65) | GET | `/getXrayVersion` |
+| [server:68](web/controller/server.go#L68) | GET | `/getConfigJson` |
+| [server:69](web/controller/server.go#L69) | GET | `/getDb` |
+| [server:70](web/controller/server.go#L70) | GET | `/getNewUUID` |
+| [server:71](web/controller/server.go#L71) | GET | `/getNewX25519Cert` |
+| [server:72](web/controller/server.go#L72) | GET | `/getNewmldsa65` |
+| [server:73](web/controller/server.go#L73) | GET | `/getNewmlkem768` |
+| [server:74](web/controller/server.go#L74) | GET | `/getNewVlessEnc` |
+| [server:75](web/controller/server.go#L75) | GET | `/distroStatus` |
+| [server:76](web/controller/server.go#L76) | GET | `/geofileStatus` |
+| [server:79](web/controller/server.go#L79) | GET | `/geofileProgress` |
+| [server:80](web/controller/server.go#L80) | GET | `/checkUpdate` |
+| [server:81](web/controller/server.go#L81) | GET | `/updateProgress` |
+| [server:86](web/controller/server.go#L86) | GET | `/updateResult` |
+| [server:95](web/controller/server.go#L95) | POST | `/serverName` |
+| [server:98](web/controller/server.go#L98) | POST | `/stopXrayService` |
+| [server:99](web/controller/server.go#L99) | POST | `/updatePanel` |
+| [server:100](web/controller/server.go#L100) | POST | `/cancelUpdate` |
+| [server:106](web/controller/server.go#L106) | POST | `/uploadPanelBinary` |
+| [server:107](web/controller/server.go#L107) | POST | `/fetchPanelBinary` |
+| [server:108](web/controller/server.go#L108) | POST | `/applyPanelBinary` |
+| [server:109](web/controller/server.go#L109) | POST | `/discardPanelBinary` |
+| [server:110](web/controller/server.go#L110) | POST | `/restartXrayService` |
+| [server:111](web/controller/server.go#L111) | POST | `/installXray/:version` |
+| [server:117](web/controller/server.go#L117) | POST | `/updateGeofile` |
+| [server:118](web/controller/server.go#L118) | POST | `/updateGeofile/:fileName` |
+| [server:120](web/controller/server.go#L120) | POST | `/geofileAutoUpdate` |
+| [server:122](web/controller/server.go#L122) | POST | `/logs/:count` |
+| [server:123](web/controller/server.go#L123) | POST | `/xraylogs/:count` |
+| [server:124](web/controller/server.go#L124) | POST | `/importDB` |
+| [server:125](web/controller/server.go#L125) | POST | `/importForeignDB` |
+| [server:126](web/controller/server.go#L126) | POST | `/getNewEchCert` |
+| [setting:57](web/controller/setting.go#L57) | POST | `/defaultSettings` |
+| [setting:63](web/controller/setting.go#L63) | POST | `/twoFactor` |
+| [setting:68](web/controller/setting.go#L68) | POST | `/all` |
+| [setting:69](web/controller/setting.go#L69) | POST | `/update` |
+| [setting:70](web/controller/setting.go#L70) | POST | `/updateUser` |
+| [setting:71](web/controller/setting.go#L71) | POST | `/restartPanel` |
+| [setting:76](web/controller/setting.go#L76) | POST | `/inboundForm` |
+| [setting:77](web/controller/setting.go#L77) | GET | `/getDefaultJsonConfig` |
+| [setting:78](web/controller/setting.go#L78) | GET | `/inboundTags` |
+| [setting:79](web/controller/setting.go#L79) | GET | `/service` |
+| [setting:80](web/controller/setting.go#L80) | GET | `/service/log` |
+| [setting:83](web/controller/setting.go#L83) | POST | `/service` |
+| [setting:84](web/controller/setting.go#L84) | GET | `/ssl/status` |
+| [setting:85](web/controller/setting.go#L85) | GET | `/ssl/run-status` |
+| [setting:88](web/controller/setting.go#L88) | POST | `/ssl/preflight` |
+| [setting:91](web/controller/setting.go#L91) | POST | `/ssl/suggest` |
+| [setting:92](web/controller/setting.go#L92) | GET | `/ssl/consumers` |
+| [setting:93](web/controller/setting.go#L93) | POST | `/ssl/start` |
+| [setting:94](web/controller/setting.go#L94) | POST | `/ssl/use-managed` |
+| [setting:97](web/controller/setting.go#L97) | POST | `/ssl/unassign` |
+| [setting:98](web/controller/setting.go#L98) | POST | `/ssl/rollback` |
+| [setting:101](web/controller/setting.go#L101) | POST | `/ssl/delete-profile` |
+| [setting:102](web/controller/setting.go#L102) | POST | `/ssl/adopt` |
+| [setting:105](web/controller/setting.go#L105) | POST | `/ssl/sync` |
+| [setting:106](web/controller/setting.go#L106) | POST | `/ssl/auto-renew` |
+| [setting:107](web/controller/setting.go#L107) | POST | `/ssl/nickname` |
+| [xray_setting:39](web/controller/xray_setting.go#L39) | GET | `/getDefaultJsonConfig` |
+| [xray_setting:40](web/controller/xray_setting.go#L40) | GET | `/getOutboundsTraffic` |
+| [xray_setting:41](web/controller/xray_setting.go#L41) | GET | `/getXrayResult` |
+| [xray_setting:43](web/controller/xray_setting.go#L43) | POST | `/` |
+| [xray_setting:44](web/controller/xray_setting.go#L44) | POST | `/warp/:action` |
+| [xray_setting:45](web/controller/xray_setting.go#L45) | POST | `/warpsocks/:action` |
+| [xray_setting:46](web/controller/xray_setting.go#L46) | POST | `/sshoutbound/:action` |
+| [xray_setting:47](web/controller/xray_setting.go#L47) | POST | `/vpnoutbound/:action` |
+| [xray_setting:48](web/controller/xray_setting.go#L48) | POST | `/nord/:action` |
+| [xray_setting:49](web/controller/xray_setting.go#L49) | POST | `/update` |
+| [xray_setting:50](web/controller/xray_setting.go#L50) | POST | `/resetOutboundsTraffic` |
+| [xray_setting:51](web/controller/xray_setting.go#L51) | POST | `/testOutbound` |
+| [xui:37](web/controller/xui.go#L37) | GET | `/` |
+| [xui:38](web/controller/xui.go#L38) | GET | `/inbounds` |
+| [xui:41](web/controller/xui.go#L41) | GET | `/clients` |
+| [xui:42](web/controller/xui.go#L42) | GET | `/settings` |
+| [xui:43](web/controller/xui.go#L43) | GET | `/security` |
+| [xui:44](web/controller/xui.go#L44) | GET | `/xray` |
+| [xui:45](web/controller/xui.go#L45) | GET | `/core` |
+| [xui:46](web/controller/xui.go#L46) | GET | `/admins` |
+| [xui:50](web/controller/xui.go#L50) | GET | `/resellers` |
+
+<a id="representative-and-bot-integration"></a>
+## Representative and bot integration
+
+Use a dedicated panel account with the minimum permissions for the integration.
+For a representative, configure the role, permitted groups and any applicable
+limits before connecting the bot. Keep each panel's base URL, session, subscription
+URL, group IDs and client identifiers separate.
+
+Authenticate through `POST /login` using the account credentials and
+`twoFactorCode` when required. Reuse the `vpn-ui` session cookie over HTTPS
+and send `X-Requested-With: XMLHttpRequest` with management API requests.
+Check the JSON `success` field even when HTTP returns 200. Store credentials,
+cookies and customer subscription links privately. The bundled sales bot does
+not automate signing in to an account protected by 2FA.
+
+1. Fetch the account's accessible clients and groups. Use their returned
+   identifiers to build the product-to-group mapping.
+2. Persist an order ID and verify payment with the provider before creating
+   or updating a client. Use the group-aware create flow described above.
+3. For renewal, distinguish resetting to the recorded plan from additive sales
+   renewal. Additive updates must preserve traffic and existing service state.
+   Follow the capability and expected-expiry checks above.
+4. For bulk operations, send form field `data` containing a JSON string
+   to `POST /panel/api/inbounds/bulkPreview`. After reviewing the result,
+   submit the same payload to `POST /panel/api/inbounds/bulkUpdateClients`.
+5. Re-read the service after any ambiguous write before retrying. Record the
+   panel client ID and order outcome so a repeated payment callback cannot
+   provision a second service. Authenticate Telegram callbacks against the
+   customer's recorded Telegram ID and send subscription credentials privately.
+
+See the [sales bot guide](README.md#guide-telegram-bot-readme-sales-bot-md)
+and [service location migration guide](README.md#guide-docs-bot-location-migration-fa-md).

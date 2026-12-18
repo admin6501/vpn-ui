@@ -364,6 +364,10 @@ jobs:
           gh release download v1.0.0 --pattern vpn-ui-auto-migration.zip --dir "$RUNNER_TEMP/previous-release" --repo "$GITHUB_REPOSITORY"
           (cd "$RUNNER_TEMP/previous-release" && sha256sum vpn-ui-auto-migration.zip) >> SHA256SUMS
           gh release view v1.0.0 --repo "$GITHUB_REPOSITORY" --json body --jq .body > "$RUNNER_TEMP/release-notes.md"
-          cat "${{ github.workspace }}/docs/v1.0.0-panel-update.fa.md" >> "$RUNNER_TEMP/release-notes.md"
+          if ! grep -Fq 'نام میزبان در گزارش پشتیبان تلگرام' "$RUNNER_TEMP/release-notes.md"; then
+            printf '\n\n' >> "$RUNNER_TEMP/release-notes.md"
+            sed -n '/<a id="guide-docs-v1-0-0-panel-update-fa-md"><\/a>/,/<\/details>/p' "${{ github.workspace }}/README_FA.md" |
+              sed '1,3d;$d' >> "$RUNNER_TEMP/release-notes.md"
+          fi
           gh release upload v1.0.0 vpn-ui-amd64 vpn-ui-arm64 vpn-ui-node-amd64 vpn-ui-node-arm64 install-offline.sh install-node.sh SHA256SUMS --clobber --repo "$GITHUB_REPOSITORY"
           gh release edit v1.0.0 --notes-file "$RUNNER_TEMP/release-notes.md" --repo "$GITHUB_REPOSITORY"
