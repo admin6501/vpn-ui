@@ -10,6 +10,7 @@
 
 | Topic | Guide |
 | --- | --- |
+| Panel menus, dialogs, protocol forms and settings | [Panel option reference / مرجع گزینه‌ها](PANEL-OPTIONS.md) |
 | Users, quota, subscriptions, branding and time | [Panel guide](PANEL-GUIDE.md), [راهنمای فارسی](PANEL-GUIDE.fa.md) |
 | Manual panel renewal and reset permissions | [Client renewal](CLIENT-RENEWAL.md) |
 | Sales bot installation, additive renewal and migration | [Sales bot guide](../telegram-bot/README-SALES-BOT.md), [راهنمای فارسی](../telegram-bot/README-SALES-BOT-FA.md), [انتقال سرویس](BOT-LOCATION-MIGRATION.fa.md) |

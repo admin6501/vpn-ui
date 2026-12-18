@@ -2,6 +2,8 @@
 
 [English](README.md) | [فارسی](README_FA.md) | [العربية](README_AR.md) | [Español](README_ES.md) | [Bahasa Indonesia](README_ID.md) | [日本語](README_JA.md) | [Português (Brasil)](README_PT_BR.md) | [Русский](README_RU.md) | [Türkçe](README_TR.md) | [Українська](README_UK.md) | [Tiếng Việt](README_VI.md) | [简体中文](README_ZH.md) | [繁體中文](README_ZH_TW.md)
 
+[**Tham khảo tùy chọn bảng điều khiển**](docs/PANEL-OPTIONS.md)
+
 VPN-UI là bảng quản lý VPN đa giao thức. **v1.0.0 là bản phát hành ổn định đầu tiên của nhánh phân nhánh này.** Nguồn, trình cài đặt và bản cập nhật đến từ [admin6501/vpn-ui](https://github.com/admin6501/vpn-ui), dựa trên [Sir-MmD/vpn-ui](https://github.com/Sir-MmD/vpn-ui) và [3X-UI](https://github.com/MHSanaei/3x-ui).
 
 ## Mười ba ngôn ngữ

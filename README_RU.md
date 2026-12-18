@@ -2,6 +2,8 @@
 
 [English](README.md) | [فارسی](README_FA.md) | [العربية](README_AR.md) | [Español](README_ES.md) | [Bahasa Indonesia](README_ID.md) | [日本語](README_JA.md) | [Português (Brasil)](README_PT_BR.md) | [Русский](README_RU.md) | [Türkçe](README_TR.md) | [Українська](README_UK.md) | [Tiếng Việt](README_VI.md) | [简体中文](README_ZH.md) | [繁體中文](README_ZH_TW.md)
 
+[**Справочник настроек панели**](docs/PANEL-OPTIONS.md)
+
 VPN-UI — это многопротокольная панель управления VPN. **v1.0.0 — первая стабильная версия этой ветки.** Источник, установщики и обновления взяты из [admin6501/vpn-ui](https://github.com/admin6501/vpn-ui), на основе [Sir-MmD/vpn-ui](https://github.com/Sir-MmD/vpn-ui) и [3X-UI](https://github.com/MHSanaei/3x-ui).
 
 ## Тринадцать языков

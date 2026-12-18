@@ -2,6 +2,8 @@
 
 [English](README.md) | [فارسی](README_FA.md) | [العربية](README_AR.md) | [Español](README_ES.md) | [Bahasa Indonesia](README_ID.md) | [日本語](README_JA.md) | [Português (Brasil)](README_PT_BR.md) | [Русский](README_RU.md) | [Türkçe](README_TR.md) | [Українська](README_UK.md) | [Tiếng Việt](README_VI.md) | [简体中文](README_ZH.md) | [繁體中文](README_ZH_TW.md)
 
+[**Referensi opsi panel**](docs/PANEL-OPTIONS.md)
+
 VPN-UI adalah panel manajemen VPN multi-protokol. **v1.0.0 adalah rilis stabil pertama dari fork ini.** Sumber, penginstal, dan pembaruan berasal dari [admin6501/vpn-ui](https://github.com/admin6501/vpn-ui), berdasarkan [Sir-MmD/vpn-ui](https://github.com/Sir-MmD/vpn-ui) dan [3X-UI](https://github.com/MHSanaei/3x-ui).
 
 ## Tiga belas bahasa

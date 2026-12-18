@@ -136,3 +136,49 @@ separately. No database-only check can certify an entire server clean.
 The Outbounds table shows upload and download on separate lines. Narrow screens scroll the
 table horizontally; traffic and IPv6 addresses remain inside their columns. A successful
 connectivity test remains successful when the optional exit-address probe cannot answer.
+
+## Finding settings and actions
+
+The [panel option reference](PANEL-OPTIONS.md) lists English and Persian labels,
+form fields and source templates. The panel shows controls according to the
+signed-in account, protocol, configuration and execution location.
+
+| Area | Where to work |
+| --- | --- |
+| Overview | Service and Xray status, resources, network, and account counts |
+| Users | Account details, memberships, profiles and QR codes, ownership, renewal, traffic reset, freeze and bulk actions |
+| Inbounds and groups | Listeners, credentials and protocol options, external endpoints, location, connection settings and reusable group assignments |
+| Admins and resellers | Management accounts, roles, access scope and sign-in controls |
+| Nodes and cores | Node enrollment and status, configuration, core availability and runtime controls |
+| Account security | Credentials, two-factor authentication, trusted devices and device PIN controls |
+| Panel settings | General settings, service, security, SSL, Telegram, subscription service, subscription JSON and subscription page |
+| Xray configuration | Basic and advanced settings, outbounds, DNS, FakeDNS, routing, balancers and reverse |
+| Activity | Logins, expired clients, pending payments, low quota and validity, automatic renewals, connections, trash, changes, app downloads and balancer status |
+
+### Trusted devices
+
+Open **Account security** to trust the current device and set its PIN.
+Manage auto-lock, change or reset the PIN, and revoke trust from the device list.
+The owner can control the trust period, allowable idle times, whether users may
+disable auto-lock, and whether a new trust period applies to existing devices.
+
+### Speed units and Fair Usage
+
+Client speed fields accept `KB/s`, `MB/s` and `Mbps`. A blank client override
+inherits the inbound setting, and a zero override is unlimited. Switching units
+converts the configured rate. One MB/s equals eight Mbps.
+
+Fair Usage applies to unlimited-data accounts with a positive threshold and
+positive upload and download rates. After the threshold, the lower active limit
+applies in each direction. The client editor can show the policy on the
+subscription page.
+
+### Telegram and appearance
+
+Use Telegram settings for the bot language, backup and report schedule,
+usage and validity notices, branding and support contact. Use the individual
+client's controls to link or disconnect their Telegram account. The separate
+[sales bot guide](../telegram-bot/README-SALES-BOT.md) covers the sales bot.
+
+The theme switch offers Light, Dark and Ultra Dark. The web and management
+bot languages are configured separately.
