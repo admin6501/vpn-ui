@@ -5589,6 +5589,8 @@ Inbound.WgcSettings.WgUser = class extends XrayCommonClass {
     slot = undefined,
     created_at = undefined,
     updated_at = undefined,
+    wireguardConfigs = undefined,
+    userLimitOverride = undefined,
   ) {
     super();
     this.email = email;
@@ -5620,6 +5622,8 @@ Inbound.WgcSettings.WgUser = class extends XrayCommonClass {
     this.slot = slot;
     this.created_at = created_at;
     this.updated_at = updated_at;
+    this.wireguardConfigs = wireguardConfigs;
+    this.userLimitOverride = userLimitOverride;
   }
 
   // See MtprotoUser.id: same email-as-identity model, same reason. toJson() writes
@@ -5651,6 +5655,8 @@ Inbound.WgcSettings.WgUser = class extends XrayCommonClass {
           j.slot,
           j.created_at,
           j.updated_at,
+          j.wireguardConfigs,
+          j.userLimitOverride,
         ),
     );
   }
@@ -5678,6 +5684,8 @@ Inbound.WgcSettings.WgUser = class extends XrayCommonClass {
       slot: this.slot,
       created_at: this.created_at,
       updated_at: this.updated_at,
+      wireguardConfigs: this.wireguardConfigs,
+      userLimitOverride: this.userLimitOverride,
     };
   }
 
@@ -5855,6 +5863,8 @@ Inbound.AwgSettings.AwgUser = class extends XrayCommonClass {
     slot = undefined,
     created_at = undefined,
     updated_at = undefined,
+    amneziawgConfigs = undefined,
+    userLimitOverride = undefined,
   ) {
     super();
     this.email = email;
@@ -5886,6 +5896,8 @@ Inbound.AwgSettings.AwgUser = class extends XrayCommonClass {
     this.slot = slot;
     this.created_at = created_at;
     this.updated_at = updated_at;
+    this.amneziawgConfigs = amneziawgConfigs;
+    this.userLimitOverride = userLimitOverride;
   }
 
   // See MtprotoUser.id: same email-as-identity model, same reason. toJson() writes
@@ -5917,6 +5929,8 @@ Inbound.AwgSettings.AwgUser = class extends XrayCommonClass {
           j.slot,
           j.created_at,
           j.updated_at,
+          j.amneziawgConfigs,
+          j.userLimitOverride,
         ),
     );
   }
@@ -5944,6 +5958,8 @@ Inbound.AwgSettings.AwgUser = class extends XrayCommonClass {
       slot: this.slot,
       created_at: this.created_at,
       updated_at: this.updated_at,
+      amneziawgConfigs: this.amneziawgConfigs,
+      userLimitOverride: this.userLimitOverride,
     };
   }
 
@@ -6088,6 +6104,8 @@ Inbound.GreSettings.GreUser = class extends XrayCommonClass {
     slot = undefined,
     created_at = undefined,
     updated_at = undefined,
+    greConfigs = undefined,
+    userLimitOverride = undefined,
   ) {
     super();
     this.email = email;
@@ -6109,6 +6127,8 @@ Inbound.GreSettings.GreUser = class extends XrayCommonClass {
     this.slot = slot;
     this.created_at = created_at;
     this.updated_at = updated_at;
+    this.greConfigs = greConfigs;
+    this.userLimitOverride = userLimitOverride;
   }
 
   // See AwgUser.id / MtprotoUser.id: email-as-identity, so the live object needs this or
@@ -6136,6 +6156,8 @@ Inbound.GreSettings.GreUser = class extends XrayCommonClass {
           j.slot,
           j.created_at,
           j.updated_at,
+          j.greConfigs,
+          j.userLimitOverride,
         ),
     );
   }
@@ -6160,6 +6182,8 @@ Inbound.GreSettings.GreUser = class extends XrayCommonClass {
       slot: this.slot,
       created_at: this.created_at,
       updated_at: this.updated_at,
+      greConfigs: this.greConfigs,
+      userLimitOverride: this.userLimitOverride,
     };
   }
 
@@ -6998,6 +7022,8 @@ Inbound.WireguardSettings.WgClient = class extends XrayCommonClass {
         reset = 0,
         created_at = undefined,
         updated_at = undefined,
+        wireguardConfigs = undefined,
+        userLimitOverride = undefined,
     ) {
         super();
         this.email = email;
@@ -7016,6 +7042,8 @@ Inbound.WireguardSettings.WgClient = class extends XrayCommonClass {
         this.reset = reset;
         this.created_at = created_at;
         this.updated_at = updated_at;
+        this.wireguardConfigs = wireguardConfigs;
+        this.userLimitOverride = userLimitOverride;
     }
 
     // See WgcSettings.WgUser.id: toJson writes id=email but fromJson cannot restore
@@ -7044,6 +7072,8 @@ Inbound.WireguardSettings.WgClient = class extends XrayCommonClass {
             j.reset ?? 0,
             j.created_at,
             j.updated_at,
+            j.wireguardConfigs,
+            j.userLimitOverride,
         ));
     }
 
@@ -7070,6 +7100,8 @@ Inbound.WireguardSettings.WgClient = class extends XrayCommonClass {
             reset: this.reset,
             created_at: this.created_at,
             updated_at: this.updated_at,
+            wireguardConfigs: this.wireguardConfigs,
+            userLimitOverride: this.userLimitOverride,
         };
     }
 };

@@ -183,7 +183,6 @@ func ReconcileWireguardXrayKeys(inbound *model.Inbound) (bool, error) {
 	}
 
 	network := wgxrayNetwork(raw)
-	devices := wgxrayEffectiveDevices(raw)
 
 	// Every address already spoken for, so a new one never lands on a peer that
 	// exists. The hand-authored peers[] count too: those are the operator's, the
@@ -233,6 +232,7 @@ func ReconcileWireguardXrayKeys(inbound *model.Inbound) (bool, error) {
 		if db, ok := c["devices"]; ok {
 			_ = json.Unmarshal(db, &slots)
 		}
+		devices := nativeProvisionedSlots(c, "wireguardConfigs", userLimitPtrFromRaw(raw), len(slots))
 		var addrs []string
 		if ab, ok := c["addresses"]; ok {
 			_ = json.Unmarshal(ab, &addrs)
@@ -516,7 +516,7 @@ func RenderWireguardXrayConfigs(inbound *model.Inbound, email, endpointHost stri
 
 	out := make([]WgxrayClientConfig, 0, len(slots))
 	for i, d := range slots {
-		if i >= len(addrs) {
+		if i >= len(addrs) || i >= nativeConfigSlots(target, "wireguardConfigs", userLimitPtrFromRaw(raw)) {
 			break
 		}
 		priv := strings.TrimSpace(jsonString(d["privKey"]))

@@ -112,13 +112,15 @@ func (o *wgcSettings) mtu() int {
 // Email (no username/password — the public key is the credential). A dedicated struct
 // (like ikev2Client) so the UI's extra string fields don't break json.Unmarshal.
 type wgcClient struct {
-	Email   string      `json:"email"`
-	Enable  bool        `json:"enable"`
-	PrivKey string      `json:"privKey"`
-	PubKey  string      `json:"pubKey"`
-	Psk     string      `json:"psk"`
-	Devices []wgcDevice `json:"devices"`
-	Slot    *int        `json:"slot"` // address-pool slot; nil = fall back to list index
+	WireGuardConfigs  int         `json:"wireguardConfigs"`
+	UserLimitOverride int         `json:"userLimitOverride"`
+	Email             string      `json:"email"`
+	Enable            bool        `json:"enable"`
+	PrivKey           string      `json:"privKey"`
+	PubKey            string      `json:"pubKey"`
+	Psk               string      `json:"psk"`
+	Devices           []wgcDevice `json:"devices"`
+	Slot              *int        `json:"slot"` // address-pool slot; nil = fall back to list index
 }
 
 // wgcDevice is ONE device slot of an account: its own keypair (and optional preshared key)
@@ -744,6 +746,7 @@ func (s *WgcService) RenderClientConfigs(inbound *model.Inbound, email, endpoint
 		}
 		ips := s.wgcDeviceIPs(inbound, settings, slotOr(client.Slot, i))
 		devices := client.deviceList()
+		devices = devices[:min(len(devices), boundedNativeConfigSlots(client.WireGuardConfigs, client.UserLimitOverride, settings.UserLimit))]
 		if len(ips) == 0 || len(devices) == 0 {
 			break
 		}
@@ -762,42 +765,41 @@ func (s *WgcService) RenderClientConfigs(inbound *model.Inbound, email, endpoint
 			if settings.PskEnable && strings.TrimSpace(dev.Psk) != "" {
 				psk = dev.Psk
 			}
-			for ti, t := range targets {
-				var b strings.Builder
-				b.WriteString("[Interface]\n")
-				b.WriteString("PrivateKey = " + dev.PrivKey + "\n")
-				b.WriteString("Address = " + cidr + "\n")
-				b.WriteString("DNS = " + settings.dnsList() + "\n")
-				b.WriteString(fmt.Sprintf("MTU = %d\n", settings.mtu()))
-				b.WriteString("\n[Peer]\n")
-				b.WriteString("PublicKey = " + settings.ServerPubKey + "\n")
-				if psk != "" {
-					b.WriteString("PresharedKey = " + psk + "\n")
-				}
-				b.WriteString(fmt.Sprintf("Endpoint = %s:%d\n", t.host, t.port))
-				b.WriteString("AllowedIPs = 0.0.0.0/0\n")
-				b.WriteString("PersistentKeepalive = 25\n")
-				remark := ""
-				if len(devices) > 1 {
-					remark = fmt.Sprintf("Device %d", d+1)
-				}
-				if t.remark != "" {
-					if remark != "" {
-						remark += " - "
-					}
-					remark += t.remark
-				}
-				out = append(out, WgcClientConfig{
-					DeviceIndex:  d*len(targets) + ti,
-					IP:           cidr,
-					Remark:       remark,
-					PublicKey:    dev.PubKey,
-					Config:       b.String(),
-					PreSharedKey: psk,
-					Host:         t.host,
-					Port:         t.port,
-				})
+			t := targets[d%len(targets)]
+			var b strings.Builder
+			b.WriteString("[Interface]\n")
+			b.WriteString("PrivateKey = " + dev.PrivKey + "\n")
+			b.WriteString("Address = " + cidr + "\n")
+			b.WriteString("DNS = " + settings.dnsList() + "\n")
+			b.WriteString(fmt.Sprintf("MTU = %d\n", settings.mtu()))
+			b.WriteString("\n[Peer]\n")
+			b.WriteString("PublicKey = " + settings.ServerPubKey + "\n")
+			if psk != "" {
+				b.WriteString("PresharedKey = " + psk + "\n")
 			}
+			b.WriteString(fmt.Sprintf("Endpoint = %s:%d\n", t.host, t.port))
+			b.WriteString("AllowedIPs = 0.0.0.0/0\n")
+			b.WriteString("PersistentKeepalive = 25\n")
+			remark := ""
+			if len(devices) > 1 {
+				remark = fmt.Sprintf("Device %d", d+1)
+			}
+			if t.remark != "" {
+				if remark != "" {
+					remark += " - "
+				}
+				remark += t.remark
+			}
+			out = append(out, WgcClientConfig{
+				DeviceIndex:  d,
+				IP:           cidr,
+				Remark:       remark,
+				PublicKey:    dev.PubKey,
+				Config:       b.String(),
+				PreSharedKey: psk,
+				Host:         t.host,
+				Port:         t.port,
+			})
 		}
 		break
 	}
@@ -865,6 +867,7 @@ func (s *WgcService) RenderClientParams(inbound *model.Inbound, email, endpointH
 		}
 		ips := s.wgcDeviceIPs(inbound, settings, slotOr(client.Slot, i))
 		devices := client.deviceList()
+		devices = devices[:min(len(devices), boundedNativeConfigSlots(client.WireGuardConfigs, client.UserLimitOverride, settings.UserLimit))]
 		if len(ips) == 0 || len(devices) == 0 {
 			break
 		}
@@ -877,30 +880,29 @@ func (s *WgcService) RenderClientParams(inbound *model.Inbound, email, endpointH
 			if settings.PskEnable && strings.TrimSpace(dev.Psk) != "" {
 				psk = dev.Psk
 			}
-			for _, t := range targets {
-				remark := ""
-				if len(devices) > 1 {
-					remark = fmt.Sprintf("Device %d", d+1)
-				}
-				if t.remark != "" {
-					if remark != "" {
-						remark += " - "
-					}
-					remark += t.remark
-				}
-				out = append(out, WgcClientParams{
-					Name:         remark,
-					PrivateKey:   dev.PrivKey,
-					Address:      cidr,
-					PublicKey:    settings.ServerPubKey,
-					PreSharedKey: psk,
-					Host:         t.host,
-					Port:         t.port,
-					MTU:          mtu,
-					DNS:          dns,
-					AllowedIPs:   []string{"0.0.0.0/0"},
-				})
+			t := targets[d%len(targets)]
+			remark := ""
+			if len(devices) > 1 {
+				remark = fmt.Sprintf("Device %d", d+1)
 			}
+			if t.remark != "" {
+				if remark != "" {
+					remark += " - "
+				}
+				remark += t.remark
+			}
+			out = append(out, WgcClientParams{
+				Name:         remark,
+				PrivateKey:   dev.PrivKey,
+				Address:      cidr,
+				PublicKey:    settings.ServerPubKey,
+				PreSharedKey: psk,
+				Host:         t.host,
+				Port:         t.port,
+				MTU:          mtu,
+				DNS:          dns,
+				AllowedIPs:   []string{"0.0.0.0/0"},
+			})
 		}
 		break
 	}
@@ -908,7 +910,7 @@ func (s *WgcService) RenderClientParams(inbound *model.Inbound, email, endpointH
 }
 
 // ReconcileKeys ensures an inbound's server keypair and every client's device keypairs
-// (sized to the User Limit K) exist, minting any missing keys and preshared keys (or
+// exist for the requested config count, minting missing keys and preshared keys (or
 // clearing PSKs when the mode is off), trimming devices beyond K. It preserves unknown
 // UI fields by operating on the raw JSON. Returns whether it changed inbound.Settings.
 func (s *WgcService) ReconcileKeys(inbound *model.Inbound) (bool, error) {
@@ -945,14 +947,14 @@ func (s *WgcService) ReconcileKeys(inbound *model.Inbound) (bool, error) {
 	if cb, ok := raw["clients"]; ok {
 		_ = json.Unmarshal(cb, &clients)
 	}
-	// One keypair PER DEVICE SLOT, sized to the User Limit. Device 0 adopts the account's
+	// One keypair per provisioned config slot. Device 0 adopts the account's
 	// pre-existing key so accounts created before per-device keys keep their working config.
-	k := wgcEffectiveK(userLimitPtrFromRaw(raw))
 	for _, c := range clients {
 		var devices []map[string]json.RawMessage
 		if db, ok := c["devices"]; ok {
 			_ = json.Unmarshal(db, &devices)
 		}
+		k := nativeProvisionedSlots(c, "wireguardConfigs", userLimitPtrFromRaw(raw), len(devices))
 		if len(devices) == 0 && strings.TrimSpace(jsonString(c["privKey"])) != "" {
 			d0 := map[string]json.RawMessage{}
 			setRawString(d0, "privKey", jsonString(c["privKey"]))

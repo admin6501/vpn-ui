@@ -2709,6 +2709,9 @@ active = "已啟用降速"
 inactive = "尚未達到門檻"
 
 [panelLicense]
+activationMode = "啟用模式"
+offline = "離線"
+installationID = "安裝識別碼"
 title = "面板授權"
 status = "狀態"
 address = "偵測到的伺服器 IP"
@@ -2725,3 +2728,6 @@ invalid = "金鑰無效"
 expired = "已到期"
 blocked = "已封鎖"
 ipMismatch = "伺服器 IP 不相符"
+[nativeConfigs]
+count = "設定數量"
+defaultCount = "留空時產生一個設定。"

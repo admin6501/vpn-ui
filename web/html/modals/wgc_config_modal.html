@@ -64,6 +64,7 @@
     // rather than only set in show(), for the reason stated above subId.
     path: 'wgc-configs',
     devices: [],
+    requestID: 0,
     show: function (dbInboundId, client, path) {
       this.dbInboundId = dbInboundId;
       this.email = client && client.email ? client.email : '';
@@ -77,6 +78,7 @@
     },
     close: function () {
       this.visible = false;
+      this.requestID++;
     },
   };
 
@@ -111,18 +113,20 @@
     },
     methods: {
       async fetchConfigs() {
+        const requestID = ++wgcConfigModal.requestID;
         try {
           // Respect the global axios baseURL: do NOT prefix with base_path here.
           const msg = await HttpUtil.get(
             '/panel/api/inbounds/' + wgcConfigModal.dbInboundId + '/' + wgcConfigModal.path,
             { email: wgcConfigModal.email }
           );
+          if (requestID !== wgcConfigModal.requestID) return;
           wgcConfigModal.devices = (msg && msg.success && Array.isArray(msg.obj)) ? msg.obj : [];
         } catch (e) {
           console.error('Failed to load WireGuard configs:', e);
-          wgcConfigModal.devices = [];
+          if (requestID === wgcConfigModal.requestID) wgcConfigModal.devices = [];
         } finally {
-          wgcConfigModal.loading = false;
+          if (requestID === wgcConfigModal.requestID) wgcConfigModal.loading = false;
         }
       },
       copy(content) {

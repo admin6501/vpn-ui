@@ -632,8 +632,11 @@ func newAccountFromEntry(entry map[string]any) *model.Account {
 		TgID:               num("tgId"),
 		Comment:            str("comment"),
 		SpeedLimitDownUnit: str("speedLimitDownUnit"), SpeedLimitUpUnit: str("speedLimitUpUnit"),
-		SpeedLimitDown:    nullableRate("speedLimitDown"),
-		SpeedLimitUp:      nullableRate("speedLimitUp"),
+		SpeedLimitDown: nullableRate("speedLimitDown"),
+		SpeedLimitUp:   nullableRate("speedLimitUp"),
+		NativeConfigCounts: model.NativeConfigCounts{
+			WireGuardConfigs: int(num("wireguardConfigs")), AmneziaWGConfigs: int(num("amneziawgConfigs")), GREConfigs: int(num("greConfigs")),
+		},
 		UserLimitOverride: nullableInt("userLimitOverride"),
 	}
 }

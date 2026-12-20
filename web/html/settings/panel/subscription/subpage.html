@@ -30,6 +30,9 @@
         margin: 12px 0;
     }
     .sub-file-downloads > .sub-config-grid { margin: 0; }
+    .sub-gre-platforms > label { margin-inline-end: 12px; }
+    .sub-gre-platforms:not(:has(#sub-gre-mikrotik:checked)) .sub-gre-mikrotik,
+    .sub-gre-platforms:not(:has(#sub-gre-linux:checked)) .sub-gre-linux { display: none; }
     @media (min-width: 600px) {
         .sub-native-grid, .sub-config-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
         .sub-native-grid > :only-child { grid-column: 1 / -1; }
@@ -337,17 +340,24 @@
                     </div>
                     {{ end }}
 
-                    {{ if or .connections.OpenVPN .connections.Files .connections.GRE }}
+                    {{ if or .connections.OpenVPN .connections.Files .connections.GREMikrotik .connections.GRELinux }}
                     <a-divider>{{ i18n "subscription.configFiles" }}</a-divider>
                     {{ if .connections.OpenVPN }}
                     <div class="sub-openvpn-list" v-pre>
                         {{ range .connections.OpenVPN }}{{ template "subscription/native-card" . }}{{ end }}
                     </div>
                     {{ end }}
-                    {{ if or .connections.Files .connections.GRE }}
+                    {{ if or .connections.Files .connections.GREMikrotik .connections.GRELinux }}
                     <div class="sub-file-downloads" v-pre>
                         {{ with .connections.Files }}{{ template "subscription/config-grid" . }}{{ end }}
-                        {{ with .connections.GRE }}{{ template "subscription/config-grid" . }}{{ end }}
+                        {{ if or .connections.GREMikrotik .connections.GRELinux }}
+                        <div class="sub-gre-platforms">
+                            <label><input id="sub-gre-mikrotik" type="radio" name="sub-gre-platform" checked> MikroTik</label>
+                            <label><input id="sub-gre-linux" type="radio" name="sub-gre-platform"> Linux</label>
+                            <div class="sub-gre-mikrotik">{{ template "subscription/config-grid" .connections.GREMikrotik }}</div>
+                            <div class="sub-gre-linux">{{ template "subscription/config-grid" .connections.GRELinux }}</div>
+                        </div>
+                        {{ end }}
                     </div>
                     {{ end }}
                     {{ end }}

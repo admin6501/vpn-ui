@@ -11,10 +11,19 @@
     <a-descriptions-item label='{{ i18n "panelLicense.expiry" }}'>
       <bdi>[[ expiryLabel ]]</bdi>
     </a-descriptions-item>
+    <a-descriptions-item v-if="mode === 'offline'" label='{{ i18n "panelLicense.activationMode" }}'>
+      {{ i18n "panelLicense.offline" }}
+    </a-descriptions-item>
     <a-descriptions-item v-if="ip" label='{{ i18n "panelLicense.address" }}'>
       <bdi dir="ltr">[[ ip ]]</bdi>
     </a-descriptions-item>
   </a-descriptions>
+  {{ if .licenseInstallationID }}
+  <div style="margin-top: 12px">
+    <label for="license-installation-id">{{ i18n "panelLicense.installationID" }}</label>
+    <a-input id="license-installation-id" value="{{ .licenseInstallationID }}" readonly dir="ltr"></a-input>
+  </div>
+  {{ end }}
   <a-divider></a-divider>
   <a-alert v-if="notice" :type="notice.type" show-icon :message="notice.text" style="margin-bottom: 12px"></a-alert>
   <form @submit.prevent="check(true)">
@@ -46,6 +55,7 @@ const app = new Vue({
     themeSwitcher, pageTitle: '{{ i18n "panelLicense.title" }}', pageClass: '',
     token: '', busy: false, notice: null,
     state: '{{ with .licenseStatus }}{{ .State }}{{ end }}',
+    mode: '{{ with .licenseStatus }}{{ .Mode }}{{ end }}',
     ip: '{{ with .licenseStatus }}{{ .IP }}{{ end }}',
     expiry: '{{ with .licenseStatus }}{{ .ExpiryLabel }}{{ end }}',
     hasLicense: {{ if .licenseHasKey }}true{{ else }}false{{ end }},
@@ -91,6 +101,7 @@ const app = new Vue({
           return;
         }
         this.state = data.obj.status;
+        this.mode = data.obj.mode || '';
         this.ip = data.obj.ip;
         this.expiry = data.obj.expires_at;
         if (activate) {

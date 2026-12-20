@@ -2710,6 +2710,9 @@ active = "Velocidad reducida activa"
 inactive = "Umbral aún sin alcanzar"
 
 [panelLicense]
+activationMode = "Modo de activación"
+offline = "Sin conexión"
+installationID = "ID de instalación"
 title = "Licencia del panel"
 status = "Estado"
 address = "IP observada del servidor"
@@ -2726,3 +2729,6 @@ invalid = "Clave no válida"
 expired = "Vencida"
 blocked = "Bloqueada"
 ipMismatch = "La IP del servidor no coincide"
+[nativeConfigs]
+count = "Cantidad de configuraciones"
+defaultCount = "Déjalo vacío para generar una configuración."

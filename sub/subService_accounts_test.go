@@ -1065,6 +1065,7 @@ func TestTelegramConnectionDownloadsGeneratedOpenVPNAndWireGuardFiles(t *testing
 		}
 	}
 	withSettings(openvpn, map[string]any{"caCert": ca, "tlsCrypt": crypt})
+	user["wireguardConfigs"] = 2
 	wireguard := seedSubInbound(t, model.WireGuard, 51820, "WG", user, other)
 	withSettings(wireguard, map[string]any{"clientNetwork": "10.10.0.0/24", "userLimit": 2})
 	if _, err := service.ReconcileWireguardXrayKeys(wireguard); err != nil {

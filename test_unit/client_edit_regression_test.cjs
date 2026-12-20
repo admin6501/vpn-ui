@@ -55,7 +55,7 @@ console.log('Speed units preserve limits, inheritance and unlimited state');
 const entryFor = method('entryFor(protocol, email, inboundId)').entryFor;
 const durationDays = Object.getOwnPropertyDescriptor(method('get durationDays()'), 'durationDays');
 const renewalForm = {
-  client:{id:'keep-uuid',password:'keep-password',enable:true}, storedBy:{}, fairUse:{enabled:false},
+  client:{id:'keep-uuid',password:'keep-password',enable:true}, storedBy:{}, fairUse:{enabled:false}, nativeConfigProtocols:[], nativeConfigs:{},
   isEdit:false,daysTouched:false,days:30,durationUnit:'days',quotaBytes:10737418240,
   postedExpiry:()=>Date.now()+30*86400000,postedSpeed:speed.postedSpeed,speedFactor:speed.speedFactor,postedLimit:()=>null,
 };

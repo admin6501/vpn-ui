@@ -159,8 +159,8 @@ func (a *SUBController) subs(c *gin.Context) {
 				profilesByInbound[profile.inboundID] = append(profilesByInbound[profile.inboundID], profile)
 			}
 			connections := struct {
-				Manual, OpenVPN []nativeConnection
-				Files, GRE      []SubConfigLink
+				Manual, OpenVPN              []nativeConnection
+				Files, GREMikrotik, GRELinux []SubConfigLink
 			}{}
 			var wireGuardDownloads, amneziaDownloads []SubConfigLink
 			for _, card := range native {
@@ -179,8 +179,14 @@ func (a *SUBController) subs(c *gin.Context) {
 				case card.protocol == model.AWG:
 					amneziaDownloads = append(amneziaDownloads, card.Downloads...)
 				case card.protocol == model.GRE:
-					// Start a new row so an odd number of preceding files cannot split a GRE pair.
-					connections.GRE = append(connections.GRE, card.Downloads...)
+					for _, profile := range card.Downloads {
+						switch profile.Platform {
+						case "mikrotik":
+							connections.GREMikrotik = append(connections.GREMikrotik, profile)
+						case "linux":
+							connections.GRELinux = append(connections.GRELinux, profile)
+						}
+					}
 				default:
 					connections.Files = append(connections.Files, card.Downloads...)
 				}

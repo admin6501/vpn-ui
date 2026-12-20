@@ -2711,6 +2711,9 @@ active = "Reduced speed active"
 inactive = "Threshold not reached"
 
 [panelLicense]
+activationMode = "Activation mode"
+offline = "Offline"
+installationID = "Installation ID"
 title = "Panel license"
 status = "Status"
 address = "Observed server IP"
@@ -2727,3 +2730,6 @@ invalid = "Invalid key"
 expired = "Expired"
 blocked = "Blocked"
 ipMismatch = "Server IP mismatch"
+[nativeConfigs]
+count = "Configuration count"
+defaultCount = "Leave blank to generate one configuration."

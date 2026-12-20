@@ -2710,6 +2710,9 @@ active = "السرعة المخفّضة مفعلة"
 inactive = "لم يُبلَغ حد الاستهلاك"
 
 [panelLicense]
+activationMode = "طريقة التفعيل"
+offline = "دون اتصال"
+installationID = "معرّف التثبيت"
 title = "ترخيص اللوحة"
 status = "الحالة"
 address = "عنوان الخادم المرصود"
@@ -2726,3 +2729,6 @@ invalid = "مفتاح غير صالح"
 expired = "منتهي الصلاحية"
 blocked = "محظور"
 ipMismatch = "عنوان IP للخادم غير مطابق"
+[nativeConfigs]
+count = "عدد ملفات الإعداد"
+defaultCount = "اترك الحقل فارغًا لإصدار ملف واحد."

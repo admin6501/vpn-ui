@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"github.com/skip2/go-qrcode"
 	"gorm.io/gorm"
 )
 
@@ -1063,6 +1065,10 @@ func (a *InboundController) addInboundClient(c *gin.Context) {
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
 		return
 	}
+	if err := service.ValidateNativeConfigMemberships(data.Settings, membershipIds); err != nil {
+		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
+		return
+	}
 	if err := service.ValidateGroupClientCredentials(membershipIds, data.Id, data.Settings); err != nil {
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
 		return
@@ -1214,6 +1220,10 @@ func (a *InboundController) saveAccountClient(c *gin.Context) {
 		return
 	}
 	if err := a.validateMembershipSet(membershipIds); err != nil {
+		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
+		return
+	}
+	if err := service.ValidateNativeConfigMemberships(data.Settings, membershipIds); err != nil {
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
 		return
 	}
@@ -1537,6 +1547,10 @@ func (a *InboundController) updateInboundClient(c *gin.Context) {
 		return
 	}
 	if err := a.validateMembershipSet(membershipIds); err != nil {
+		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
+		return
+	}
+	if err := service.ValidateNativeConfigMemberships(inbound.Settings, membershipIds); err != nil {
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
 		return
 	}
@@ -2921,8 +2935,7 @@ func (a *InboundController) generateIkev2Cert(c *gin.Context) {
 }
 
 // getWgcConfigs renders the WireGuard (C) client configuration(s) for one account
-// (?email=) of an inbound: one .conf per device (K = the account's User Limit), with
-// server-minted keys and the panel-access host as the endpoint. Ensures keys exist first.
+// (?email=), one .conf per provisioned config slot. Ensures keys exist first.
 func (a *InboundController) getWgcConfigs(c *gin.Context) {
 	id, err := strconv.Atoi(c.Param("id"))
 	if err != nil {
@@ -3034,10 +3047,7 @@ func (a *InboundController) setGrePeerIP(c *gin.Context) {
 }
 
 // getGreConfigs renders the router-side setup for one account (?email=) of a GRE inbound.
-//
-// Unlike the WireGuard family this returns no config file and no QR: GRE's client is a
-// router, so the deliverable is the handful of values its web UI asks for, plus a
-// copy-pasteable RouterOS recipe.
+// Each GRE peer supplies a RouterOS and a Linux variant for text, file and QR output.
 func (a *InboundController) getGreConfigs(c *gin.Context) {
 	id, err := strconv.Atoi(c.Param("id"))
 	if err != nil {
@@ -3060,7 +3070,27 @@ func (a *InboundController) getGreConfigs(c *gin.Context) {
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
 		return
 	}
-	jsonObj(c, configs, nil)
+	type peerWithQR struct {
+		service.GrePeerConfig
+		MikrotikQR string `json:"mikrotikQR,omitempty"`
+		LinuxQR    string `json:"linuxQR,omitempty"`
+	}
+	qr := func(text string) string {
+		if text == "" {
+			return ""
+		}
+		png, err := qrcode.Encode(text, qrcode.Low, 640)
+		if err != nil {
+			return ""
+		}
+		return "data:image/png;base64," + base64.StdEncoding.EncodeToString(png)
+	}
+	out := make([]peerWithQR, 0, len(configs))
+	for _, config := range configs {
+		out = append(out, peerWithQR{config, qr(config.ConfigMikrotik), qr(config.ConfigLinux)})
+	}
+	c.Header("Cache-Control", "no-store")
+	jsonObj(c, out, nil)
 }
 
 // getSshConfigs renders the SSH client artifacts for one account (?email=) of an

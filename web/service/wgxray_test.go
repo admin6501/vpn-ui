@@ -70,7 +70,7 @@ func TestReconcileWireguardXrayMintsKeysAndAddresses(t *testing.T) {
 		"clientNetwork": "10.10.0.0/24",
 		"userLimit":     2,
 		"clients": []any{
-			map[string]any{"email": "wg@example.com", "enable": true},
+			map[string]any{"email": "wg@example.com", "enable": true, "wireguardConfigs": 2},
 		},
 	})
 
@@ -249,7 +249,7 @@ func TestRenderWireguardXrayConfigs(t *testing.T) {
 		"userLimit":     2,
 		"mtu":           1380,
 		"clients": []any{
-			map[string]any{"email": "conf@example.com", "enable": true},
+			map[string]any{"email": "conf@example.com", "enable": true, "wireguardConfigs": 2},
 		},
 	})
 	if _, err := ReconcileWireguardXrayKeys(inbound); err != nil {

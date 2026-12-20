@@ -2709,6 +2709,9 @@ active = "Kecepatan terbatas aktif"
 inactive = "Ambang belum tercapai"
 
 [panelLicense]
+activationMode = "Mode aktivasi"
+offline = "Luring"
+installationID = "ID instalasi"
 title = "Lisensi panel"
 status = "Status"
 address = "IP server yang terdeteksi"
@@ -2725,3 +2728,6 @@ invalid = "Kunci tidak valid"
 expired = "Kedaluwarsa"
 blocked = "Diblokir"
 ipMismatch = "IP server tidak cocok"
+[nativeConfigs]
+count = "Jumlah konfigurasi"
+defaultCount = "Kosongkan untuk membuat satu konfigurasi."

@@ -20,6 +20,9 @@ func showLicense(c *gin.Context) {
 		data["licenseReady"] = true
 		data["licenseStatus"] = client.Status()
 		data["licenseHasKey"] = client.HasKey()
+		if id, err := client.InstallationID(); err == nil {
+			data["licenseInstallationID"] = id
+		}
 	}
 	c.Header("Cache-Control", "no-store")
 	html(c, "license.html", "VPN-UI License", data)

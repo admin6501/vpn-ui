@@ -2709,6 +2709,9 @@ active = "Düşük hız etkin"
 inactive = "Eşiğe ulaşılmadı"
 
 [panelLicense]
+activationMode = "Etkinleştirme modu"
+offline = "Çevrimdışı"
+installationID = "Kurulum kimliği"
 title = "Panel lisansı"
 status = "Durum"
 address = "Görülen sunucu IP adresi"
@@ -2725,3 +2728,6 @@ invalid = "Geçersiz anahtar"
 expired = "Süresi doldu"
 blocked = "Engellendi"
 ipMismatch = "Sunucu IP adresi eşleşmiyor"
+[nativeConfigs]
+count = "Yapılandırma sayısı"
+defaultCount = "Bir yapılandırma oluşturmak için boş bırakın."

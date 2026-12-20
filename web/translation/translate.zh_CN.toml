@@ -2710,6 +2710,9 @@ active = "已启用降速"
 inactive = "尚未达到阈值"
 
 [panelLicense]
+activationMode = "激活模式"
+offline = "离线"
+installationID = "安装标识"
 title = "面板许可证"
 status = "状态"
 address = "检测到的服务器 IP"
@@ -2726,3 +2729,6 @@ invalid = "密钥无效"
 expired = "已过期"
 blocked = "已封禁"
 ipMismatch = "服务器 IP 不匹配"
+[nativeConfigs]
+count = "配置数量"
+defaultCount = "留空时生成一个配置。"

@@ -256,6 +256,9 @@ func validateFairUse(policy *model.FairUsePolicy, quota int64) error {
 func validateClientLimits(clients []model.Client) error {
 	for i := range clients {
 		c := &clients[i]
+		if err := validateNativeConfigCounts(c.NativeConfigCounts, c.UserLimitOverride); err != nil {
+			return err
+		}
 		if err := validateFairUse(c.FairUse, c.TotalGB); err != nil {
 			return err
 		}

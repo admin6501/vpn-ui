@@ -289,6 +289,13 @@ func renderClientEntry(account *model.Account, membership *model.AccountInbound,
 		}
 	}
 	setOverride("userLimitOverride", account.UserLimitOverride)
+	for _, field := range nativeConfigFields(account.NativeConfigCounts) {
+		if field.count > 0 {
+			entry[field.key] = float64(field.count)
+		} else {
+			delete(entry, field.key)
+		}
+	}
 
 	applyAccountCredential(entry, account, inbound)
 
@@ -331,6 +338,9 @@ func renderClientEntry(account *model.Account, membership *model.AccountInbound,
 //
 // Adding a membership appends; the caller must have allocated the slot first.
 func projectAccountOntoInbound(inbound *model.Inbound, account *model.Account, membership *model.AccountInbound) (string, error) {
+	if err := validateNativeConfigForInbound(inbound, account.NativeConfigCounts); err != nil {
+		return "", err
+	}
 	var root map[string]any
 	if err := json.Unmarshal([]byte(inbound.Settings), &root); err != nil {
 		return "", common.NewErrorf("inbound %d has unparseable settings: %v", inbound.Id, err)
@@ -381,7 +391,19 @@ func projectAccountOntoInbound(inbound *model.Inbound, account *model.Account, m
 	if err != nil {
 		return "", err
 	}
-	return string(out), nil
+	projected := *inbound
+	projected.Settings = string(out)
+	switch projected.Protocol {
+	case model.WGC:
+		_, err = (&WgcService{}).ReconcileKeys(&projected)
+	case model.WireGuard:
+		_, err = ReconcileWireguardXrayKeys(&projected)
+	case model.AWG:
+		_, err = (&AwgService{}).ReconcileKeys(&projected)
+	case model.GRE:
+		_, err = (&GreService{}).ReconcilePeers(&projected)
+	}
+	return projected.Settings, err
 }
 
 // There is deliberately no per-protocol seeding on the fresh-entry path any more.
@@ -730,6 +752,18 @@ func (s *AccountService) upsertAccountFromEntry(tx *gorm.DB, entry map[string]an
 	}
 	if _, mentioned := entry["userLimitOverride"]; !mentioned {
 		updated.UserLimitOverride = account.UserLimitOverride
+	}
+	if _, mentioned := entry["wireguardConfigs"]; !mentioned {
+		updated.WireGuardConfigs = account.WireGuardConfigs
+	}
+	if _, mentioned := entry["amneziawgConfigs"]; !mentioned {
+		updated.AmneziaWGConfigs = account.AmneziaWGConfigs
+	}
+	if _, mentioned := entry["greConfigs"]; !mentioned {
+		updated.GREConfigs = account.GREConfigs
+	}
+	if err := validateNativeConfigCounts(updated.NativeConfigCounts, updated.UserLimitOverride); err != nil {
+		return nil, err
 	}
 	// Then let THIS entry set the fields its own protocol owns. An edit that
 	// rotates a credential has to reach the account, or the projection would write

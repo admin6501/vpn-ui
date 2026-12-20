@@ -140,10 +140,12 @@ type grePeer struct {
 // greClient is one GRE account. Identity is Email; there is no credential, because GRE
 // carries none. Peers holds one entry per peer slot, sized to the inbound's User Limit.
 type greClient struct {
-	Email  string    `json:"email"`
-	Enable bool      `json:"enable"`
-	Peers  []grePeer `json:"peers"`
-	Slot   *int      `json:"slot"` // address-pool slot; nil = fall back to list index
+	GREConfigs        int       `json:"greConfigs"`
+	UserLimitOverride int       `json:"userLimitOverride"`
+	Email             string    `json:"email"`
+	Enable            bool      `json:"enable"`
+	Peers             []grePeer `json:"peers"`
+	Slot              *int      `json:"slot"` // address-pool slot; nil = fall back to list index
 }
 
 // peerList returns the account's peer slots. A brand-new account has none, which is valid:
@@ -1299,7 +1301,7 @@ func (s *GreService) RenderPeerConfigs(inbound *model.Inbound, email, endpointHo
 		slot := slotOr(client.Slot, i)
 		ips := s.grePeerIPs(inbound, settings, slot)
 		for d, peer := range client.peerList() {
-			if d >= len(ips) {
+			if d >= len(ips) || d >= boundedNativeConfigSlots(client.GREConfigs, client.UserLimitOverride, settings.UserLimit) {
 				break
 			}
 			cfg := GrePeerConfig{
@@ -1533,12 +1535,12 @@ func (s *GreService) ReconcilePeers(inbound *model.Inbound) (bool, error) {
 	if cb, ok := raw["clients"]; ok {
 		_ = json.Unmarshal(cb, &clients)
 	}
-	k := wgcEffectiveK(userLimitPtrFromRaw(raw))
 	for _, c := range clients {
 		var peers []map[string]json.RawMessage
 		if pb, ok := c["peers"]; ok {
 			_ = json.Unmarshal(pb, &peers)
 		}
+		k := nativeProvisionedSlots(c, "greConfigs", userLimitPtrFromRaw(raw), len(peers))
 		for len(peers) < k {
 			peers = append(peers, map[string]json.RawMessage{})
 			changed = true

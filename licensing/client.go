@@ -32,6 +32,7 @@ type Status struct {
 	IP         string `json:"ip"`
 	Nonce      string `json:"nonce"`
 	State      string `json:"status"`
+	Mode       string `json:"mode,omitempty"`
 	IssuedAt   int64  `json:"issued_at"`
 	ValidUntil int64  `json:"valid_until"`
 	ExpiresAt  *int64 `json:"expires_at"`
@@ -103,7 +104,11 @@ func (c *Client) Status() Status {
 		s.State = "pending"
 	}
 	if s.State == "valid" && time.Now().UnixMilli() >= s.ValidUntil {
-		s.State = "pending"
+		if s.Mode == "offline" {
+			s.State = "expired"
+		} else {
+			s.State = "pending"
+		}
 	}
 	return s
 }
@@ -158,6 +163,9 @@ func (c *Client) set(status Status) {
 }
 
 func (c *Client) check(ctx context.Context, token string) (Status, error) {
+	if strings.HasPrefix(token, offlinePrefix) {
+		return c.checkOffline(token, time.Now())
+	}
 	if !tokenPattern.MatchString(token) {
 		return Status{}, errors.New("invalid license token format")
 	}

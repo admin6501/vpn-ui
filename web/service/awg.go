@@ -108,17 +108,19 @@ type awgDevice struct {
 }
 
 // awgClient is one AmneziaWG account. Identity is Email; each device's public key is its
-// credential. Devices holds one entry per device slot (sized to the inbound's User Limit).
+// credential. Devices holds one entry per device slot (sized to the requested config count).
 // The legacy top-level PrivKey/PubKey/Psk are the pre-per-device shape and are read as
 // device 0 when Devices is empty, so an inbound created before this change keeps working.
 type awgClient struct {
-	Email   string      `json:"email"`
-	Enable  bool        `json:"enable"`
-	PrivKey string      `json:"privKey"`
-	PubKey  string      `json:"pubKey"`
-	Psk     string      `json:"psk"`
-	Devices []awgDevice `json:"devices"`
-	Slot    *int        `json:"slot"` // address-pool slot; nil = fall back to list index
+	AmneziaWGConfigs  int         `json:"amneziawgConfigs"`
+	UserLimitOverride int         `json:"userLimitOverride"`
+	Email             string      `json:"email"`
+	Enable            bool        `json:"enable"`
+	PrivKey           string      `json:"privKey"`
+	PubKey            string      `json:"pubKey"`
+	Psk               string      `json:"psk"`
+	Devices           []awgDevice `json:"devices"`
+	Slot              *int        `json:"slot"` // address-pool slot; nil = fall back to list index
 }
 
 // deviceList returns the account's device slots, seeding from the legacy single-keypair
@@ -685,6 +687,7 @@ func (s *AwgService) RenderClientConfigs(inbound *model.Inbound, email, endpoint
 		}
 		ips := s.awgDeviceIPs(inbound, settings, slotOr(client.Slot, i))
 		devices := client.deviceList()
+		devices = devices[:min(len(devices), boundedNativeConfigSlots(client.AmneziaWGConfigs, client.UserLimitOverride, settings.UserLimit))]
 		if len(ips) == 0 || len(devices) == 0 {
 			break
 		}
@@ -702,54 +705,53 @@ func (s *AwgService) RenderClientConfigs(inbound *model.Inbound, email, endpoint
 			if settings.PskEnable && strings.TrimSpace(dev.Psk) != "" {
 				psk = dev.Psk
 			}
-			for ti, t := range targets {
-				var b strings.Builder
-				b.WriteString("[Interface]\n")
-				b.WriteString("PrivateKey = " + dev.PrivKey + "\n")
-				b.WriteString("Address = " + cidr + "\n")
-				b.WriteString("DNS = " + settings.dnsList() + "\n")
-				b.WriteString(fmt.Sprintf("MTU = %d\n", settings.mtu()))
-				// AWG 1.0 obfuscation (must match the server, except Jc/Jmin/Jmax).
-				b.WriteString(fmt.Sprintf("Jc = %d\n", obfs.Jc))
-				b.WriteString(fmt.Sprintf("Jmin = %d\n", obfs.Jmin))
-				b.WriteString(fmt.Sprintf("Jmax = %d\n", obfs.Jmax))
-				b.WriteString(fmt.Sprintf("S1 = %d\n", obfs.S1))
-				b.WriteString(fmt.Sprintf("S2 = %d\n", obfs.S2))
-				b.WriteString("H1 = " + obfs.H1 + "\n")
-				b.WriteString("H2 = " + obfs.H2 + "\n")
-				b.WriteString("H3 = " + obfs.H3 + "\n")
-				b.WriteString("H4 = " + obfs.H4 + "\n")
-				b.WriteString("\n[Peer]\n")
-				b.WriteString("PublicKey = " + settings.ServerPubKey + "\n")
-				if psk != "" {
-					b.WriteString("PresharedKey = " + psk + "\n")
-				}
-				b.WriteString(fmt.Sprintf("Endpoint = %s:%d\n", t.host, t.port))
-				b.WriteString("AllowedIPs = 0.0.0.0/0\n")
-				b.WriteString("PersistentKeepalive = 25\n")
-				// Label each config with its device slot so it is obvious that device 1 and
-				// device 2 are DIFFERENT configs to import on different machines, not copies.
-				remark := ""
-				if len(devices) > 1 {
-					remark = fmt.Sprintf("Device %d", d+1)
-				}
-				if t.remark != "" {
-					if remark != "" {
-						remark += " - "
-					}
-					remark += t.remark
-				}
-				out = append(out, AwgClientConfig{
-					DeviceIndex:  d*len(targets) + ti,
-					IP:           cidr,
-					Remark:       remark,
-					PublicKey:    dev.PubKey,
-					Config:       b.String(),
-					PreSharedKey: psk,
-					Host:         t.host,
-					Port:         t.port,
-				})
+			t := targets[d%len(targets)]
+			var b strings.Builder
+			b.WriteString("[Interface]\n")
+			b.WriteString("PrivateKey = " + dev.PrivKey + "\n")
+			b.WriteString("Address = " + cidr + "\n")
+			b.WriteString("DNS = " + settings.dnsList() + "\n")
+			b.WriteString(fmt.Sprintf("MTU = %d\n", settings.mtu()))
+			// AWG 1.0 obfuscation (must match the server, except Jc/Jmin/Jmax).
+			b.WriteString(fmt.Sprintf("Jc = %d\n", obfs.Jc))
+			b.WriteString(fmt.Sprintf("Jmin = %d\n", obfs.Jmin))
+			b.WriteString(fmt.Sprintf("Jmax = %d\n", obfs.Jmax))
+			b.WriteString(fmt.Sprintf("S1 = %d\n", obfs.S1))
+			b.WriteString(fmt.Sprintf("S2 = %d\n", obfs.S2))
+			b.WriteString("H1 = " + obfs.H1 + "\n")
+			b.WriteString("H2 = " + obfs.H2 + "\n")
+			b.WriteString("H3 = " + obfs.H3 + "\n")
+			b.WriteString("H4 = " + obfs.H4 + "\n")
+			b.WriteString("\n[Peer]\n")
+			b.WriteString("PublicKey = " + settings.ServerPubKey + "\n")
+			if psk != "" {
+				b.WriteString("PresharedKey = " + psk + "\n")
 			}
+			b.WriteString(fmt.Sprintf("Endpoint = %s:%d\n", t.host, t.port))
+			b.WriteString("AllowedIPs = 0.0.0.0/0\n")
+			b.WriteString("PersistentKeepalive = 25\n")
+			// Label each config with its device slot so it is obvious that device 1 and
+			// device 2 are DIFFERENT configs to import on different machines, not copies.
+			remark := ""
+			if len(devices) > 1 {
+				remark = fmt.Sprintf("Device %d", d+1)
+			}
+			if t.remark != "" {
+				if remark != "" {
+					remark += " - "
+				}
+				remark += t.remark
+			}
+			out = append(out, AwgClientConfig{
+				DeviceIndex:  d,
+				IP:           cidr,
+				Remark:       remark,
+				PublicKey:    dev.PubKey,
+				Config:       b.String(),
+				PreSharedKey: psk,
+				Host:         t.host,
+				Port:         t.port,
+			})
 		}
 		break
 	}
@@ -811,6 +813,7 @@ func (s *AwgService) RenderClientParams(inbound *model.Inbound, email, endpointH
 		}
 		ips := s.awgDeviceIPs(inbound, settings, slotOr(client.Slot, i))
 		devices := client.deviceList()
+		devices = devices[:min(len(devices), boundedNativeConfigSlots(client.AmneziaWGConfigs, client.UserLimitOverride, settings.UserLimit))]
 		if len(ips) == 0 || len(devices) == 0 {
 			break
 		}
@@ -823,34 +826,33 @@ func (s *AwgService) RenderClientParams(inbound *model.Inbound, email, endpointH
 			if settings.PskEnable && strings.TrimSpace(dev.Psk) != "" {
 				psk = dev.Psk
 			}
-			for _, t := range targets {
-				remark := ""
-				if len(devices) > 1 {
-					remark = fmt.Sprintf("Device %d", d+1)
-				}
-				if t.remark != "" {
-					if remark != "" {
-						remark += " - "
-					}
-					remark += t.remark
-				}
-				out = append(out, AwgClientParams{
-					WgcClientParams: WgcClientParams{
-						Name:         remark,
-						PrivateKey:   dev.PrivKey,
-						Address:      cidr,
-						PublicKey:    settings.ServerPubKey,
-						PreSharedKey: psk,
-						Host:         t.host,
-						Port:         t.port,
-						MTU:          mtu,
-						DNS:          dns,
-						AllowedIPs:   []string{"0.0.0.0/0"},
-					},
-					Jc: obfs.Jc, Jmin: obfs.Jmin, Jmax: obfs.Jmax, S1: obfs.S1, S2: obfs.S2,
-					H1: obfs.H1, H2: obfs.H2, H3: obfs.H3, H4: obfs.H4,
-				})
+			t := targets[d%len(targets)]
+			remark := ""
+			if len(devices) > 1 {
+				remark = fmt.Sprintf("Device %d", d+1)
 			}
+			if t.remark != "" {
+				if remark != "" {
+					remark += " - "
+				}
+				remark += t.remark
+			}
+			out = append(out, AwgClientParams{
+				WgcClientParams: WgcClientParams{
+					Name:         remark,
+					PrivateKey:   dev.PrivKey,
+					Address:      cidr,
+					PublicKey:    settings.ServerPubKey,
+					PreSharedKey: psk,
+					Host:         t.host,
+					Port:         t.port,
+					MTU:          mtu,
+					DNS:          dns,
+					AllowedIPs:   []string{"0.0.0.0/0"},
+				},
+				Jc: obfs.Jc, Jmin: obfs.Jmin, Jmax: obfs.Jmax, S1: obfs.S1, S2: obfs.S2,
+				H1: obfs.H1, H2: obfs.H2, H3: obfs.H3, H4: obfs.H4,
+			})
 		}
 		break
 	}
@@ -897,10 +899,9 @@ func (s *AwgService) ReconcileKeys(inbound *model.Inbound) (bool, error) {
 	if cb, ok := raw["clients"]; ok {
 		_ = json.Unmarshal(cb, &clients)
 	}
-	// One keypair PER DEVICE SLOT, sized to the inbound's User Limit. K devices need K
+	// One keypair per provisioned config slot. K devices need K
 	// keypairs: two devices sharing one would fight over the single endpoint the server
 	// keeps per peer, and would be handed the same tunnel IP.
-	k := wgcEffectiveK(userLimitPtrFromRaw(raw))
 	for _, c := range clients {
 		var devices []map[string]json.RawMessage
 		if db, ok := c["devices"]; ok {
@@ -908,6 +909,7 @@ func (s *AwgService) ReconcileKeys(inbound *model.Inbound) (bool, error) {
 		}
 		// Adopt a pre-per-device account's single keypair as device 0 so existing inbounds
 		// keep their working config instead of silently getting a new key.
+		k := nativeProvisionedSlots(c, "amneziawgConfigs", userLimitPtrFromRaw(raw), len(devices))
 		if len(devices) == 0 && strings.TrimSpace(jsonString(c["privKey"])) != "" {
 			d0 := map[string]json.RawMessage{}
 			setRawString(d0, "privKey", jsonString(c["privKey"]))

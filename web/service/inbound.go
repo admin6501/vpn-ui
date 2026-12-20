@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/mhsanaei/3x-ui/v2/licensing"
 	"maps"
 	"reflect"
 	"sort"
@@ -1379,6 +1380,11 @@ func (s *InboundService) AddInbound(inbound *model.Inbound) (*model.Inbound, boo
 	if err := validateClientLimits(clients); err != nil {
 		return inbound, false, err
 	}
+	for _, client := range clients {
+		if err := validateNativeConfigForInbound(inbound, client.NativeConfigCounts); err != nil {
+			return inbound, false, err
+		}
+	}
 
 	// Nothing to exclude: this inbound has no row yet, so the whole DB is "other".
 	existEmail, err := s.checkEmailsExistExcludingInbound(clients, 0)
@@ -1707,6 +1713,11 @@ func (s *InboundService) UpdateInbound(inbound *model.Inbound) (*model.Inbound, 
 	if err := validateClientLimits(updatedClients); err != nil {
 		return inbound, false, err
 	}
+	for _, client := range updatedClients {
+		if err := validateNativeConfigForInbound(inbound, client.NativeConfigCounts); err != nil {
+			return inbound, false, err
+		}
+	}
 
 	existEmail, err := s.checkEmailsExistExcludingKnown(updatedClients, inbound.Id, knownEmails)
 	if err != nil {
@@ -2034,6 +2045,11 @@ func (s *InboundService) addInboundClient(data *model.Inbound, ownerID int, sync
 		}
 		if err := ValidateShadowsocksKeys(target, clients, nil); err != nil {
 			return false, err
+		}
+		for _, client := range clients {
+			if err := validateNativeConfigForInbound(target, client.NativeConfigCounts); err != nil {
+				return false, err
+			}
 		}
 	}
 	if err := validateClientLimits(clients); err != nil {
@@ -2752,6 +2768,11 @@ func (s *InboundService) updateInboundClient(data *model.Inbound, clientId strin
 	}
 	if err := ValidateShadowsocksKeys(oldInbound, clients, oldClients); err != nil {
 		return false, err
+	}
+	for _, client := range clients {
+		if err := validateNativeConfigForInbound(oldInbound, client.NativeConfigCounts); err != nil {
+			return false, err
+		}
 	}
 	if err := validateClientLimits(clients); err != nil {
 		return false, err
@@ -3942,6 +3963,9 @@ func (s *InboundService) adjustTraffics(tx *gorm.DB, dbClientTraffics []*xray.Cl
 }
 
 func (s *InboundService) autoRenewClients(tx *gorm.DB) (bool, int64, error) {
+	if !licensing.WritesAllowed() {
+		return false, 0, nil
+	}
 	// check for time expired
 	var traffics []*xray.ClientTraffic
 	now := time.Now().Unix() * 1000
@@ -4841,6 +4865,9 @@ func (s *InboundService) SetClientEnableByEmail(clientEmail string, enable bool)
 }
 
 func (s *InboundService) ResetClientIpLimitByEmail(clientEmail string, count int) (bool, error) {
+	if !licensing.WritesAllowed() {
+		return false, licensing.ErrRequired
+	}
 	_, inbound, err := s.GetClientInboundByEmail(clientEmail)
 	if err != nil {
 		return false, err
@@ -4893,6 +4920,9 @@ func (s *InboundService) ResetClientIpLimitByEmail(clientEmail string, count int
 }
 
 func (s *InboundService) ResetClientExpiryTimeByEmail(clientEmail string, expiry_time int64) (bool, error) {
+	if !licensing.WritesAllowed() {
+		return false, licensing.ErrRequired
+	}
 	_, inbound, err := s.GetClientInboundByEmail(clientEmail)
 	if err != nil {
 		return false, err
@@ -4945,6 +4975,9 @@ func (s *InboundService) ResetClientExpiryTimeByEmail(clientEmail string, expiry
 }
 
 func (s *InboundService) ResetClientTrafficLimitByEmail(clientEmail string, totalGB int) (bool, error) {
+	if !licensing.WritesAllowed() {
+		return false, licensing.ErrRequired
+	}
 	if totalGB < 0 {
 		return false, common.NewError("totalGB must be >= 0")
 	}
@@ -5028,6 +5061,9 @@ func (s *InboundService) resetAccountTraffic(tx *gorm.DB, email string) error {
 }
 
 func (s *InboundService) ResetClientTrafficByEmail(clientEmail string, audit ...database.AccountAudit) error {
+	if !licensing.WritesAllowed() {
+		return licensing.ErrRequired
+	}
 	err := database.AccountAuditTransaction(database.GetDB(), func(tx *gorm.DB) error { return s.resetAccountTraffic(tx, clientEmail) }, audit...)
 	if err == nil {
 		MarkSpeedLimitsDirty()

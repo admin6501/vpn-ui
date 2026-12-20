@@ -59,6 +59,7 @@
     // never drive the subscription block's v-if.
     subId: '',
     devices: [],
+    requestID: 0,
     show: function (dbInboundId, client) {
       this.dbInboundId = dbInboundId;
       this.email = client && client.email ? client.email : '';
@@ -71,6 +72,7 @@
     },
     close: function () {
       this.visible = false;
+      this.requestID++;
     },
   };
 
@@ -105,18 +107,20 @@
     },
     methods: {
       async fetchConfigs() {
+        const requestID = ++awgConfigModal.requestID;
         try {
           // Respect the global axios baseURL: do NOT prefix with base_path here.
           const msg = await HttpUtil.get(
             '/panel/api/inbounds/' + awgConfigModal.dbInboundId + '/awg-configs',
             { email: awgConfigModal.email }
           );
+          if (requestID !== awgConfigModal.requestID) return;
           awgConfigModal.devices = (msg && msg.success && Array.isArray(msg.obj)) ? msg.obj : [];
         } catch (e) {
           console.error('Failed to load AmneziaWG configs:', e);
-          awgConfigModal.devices = [];
+          if (requestID === awgConfigModal.requestID) awgConfigModal.devices = [];
         } finally {
-          awgConfigModal.loading = false;
+          if (requestID === awgConfigModal.requestID) awgConfigModal.loading = false;
         }
       },
       copy(content) {

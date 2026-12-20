@@ -85,6 +85,7 @@ type AccountCredentials struct {
 
 // AccountRow is one line of the Clients table.
 type AccountRow struct {
+	model.NativeConfigCounts
 	GroupIDs          []int        `json:"groupIds"`
 	OwnerID           int          `json:"ownerId"`
 	OwnerUsername     string       `json:"ownerUsername"`
@@ -313,7 +314,8 @@ func (s *AccountService) listAccounts(user *model.User, page, size int, search, 
 		}
 		row := AccountRow{
 			Id: account.Id, Email: account.Email, Enable: account.Enable,
-			SubID: account.SubID, Comment: account.Comment,
+			NativeConfigCounts: account.NativeConfigCounts,
+			SubID:              account.SubID, Comment: account.Comment,
 			TotalGB: account.TotalGB, ExpiryTime: account.ExpiryTime,
 			RenewalDuration: account.RenewalDuration, CreatedAt: account.CreatedAt,
 			LastRenewedAt: account.LastRenewedAt, AutoRenew: account.AutoRenew,

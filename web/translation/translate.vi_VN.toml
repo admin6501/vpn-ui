@@ -2710,6 +2710,9 @@ active = "Đang giảm tốc độ"
 inactive = "Chưa đạt ngưỡng"
 
 [panelLicense]
+activationMode = "Chế độ kích hoạt"
+offline = "Ngoại tuyến"
+installationID = "ID cài đặt"
 title = "Giấy phép bảng điều khiển"
 status = "Trạng thái"
 address = "IP máy chủ quan sát được"
@@ -2726,3 +2729,6 @@ invalid = "Khóa không hợp lệ"
 expired = "Đã hết hạn"
 blocked = "Đã bị chặn"
 ipMismatch = "Địa chỉ IP máy chủ không khớp"
+[nativeConfigs]
+count = "Số lượng cấu hình"
+defaultCount = "Để trống để tạo một cấu hình."

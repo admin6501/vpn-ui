@@ -32,6 +32,7 @@ type SubConfigFile struct {
 	Filename    string
 	ContentType string
 	Content     string
+	Platform    string
 	inboundID   int
 	account     string
 }
@@ -41,6 +42,7 @@ type SubConfigLink struct {
 	Label     string
 	Filename  string
 	Url       string
+	Platform  string
 	inboundID int
 	account   string
 }
@@ -122,6 +124,7 @@ func (s *SubService) ConfigLinks(subId, host, scheme, hostWithPort, subPath stri
 		links = append(links, SubConfigLink{
 			Label:     f.Label,
 			Filename:  f.Filename,
+			Platform:  f.Platform,
 			Url:       strings.TrimRight(base, "/") + "/configs/" + f.Key,
 			inboundID: f.inboundID,
 			account:   f.account,
@@ -219,6 +222,7 @@ func (s *SubService) inboundConfigFiles(inbound *model.Inbound, email, host stri
 					// would serve whichever one ConfigFiles listed first.
 					Key:         fmt.Sprintf("gre-%d-%d-%s", inbound.Id, i, p.slug),
 					Protocol:    string(model.GRE),
+					Platform:    p.slug,
 					Label:       s.configLabel(inbound, email, peerRemark, "GRE "+p.name),
 					Filename:    configFilename(inbound.Remark, "gre", greVariant(inbound.Remark, p.slug, cfg.PeerIndex, multi), "txt"),
 					ContentType: "text/plain; charset=utf-8",

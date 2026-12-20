@@ -9,7 +9,7 @@ import (
 	"github.com/mhsanaei/3x-ui/v2/database/model"
 )
 
-// User Limit K must yield K SEPARATE configs: K keypairs and K distinct tunnel IPs.
+// A request for K configs must yield K keypairs and K distinct tunnel IPs.
 //
 // The bug this pins: at K=2 the panel minted one keypair and rendered one config, so
 // importing it on two machines gave both the same Address (and, sharing a keypair, they
@@ -19,7 +19,7 @@ func TestAwgUserLimitYieldsOneConfigPerDevice(t *testing.T) {
 	inb := &model.Inbound{
 		Id: 7, Protocol: model.AWG, Port: 51821, Enable: true,
 		Settings: `{"ipRanges":["10.8.7.2-10.8.7.254"],"userLimit":2,
-			"clients":[{"email":"two@t","enable":true}]}`,
+			"clients":[{"email":"two@t","enable":true,"amneziawgConfigs":2}]}`,
 	}
 
 	var s AwgService
@@ -34,7 +34,7 @@ func TestAwgUserLimitYieldsOneConfigPerDevice(t *testing.T) {
 	}
 	devs := parsed.Clients[0].deviceList()
 	if len(devs) != k {
-		t.Fatalf("device slots = %d, want %d (User Limit must provision one keypair per device)", len(devs), k)
+		t.Fatalf("device slots = %d, want %d (one keypair per requested profile)", len(devs), k)
 	}
 	if devs[0].PrivKey == devs[1].PrivKey || devs[0].PubKey == devs[1].PubKey {
 		t.Fatal("devices share a keypair: both would fight over the peer's single endpoint, so only one could stay online")
@@ -119,7 +119,7 @@ func TestAwgLoweringUserLimitTrimsDevices(t *testing.T) {
 	inb := &model.Inbound{
 		Id: 8, Protocol: model.AWG, Port: 51821, Enable: true,
 		Settings: `{"ipRanges":["10.8.8.2-10.8.8.254"],"userLimit":4,
-			"clients":[{"email":"trim@t","enable":true}]}`,
+			"clients":[{"email":"trim@t","enable":true,"amneziawgConfigs":4}]}`,
 	}
 	var s AwgService
 	if _, err := s.ReconcileKeys(inb); err != nil {
@@ -170,7 +170,7 @@ func TestWgcUserLimitYieldsOneConfigPerDevice(t *testing.T) {
 	inb := &model.Inbound{
 		Id: 21, Protocol: model.WGC, Port: 51820, Enable: true,
 		Settings: `{"ipRanges":["10.7.21.2-10.7.21.254"],"userLimit":2,
-			"clients":[{"email":"wtwo@t","enable":true}]}`,
+			"clients":[{"email":"wtwo@t","enable":true,"wireguardConfigs":2}]}`,
 	}
 	var s WgcService
 	if _, err := s.ReconcileKeys(inb); err != nil {
@@ -211,7 +211,7 @@ func TestWgcLegacyKeyAdoptedAsDeviceZero(t *testing.T) {
 	inb := &model.Inbound{
 		Id: 22, Protocol: model.WGC, Port: 51820, Enable: true,
 		Settings: `{"ipRanges":["10.7.22.2-10.7.22.254"],"userLimit":2,
-			"clients":[{"email":"legacy@t","enable":true,"privKey":"` + legacyPriv + `","pubKey":"x"}]}`,
+			"clients":[{"email":"legacy@t","enable":true,"wireguardConfigs":2,"privKey":"` + legacyPriv + `","pubKey":"x"}]}`,
 	}
 	var s WgcService
 	if _, err := s.ReconcileKeys(inb); err != nil {

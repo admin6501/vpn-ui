@@ -437,22 +437,30 @@ type CustomGeoResource struct {
 }
 
 // Client represents a client configuration for Xray inbounds with traffic limits and settings.
+// NativeConfigCounts controls provisioned profiles independently of device limits.
+type NativeConfigCounts struct {
+	WireGuardConfigs int `json:"wireguardConfigs,omitempty"`
+	AmneziaWGConfigs int `json:"amneziawgConfigs,omitempty"`
+	GREConfigs       int `json:"greConfigs,omitempty"`
+}
+
 type Client struct {
-	ID              string `json:"id,omitempty"`                 // Unique client identifier
-	Security        string `json:"security"`                     // Security method (e.g., "auto", "aes-128-gcm")
-	Password        string `json:"password,omitempty"`           // Client password
-	Flow            string `json:"flow,omitempty"`               // Flow control (XTLS)
-	Auth            string `json:"auth,omitempty"`               // Auth password (Hysteria)
-	Email           string `json:"email"`                        // Client email identifier
-	LimitIP         int    `json:"limitIp"`                      // IP limit for this client
-	TotalGB         int64  `json:"totalGB" form:"totalGB"`       // Total traffic limit in GB
-	ExpiryTime      int64  `json:"expiryTime" form:"expiryTime"` // Expiration timestamp
-	RenewalDuration int64  `json:"renewalDuration,omitempty"`    // Original manual-renewal period, milliseconds; not automatic renewal.
-	Enable          bool   `json:"enable" form:"enable"`         // Whether the client is enabled
-	TgID            int64  `json:"tgId" form:"tgId"`             // Telegram user ID for notifications
-	SubID           string `json:"subId" form:"subId"`           // Subscription identifier
-	Comment         string `json:"comment" form:"comment"`       // Client comment
-	Reset           int    `json:"reset" form:"reset"`           // Reset period in days
+	NativeConfigCounts `gorm:"embedded"`
+	ID                 string `json:"id,omitempty"`                 // Unique client identifier
+	Security           string `json:"security"`                     // Security method (e.g., "auto", "aes-128-gcm")
+	Password           string `json:"password,omitempty"`           // Client password
+	Flow               string `json:"flow,omitempty"`               // Flow control (XTLS)
+	Auth               string `json:"auth,omitempty"`               // Auth password (Hysteria)
+	Email              string `json:"email"`                        // Client email identifier
+	LimitIP            int    `json:"limitIp"`                      // IP limit for this client
+	TotalGB            int64  `json:"totalGB" form:"totalGB"`       // Total traffic limit in GB
+	ExpiryTime         int64  `json:"expiryTime" form:"expiryTime"` // Expiration timestamp
+	RenewalDuration    int64  `json:"renewalDuration,omitempty"`    // Original manual-renewal period, milliseconds; not automatic renewal.
+	Enable             bool   `json:"enable" form:"enable"`         // Whether the client is enabled
+	TgID               int64  `json:"tgId" form:"tgId"`             // Telegram user ID for notifications
+	SubID              string `json:"subId" form:"subId"`           // Subscription identifier
+	Comment            string `json:"comment" form:"comment"`       // Client comment
+	Reset              int    `json:"reset" form:"reset"`           // Reset period in days
 
 	// Per-client OVERRIDES of the inbound's speed limit and User Limit. nil means
 	// "inherit the inbound", which is what every client written before these existed
@@ -654,7 +662,8 @@ type ClientGrePeer struct {
 // per-account routing rules are built from. One email, one traffic row, one quota,
 // now spread over N inbounds instead of forcing N separate accounts.
 type Account struct {
-	Id int `json:"id" gorm:"primaryKey;autoIncrement"`
+	NativeConfigCounts `gorm:"embedded"`
+	Id                 int `json:"id" gorm:"primaryKey;autoIncrement"`
 
 	// Administrative ownership is separate from reseller billing. Zero marks a
 	// legacy account whose original creator was not recorded.

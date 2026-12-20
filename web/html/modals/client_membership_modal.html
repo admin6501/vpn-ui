@@ -432,7 +432,7 @@
           </div>
           <template v-if="clientMembershipModal.fairUse.enabled">
             <div class="bo-cf-fair-use">
-              <div class="bo-cf-field">
+              <div class="bo-cf-field bo-cf-fair-threshold">
                 <label for="fair-use-threshold">{{ i18n "fairUse.threshold" }} <bdi>(GB)</bdi></label>
                 <a-input-number id="fair-use-threshold" v-model="clientMembershipModal.fairUse.threshold" :min="0"></a-input-number>
               </div>
@@ -491,6 +491,15 @@
             </div>
           </a-col>
         </a-row>
+
+        <div v-if="clientMembershipModal.nativeConfigProtocols.length" class="bo-cf-native-configs">
+          <div v-for="protocol in clientMembershipModal.nativeConfigProtocols" :key="protocol.key" class="bo-cf-field">
+            <label :for="'native-config-' + protocol.key">{{ i18n "nativeConfigs.count" }} <bdi>[[ protocol.name ]]</bdi></label>
+            <a-input-number :id="'native-config-' + protocol.key" v-model="clientMembershipModal.nativeConfigs[protocol.key]"
+              :min="1" :max="64" :precision="0" placeholder="1" :style="{width:'100%'}"></a-input-number>
+          </div>
+          <div class="bo-cf-hint">{{ i18n "nativeConfigs.defaultCount" }}</div>
+        </div>
 
         <!-- Said here rather than left for the operator to discover, because the
              field accepts a number bigger than the inbound's and then quietly does
@@ -704,6 +713,7 @@
     limitUpUnit: 'KB/s',
     limitUp: '',
     limitDevices: '',
+    nativeConfigs: {wireguardConfigs:null, amneziawgConfigs:null, greConfigs:null},
     // A negative expiryTime means "N days from first use" and the clock has not
     // started, which is what this switch writes.
     delayedStart: false,
@@ -751,7 +761,17 @@
     // NAS-Identifier), which is exactly the set the server refuses.
     ambiguous: ['l2tp', 'pptp', 'ikev2'],
 
-    get deviceLimitSupported() { return this.assignable.some(m => this.selected.includes(m.inboundId) && m.deviceLimitSupported); },
+    get nativeConfigProtocols() {
+      const selected = this.assignable.filter(m => this.selected.includes(m.inboundId));
+      return [
+        {key:'wireguardConfigs', name:'WireGuard', protocols:['wg-c','wireguard']},
+        {key:'amneziawgConfigs', name:'AmneziaWG', protocols:['awg']},
+        {key:'greConfigs', name:'GRE', protocols:['gre']},
+      ].filter(item => selected.some(m => item.protocols.includes(m.protocol)));
+    },
+    get deviceLimitSupported() {
+      return this.nativeConfigProtocols.length > 0 || this.assignable.some(m => this.selected.includes(m.inboundId) && m.deviceLimitSupported);
+    },
     get ipLimitSupported() { return this.assignable.some(m => this.selected.includes(m.inboundId) && m.ipLimitSupported); },
     get allChecked() {
       return this.groups.length > 0 && this.selectedGroups.length === this.groups.length;
@@ -874,6 +894,7 @@
         this.limitDown = row.speedLimitDown == null ? '' : String(row.speedLimitDown / this.speedFactor(this.limitDownUnit));
         this.limitUp = row.speedLimitUp == null ? '' : String(row.speedLimitUp / this.speedFactor(this.limitUpUnit));
         this.limitDevices = this.storedLimit(row.userLimitOverride);
+        this.nativeConfigs = {wireguardConfigs:row.wireguardConfigs || null, amneziawgConfigs:row.amneziawgConfigs || null, greConfigs:row.greConfigs || null};
       } else {
         this.client = Object.assign(this.blankClient(), {
           email: this.mint('email'), enable: true,
@@ -890,6 +911,7 @@
         this.limitDown = '';
         this.limitUp = '';
         this.limitDevices = '';
+        this.nativeConfigs = {wireguardConfigs:null, amneziawgConfigs:null, greConfigs:null};
       }
       clearTimeout(this.telegram.timer);
       this.telegram = { status: null, link: '', timer: null, busy: false, revision: 0 };
@@ -1431,6 +1453,7 @@
         speedLimitDown: this.postedSpeed('limitDown'),
         speedLimitUp: this.postedSpeed('limitUp'),
         userLimitOverride: this.postedLimit(this.limitDevices),
+        ...Object.fromEntries(this.nativeConfigProtocols.map(({key}) => [key, this.nativeConfigs[key] || 1])),
         comment: c.comment || '',
         subId: c.subId || '',
         reset: Number(c.reset) || 0,

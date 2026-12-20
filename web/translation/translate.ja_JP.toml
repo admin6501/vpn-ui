@@ -2709,6 +2709,9 @@ active = "速度制限が有効"
 inactive = "しきい値に未到達"
 
 [panelLicense]
+activationMode = "認証モード"
+offline = "オフライン"
+installationID = "インストールID"
 title = "パネルライセンス"
 status = "状態"
 address = "確認されたサーバーIP"
@@ -2725,3 +2728,6 @@ invalid = "無効なキー"
 expired = "期限切れ"
 blocked = "ブロック済み"
 ipMismatch = "サーバーIPが一致しません"
+[nativeConfigs]
+count = "設定の数"
+defaultCount = "空欄の場合は設定を1つ生成します。"

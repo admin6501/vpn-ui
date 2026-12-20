@@ -1319,9 +1319,15 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
 .bo-cf-renew-plan .bo-cf-d { grid-column:1 / -1; }
 :is(.bo-cf-renew-plan, .bo-cf-fair-use) .ant-input-number { width:100%; }
 .bo-cf-fair-use {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   margin: 8px 0 12px;
 }
+.bo-cf-fair-use:is(:lang(fa), :lang(ar)) { direction:rtl; }
+.bo-cf-fair-threshold { grid-column:1 / -1; }
+.bo-cf-fair-use .bo-cf-field { min-width:0; }
+.bo-cf-fair-use .ant-input { min-width:0; }
+.bo-cf-fair-use .ant-input-group-addon { min-width:0; }
+.bo-cf-native-configs { margin-top:14px; }
 .bo-cf-fair-use label { display: block; overflow-wrap: anywhere; }
 .bo-cf-t { font-size:13.5px; color:var(--text); }
 .bo-cf-d { font-size:11.5px; color:var(--text-3); margin-top:2px; }
