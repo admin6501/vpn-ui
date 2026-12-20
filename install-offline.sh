@@ -73,6 +73,9 @@ done
 source_binary=${1:-"$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/$asset"}
 [[ -f $source_binary && ! -L $source_binary ]] || die 'Local binary not found (symlinks are not accepted).'
 source_binary=$(readlink -f -- "$source_binary")
+case "${source_binary##*/}" in
+    "vpn-ui-licensed-${asset#vpn-ui-}") asset="vpn-ui-licensed-${asset#vpn-ui-}" ;;
+esac
 base=/opt/vpn-ui
 mkdir -p "$base"
 # Freeze a private candidate before executing/verifying it.

@@ -7,6 +7,7 @@ import (
 
 	"github.com/mhsanaei/3x-ui/v2/config"
 	"github.com/mhsanaei/3x-ui/v2/database"
+	"github.com/mhsanaei/3x-ui/v2/licensing"
 	"github.com/mhsanaei/3x-ui/v2/logger"
 	"github.com/mhsanaei/3x-ui/v2/web/entity"
 	"github.com/mhsanaei/3x-ui/v2/web/locale"
@@ -113,6 +114,7 @@ func html(c *gin.Context, name string, title string, data gin.H) {
 	// by direct request, so the middleware is the enforcement. Hiding a tab is a
 	// courtesy, not a control.
 	data["perms"] = templatePerms(c)
+	_, data["licenseEnabled"] = licensing.Current()
 	data["me"] = currentUserId(c)
 	// A reseller's own limits, for the pages they actually use. Delivered with the
 	// page rather than over XHR because the client modal has to know BEFORE first

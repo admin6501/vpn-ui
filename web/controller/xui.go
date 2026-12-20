@@ -32,6 +32,7 @@ func NewXUIController(g *gin.RouterGroup) *XUIController {
 func (a *XUIController) initRouter(g *gin.RouterGroup) {
 	g = g.Group("/panel")
 	g.Use(a.checkLogin)
+	RegisterLicenseRoutes(g)
 
 	// Not requirePerm: the overview is the one page whose grant lives in two columns
 	// (an admin's PermAccessOverview, a reseller's AllowOverview), and

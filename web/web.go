@@ -14,11 +14,13 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/mhsanaei/3x-ui/v2/config"
+	"github.com/mhsanaei/3x-ui/v2/licensing"
 	"github.com/mhsanaei/3x-ui/v2/logger"
 	"github.com/mhsanaei/3x-ui/v2/util/common"
 	"github.com/mhsanaei/3x-ui/v2/web/controller"
@@ -306,6 +308,7 @@ func (s *Server) initRouter() (*gin.Engine, error) {
 	engine.Use(middleware.RedirectMiddleware(basePath))
 
 	g := engine.Group(basePath)
+	g.Use(controller.LicenseWrites(basePath))
 
 	controller.RegisterNodeAgentRoutes(g)
 	s.index = controller.NewIndexController(g)
@@ -585,6 +588,14 @@ func (s *Server) Start() (err error) {
 	}
 	s.cron = cron.New(cron.WithLocation(loc), cron.WithSeconds())
 	s.cron.Start()
+	if err := licensing.ConfigurePanel(filepath.Join(config.GetDBFolderPath(), "license.token")); err != nil {
+		logger.Warning("License configuration error:", err)
+	}
+	if client, _ := licensing.Current(); client != nil {
+		refreshLicense := func() { _ = client.Refresh(s.ctx) }
+		s.cron.AddFunc("@every 1m", refreshLicense)
+		go refreshLicense()
+	}
 
 	s.customGeoService = service.NewCustomGeoService()
 

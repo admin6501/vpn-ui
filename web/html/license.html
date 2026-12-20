@@ -1,0 +1,110 @@
+{{ template "page/head_start" .}}
+{{ template "page/head_end" .}}
+{{ template "page/body_start" .}}
+{{ template "page/shell_start" .}}
+<a-card title='{{ i18n "panelLicense.title" }}' :style="{maxWidth: '640px', margin: '0 auto'}">
+  {{ if .licenseReady }}
+  <a-descriptions bordered size="small" :column="1">
+    <a-descriptions-item label='{{ i18n "panelLicense.status" }}'>
+      <a-tag :color="statusColor">[[ statusLabel ]]</a-tag>
+    </a-descriptions-item>
+    <a-descriptions-item label='{{ i18n "panelLicense.expiry" }}'>
+      <bdi>[[ expiryLabel ]]</bdi>
+    </a-descriptions-item>
+    <a-descriptions-item v-if="ip" label='{{ i18n "panelLicense.address" }}'>
+      <bdi dir="ltr">[[ ip ]]</bdi>
+    </a-descriptions-item>
+  </a-descriptions>
+  <a-divider></a-divider>
+  <a-alert v-if="notice" :type="notice.type" show-icon :message="notice.text" style="margin-bottom: 12px"></a-alert>
+  <form @submit.prevent="check(true)">
+    <a-form-item>
+      <label slot="label" for="panel-license-key">{{ i18n "panelLicense.key" }}</label>
+      <a-input-password id="panel-license-key" autocomplete="off" dir="ltr" v-model="token"></a-input-password>
+    </a-form-item>
+    <a-space wrap>
+      <a-button type="primary" html-type="submit" :loading="busy" :disabled="!token.trim()">
+        [[ hasLicense ? labels.replaceKey : labels.activate ]]
+      </a-button>
+      <a-button :disabled="busy" icon="reload" @click="check(false)">{{ i18n "tgbot.buttons.refresh" }}</a-button>
+    </a-space>
+  </form>
+  {{ else }}
+  <a-alert type="info" show-icon message='{{ i18n "panelLicense.unavailable" }}'></a-alert>
+  {{ end }}
+</a-card>
+{{ template "page/shell_end" .}}
+{{ template "page/body_scripts" .}}
+{{ template "component/aSidebar" .}}
+{{ template "component/aThemeSwitch" .}}
+<script>
+const app = new Vue({
+  delimiters: ['[[', ']]'],
+  mixins: [MediaQueryMixin],
+  el: '#app',
+  data: {
+    themeSwitcher, pageTitle: '{{ i18n "panelLicense.title" }}', pageClass: '',
+    token: '', busy: false, notice: null,
+    state: '{{ with .licenseStatus }}{{ .State }}{{ end }}',
+    ip: '{{ with .licenseStatus }}{{ .IP }}{{ end }}',
+    expiry: '{{ with .licenseStatus }}{{ .ExpiryLabel }}{{ end }}',
+    hasLicense: {{ if .licenseHasKey }}true{{ else }}false{{ end }},
+    labels: {
+      activate: '{{ i18n "panelLicense.activate" }}',
+      replaceKey: '{{ i18n "panelLicense.replaceKey" }}',
+      saved: '{{ i18n "panelLicense.saved" }}',
+      unavailable: '{{ i18n "panelLicense.unavailable" }}',
+      permanent: '{{ i18n "panelLicense.permanent" }}',
+      pending: '{{ i18n "panelLicense.pending" }}',
+      valid: '{{ i18n "panelLicense.valid" }}',
+      invalid: '{{ i18n "panelLicense.invalid" }}',
+      expired: '{{ i18n "panelLicense.expired" }}',
+      blocked: '{{ i18n "panelLicense.blocked" }}',
+      ip_mismatch: '{{ i18n "panelLicense.ipMismatch" }}',
+    },
+  },
+  computed: {
+    statusLabel() {
+      return this.labels[this.state] || this.labels.pending;
+    },
+    statusColor() {
+      return this.state === 'valid' ? 'green' : this.state === 'pending' ? 'orange' : 'red';
+    },
+    expiryLabel() {
+      if (!this.expiry) return this.hasLicense && this.state === 'valid' ? this.labels.permanent : '—';
+      const date = new Date(this.expiry);
+      if (!Number.isFinite(date.getTime())) return '—';
+      return new Intl.DateTimeFormat(document.documentElement.lang || undefined, {
+        dateStyle: 'medium', timeStyle: 'short',
+      }).format(date);
+    },
+  },
+  methods: {
+    async check(activate) {
+      if (this.busy || (activate && !this.token.trim())) return;
+      this.busy = true;
+      this.notice = null;
+      try {
+        const { data } = await axios.post('/panel/license', { token: activate ? this.token.trim() : '' });
+        if (!data?.success || !data.obj) {
+          this.notice = { type: 'error', text: this.labels[data?.obj?.status] || this.labels.unavailable };
+          return;
+        }
+        this.state = data.obj.status;
+        this.ip = data.obj.ip;
+        this.expiry = data.obj.expires_at;
+        if (activate) {
+          this.hasLicense = true;
+          this.token = '';
+          this.notice = { type: 'success', text: this.labels.saved };
+        }
+      } catch {
+        this.notice = { type: 'error', text: this.labels.unavailable };
+      } finally {
+        this.busy = false;
+      }
+    },
+  },
+});
+</script>
+{{ template "page/body_end" .}}

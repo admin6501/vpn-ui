@@ -11,6 +11,12 @@
         </div>
 
         <div class="bo-rail-nav">
+            {{ if and .licenseEnabled .perms.panelOwner }}
+            <a class="bo-rail-item" href="{{ .base_path }}panel/license">
+                <a-icon type="key"></a-icon>
+                <span>{{ i18n "panelLicense.title" }}</span>
+            </a>
+            {{ end }}
             <a v-for="tab in tabs" :key="tab.key" class="bo-rail-item"
                 :class="{ 'is-active': isActive(tab.key) }" :href="tab.key"
                 :aria-current="isActive(tab.key) ? 'page' : false"
