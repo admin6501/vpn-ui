@@ -100,6 +100,12 @@ func TestSubscriptionPageBrowserRuntime(t *testing.T) {
 					if proto == model.AWG {
 						settings["externalProxy"] = []map[string]any{{"dest": "awg-relay.example.test", "port": 55080, "remark": "Relay"}}
 					} else {
+						settings["userLimit"] = 2
+						client["wireguardConfigs"] = 2
+						client["devices"] = []map[string]any{
+							{"privKey": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=", "pubKey": "AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI="},
+							{"privKey": "AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM=", "pubKey": "BAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ="},
+						}
 						settings["externalProxy"] = []map[string]any{
 							{"dest": "wg-relay.example.test", "port": 55081, "remark": "Relay 1"},
 							{"dest": "wg-second.example.test", "port": 55082, "remark": "Relay 2"},

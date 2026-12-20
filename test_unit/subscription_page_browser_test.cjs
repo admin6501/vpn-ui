@@ -6,7 +6,7 @@ async function checkConfigLayout(page, context) {
   const openVPN = page.locator('.sub-openvpn-list .sub-native-card');
   const fileGroups = page.locator('.sub-file-downloads .sub-config-grid');
   const downloads = fileGroups.first();
-  const gre = fileGroups.last();
+  const gre = page.locator('.sub-gre-platforms');
   assert.match(await manual.innerText(), /IKEv2/);
   assert.match(await manual.innerText(), /PPTP/);
   assert.equal(await manual.locator('.sub-config-btn').count(), 0);
@@ -15,12 +15,14 @@ async function checkConfigLayout(page, context) {
     links.map(link => link.download.split('-').at(-1))), ['udp.ovpn', 'tcp.ovpn']);
   assert.deepEqual(await downloads.locator('bdi').allTextContents().then(labels =>
     labels.map(label => label.split(' · ')[0])), ['WireGuard', 'WireGuard', 'AmneziaWG']);
-  assert.deepEqual(await gre.locator('bdi').allTextContents().then(labels =>
-    labels.map(label => label.split(' · ')[0])), ['GRE MikroTik', 'GRE Linux']);
-  for (const [index, filename] of ['mikrotik.txt', 'linux.txt'].entries()) {
-    const response = await context.request.get(await gre.locator('a').nth(index).getAttribute('href'));
+  for (const [platform, expected] of [['mikrotik', 'GRE MikroTik'], ['linux', 'GRE Linux']]) {
+    await gre.locator('#sub-gre-' + platform).check();
+    const visible = gre.locator('a:visible');
+    assert.equal(await visible.count(), 1, 'one download per configured GRE peer');
+    assert.equal((await visible.locator('bdi').textContent()).split(' · ')[0], expected);
+    const response = await context.request.get(await visible.getAttribute('href'));
     assert.equal(response.status(), 200);
-    assert.ok(response.headers()['content-disposition'].includes(filename));
+    assert.ok(response.headers()['content-disposition'].includes(platform + '.txt'));
   }
 
   for (const width of [390, 1280]) {
@@ -33,7 +35,7 @@ async function checkConfigLayout(page, context) {
       bottom(ovpn) <= files.y && bottom(files) <= greFiles.y && bottom(greFiles) <= apps.y,
     'subscription sections are shown in order');
     assert.ok(Math.abs(ovpn.width - files.width) < 2, 'OpenVPN spans the section width');
-    for (const grid of [openVPN.locator('.sub-config-grid'), downloads, gre]) {
+    for (const grid of [openVPN.locator('.sub-config-grid'), downloads]) {
       const [first, second] = await Promise.all([grid.locator('a').first().boundingBox(),
         grid.locator('a').nth(1).boundingBox()]);
       if (width === 390) {
@@ -129,7 +131,7 @@ async function checkAppMenus(page, context, managedApps) {
     if (expected.links) {
       for (const scheme of ['vmess://', 'ss://']) assert.ok(text.includes(scheme), scheme + ' is visible');
       assert.equal((text.match(/wireguard:\/\//g) || []).length, expected.checkNodeLabels ? 2 : 0,
-        'the two WireGuard relays have links and AmneziaWG stays download-only');
+        'two independent WireGuard profiles have links and AmneziaWG stays download-only');
       const awg = page.locator('a.sub-config-btn').filter({hasText: 'AmneziaWG'});
       if (expected.checkNodeLabels) {
         assert.match(await awg.innerText(), /browser-user\|Relay\|Browser server/);
