@@ -6,6 +6,12 @@
 
 VPN-UI là bảng quản lý VPN đa giao thức. **v1.0.0 là bản phát hành ổn định đầu tiên của nhánh phân nhánh này.** Nguồn, trình cài đặt và bản cập nhật đến từ [admin6501/vpn-ui](https://github.com/admin6501/vpn-ui), dựa trên [Sir-MmD/vpn-ui](https://github.com/Sir-MmD/vpn-ui) và [3X-UI](https://github.com/MHSanaei/3x-ui).
 
+## Yêu cầu kích hoạt giấy phép
+
+Bản VPN-UI được phân phối yêu cầu giấy phép đang hoạt động để sử dụng các chức năng quản trị. Sau khi cài đặt, hãy đăng nhập bằng tài khoản chủ sở hữu bảng điều khiển và nhập khóa tại trang **VPN-UI License**.
+
+Để mua giấy phép, hãy liên hệ qua Telegram [@asangozar_support](https://t.me/asangozar_support)
+
 ## Mười ba ngôn ngữ
 
 Bảng điều khiển, trang trình duyệt đăng ký, bot Telegram tích hợp và các điều khiển giao diện người dùng dùng chung hỗ trợ tiếng Anh, tiếng Ba Tư, tiếng Ả Rập, tiếng Tây Ban Nha, tiếng Indonesia, tiếng Nhật, tiếng Bồ Đào Nha Brazil, tiếng Nga, tiếng Thổ Nhĩ Kỳ, tiếng Ukraina, tiếng Việt, tiếng Trung giản thể và tiếng Trung phồn thể. Chọn ngôn ngữ web trong bộ chọn ngôn ngữ; định cấu hình ngôn ngữ bot trong cài đặt Telegram. Bot sử dụng ngôn ngữ được định cấu hình, không phải tùy chọn tự động riêng biệt cho mỗi cuộc trò chuyện Telegram.

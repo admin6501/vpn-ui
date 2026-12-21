@@ -6,6 +6,12 @@
 
 VPN-UI 是一个多协议 VPN 管理面板。 **v1.0.0 是该分支的第一个稳定版本。** 源、安装程序和更新来自 [admin6501/vpn-ui](https://github.com/admin6501/vpn-ui)，基于 [Sir-MmD/vpn-ui](https://github.com/Sir-MmD/vpn-ui) 和 [3X-UI](https://github.com/MHSanaei/3x-ui)。
 
+## 需要激活许可证
+
+VPN-UI 发布版需要有效许可证才能使用管理功能。安装完成后，请以面板所有者身份登录，并在 **VPN-UI License** 页面输入密钥。
+
+购买许可证请通过 Telegram 联系 [@asangozar_support](https://t.me/asangozar_support)
+
 ## 十三种语言
 
 面板、订阅浏览器页面、内置 Telegram 机器人和共享 UI 控件支持英语、波斯语、阿拉伯语、西班牙语、印度尼西亚语、日语、巴西葡萄牙语、俄语、土耳其语、乌克兰语、越南语、简体中文和繁体中文。在语言选择器中选择网络语言；在 Telegram 设置中配置机器人语言。该机器人使用配置的语言，而不是每个 Telegram 聊天的单独自动首选项。

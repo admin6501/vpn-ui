@@ -6,6 +6,12 @@
 
 VPN-UI adalah panel manajemen VPN multi-protokol. **v1.0.0 adalah rilis stabil pertama dari fork ini.** Sumber, penginstal, dan pembaruan berasal dari [admin6501/vpn-ui](https://github.com/admin6501/vpn-ui), berdasarkan [Sir-MmD/vpn-ui](https://github.com/Sir-MmD/vpn-ui) dan [3X-UI](https://github.com/MHSanaei/3x-ui).
 
+## Aktivasi lisensi wajib
+
+Versi VPN-UI yang didistribusikan memerlukan lisensi aktif untuk menggunakan fitur pengelolaan. Setelah pemasangan, masuk sebagai pemilik panel dan masukkan kunci di halaman **VPN-UI License**.
+
+Untuk membeli lisensi, hubungi [@asangozar_support](https://t.me/asangozar_support)
+
 ## Tiga belas bahasa
 
 Panel, halaman browser berlangganan, bot Telegram bawaan, dan kontrol UI bersama mendukung bahasa Inggris, Persia, Arab, Spanyol, Indonesia, Jepang, Portugis Brasil, Rusia, Turki, Ukraina, Vietnam, China Sederhana, dan China Tradisional. Pilih bahasa web di pemilih bahasa; konfigurasikan bahasa bot di pengaturan Telegram. Bot menggunakan bahasa yang dikonfigurasi, bukan preferensi otomatis terpisah untuk setiap obrolan Telegram.

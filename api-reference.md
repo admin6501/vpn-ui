@@ -1,5 +1,9 @@
 # VPN-UI v1.0.0 API reference
 
+## Managed panel activation
+
+The distributed VPN-UI panel requires an active license for protected management operations in the Web UI and API. An authenticated session alone does not unlock those operations. Protected requests return HTTP `403` with `code: license_required` when the license is unavailable. The panel owner can activate a key on the **VPN-UI License** page. To purchase a license, contact [@asangozar_support](https://t.me/asangozar_support) on Telegram.
+
 ## Stable group-aware creation flow
 
 After the group migration, `POST /panel/api/inbounds/add` creates listener infrastructure only:

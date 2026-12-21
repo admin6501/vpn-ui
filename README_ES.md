@@ -6,6 +6,12 @@
 
 VPN-UI es un panel de gestión de VPN multiprotocolo. **v1.0.0 es la primera versión estable de esta bifurcación.** La fuente, los instaladores y las actualizaciones provienen de [admin6501/vpn-ui](https://github.com/admin6501/vpn-ui), basado en [Sir-MmD/vpn-ui](https://github.com/Sir-MmD/vpn-ui) y [3X-UI](https://github.com/MHSanaei/3x-ui).
 
+## Activación obligatoria
+
+La versión distribuida de VPN-UI requiere una licencia activa para usar las funciones de administración. Tras instalarla, inicia sesión como propietario del panel e introduce tu clave en la página **VPN-UI License**.
+
+Para comprar una licencia, contacta por Telegram con [@asangozar_support](https://t.me/asangozar_support)
+
 ## Trece idiomas
 
 El panel, la página del navegador de suscripción, el bot integrado de Telegram y los controles de interfaz de usuario compartidos admiten inglés, persa, árabe, español, indonesio, japonés, portugués brasileño, ruso, turco, ucraniano, vietnamita, chino simplificado y chino tradicional. Elija el idioma web en el selector de idiomas; configure el idioma del bot en la configuración de Telegram. El bot usa el idioma configurado, no una preferencia automática separada para cada chat de Telegram.
