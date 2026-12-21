@@ -64,6 +64,7 @@ const app = new Vue({
       replaceKey: '{{ i18n "panelLicense.replaceKey" }}',
       saved: '{{ i18n "panelLicense.saved" }}',
       unavailable: '{{ i18n "panelLicense.unavailable" }}',
+      verificationFailed: '{{ i18n "panelLicense.verificationFailed" }}',
       permanent: '{{ i18n "panelLicense.permanent" }}',
       pending: '{{ i18n "panelLicense.pending" }}',
       valid: '{{ i18n "panelLicense.valid" }}',
@@ -96,21 +97,24 @@ const app = new Vue({
       this.notice = null;
       try {
         const { data } = await axios.post('/panel/license', { token: activate ? this.token.trim() : '' });
+        const current = data?.success ? data.obj : data?.current;
+        if (current) {
+          this.state = current.status;
+          this.mode = current.mode || '';
+          this.ip = current.ip;
+          this.expiry = current.expires_at;
+        }
         if (!data?.success || !data.obj) {
-          this.notice = { type: 'error', text: this.labels[data?.obj?.status] || this.labels.unavailable };
+          this.notice = { type: 'error', text: this.labels[data?.obj?.status] || this.labels.verificationFailed };
           return;
         }
-        this.state = data.obj.status;
-        this.mode = data.obj.mode || '';
-        this.ip = data.obj.ip;
-        this.expiry = data.obj.expires_at;
         if (activate) {
           this.hasLicense = true;
           this.token = '';
           this.notice = { type: 'success', text: this.labels.saved };
         }
       } catch {
-        this.notice = { type: 'error', text: this.labels.unavailable };
+        this.notice = { type: 'error', text: this.labels.verificationFailed };
       } finally {
         this.busy = false;
       }

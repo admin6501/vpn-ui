@@ -2709,6 +2709,7 @@ active = "速度制限が有効"
 inactive = "しきい値に未到達"
 
 [panelLicense]
+verificationFailed = "ライセンスサービスに接続できないか、応答を検証できませんでした。"
 activationMode = "認証モード"
 offline = "オフライン"
 installationID = "インストールID"

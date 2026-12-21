@@ -2711,6 +2711,7 @@ active = "Reduced speed active"
 inactive = "Threshold not reached"
 
 [panelLicense]
+verificationFailed = "The license service could not be reached or its response could not be verified."
 activationMode = "Activation mode"
 offline = "Offline"
 installationID = "Installation ID"

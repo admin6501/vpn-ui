@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -90,9 +91,20 @@ func New(endpoint, publicKey, tokenPath string) (*Client, error) {
 	if err != nil || len(key) != ed25519.PublicKeySize {
 		return nil, errors.New("invalid Ed25519 public key")
 	}
+	transport := &http.Transport{
+		Proxy:               http.ProxyFromEnvironment,
+		DialContext:         (&net.Dialer{Timeout: 5 * time.Second}).DialContext,
+		ForceAttemptHTTP2:   true,
+		DisableKeepAlives:   true,
+		TLSHandshakeTimeout: 5 * time.Second,
+	}
 	return &Client{
 		endpoint: u, key: key, tokenPath: tokenPath,
-		http: &http.Client{Timeout: 8 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
+		http: &http.Client{
+			Transport:     transport,
+			Timeout:       8 * time.Second,
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		},
 	}, nil
 }
 
@@ -132,8 +144,16 @@ func (c *Client) Activate(ctx context.Context, token string) (Status, error) {
 	defer c.refresh.Unlock()
 	token = strings.TrimSpace(token)
 	status, err := c.check(ctx, token)
-	if err != nil || status.State != "valid" {
-		return status, err
+	if err != nil {
+		return Status{}, err
+	}
+	if status.State != "valid" {
+		// A rejected replacement cannot invalidate the active license. A verified
+		// rejection of the saved key itself must take effect on this request.
+		if stored, readErr := os.ReadFile(c.tokenPath); readErr == nil && strings.TrimSpace(string(stored)) == token {
+			c.set(status)
+		}
+		return status, nil
 	}
 	if err := writeToken(c.tokenPath, token); err != nil {
 		return Status{}, err
@@ -185,11 +205,15 @@ func (c *Client) check(ctx context.Context, token string) (Status, error) {
 	req.Header.Set("Authorization", "Bearer "+token)
 	response, err := c.http.Do(req)
 	if err != nil {
-		return Status{}, errors.New("license service unavailable")
+		var requestErr *url.Error
+		if errors.As(err, &requestErr) {
+			err = requestErr.Err
+		}
+		return Status{}, fmt.Errorf("license service request failed: %w", err)
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return Status{}, errors.New("license service did not return a lease")
+		return Status{}, fmt.Errorf("license service returned HTTP %d", response.StatusCode)
 	}
 	var envelope struct {
 		Payload   string `json:"payload"`

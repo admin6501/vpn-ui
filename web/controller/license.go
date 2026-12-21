@@ -6,6 +6,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/mhsanaei/3x-ui/v2/licensing"
+	"github.com/mhsanaei/3x-ui/v2/logger"
 )
 
 func RegisterLicenseRoutes(panel *gin.RouterGroup) {
@@ -44,6 +45,7 @@ func updateLicense(c *gin.Context) {
 	}
 	if body.Token == "" {
 		if err := client.Refresh(c.Request.Context()); err != nil {
+			logger.Warningf("Manual license refresh failed: %v", err)
 			c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "msg": "Could not check the stored license"})
 			return
 		}
@@ -52,10 +54,11 @@ func updateLicense(c *gin.Context) {
 	}
 	status, err := client.Activate(c.Request.Context(), body.Token)
 	if err != nil {
+		logger.Warningf("License activation failed: %v", err)
 		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "msg": "Could not activate this license"})
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"success": status.State == "valid", "obj": status})
+	c.JSON(http.StatusOK, gin.H{"success": status.State == "valid", "obj": status, "current": client.Status()})
 }
 
 // LicenseWrites protects the panel management surface without stopping traffic,

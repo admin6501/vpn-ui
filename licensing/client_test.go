@@ -7,11 +7,13 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -22,7 +24,8 @@ func TestLicenseActivationAndRevocation(t *testing.T) {
 		t.Fatal(err)
 	}
 	state := "valid"
-	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	var opened atomic.Int32
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if state == "offline" {
 			w.WriteHeader(http.StatusServiceUnavailable)
 			return
@@ -46,13 +49,19 @@ func TestLicenseActivationAndRevocation(t *testing.T) {
 			"payload": string(payload), "signature": base64.RawURLEncoding.EncodeToString(ed25519.Sign(private, payload)),
 		})
 	}))
+	server.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+		if state == http.StateNew {
+			opened.Add(1)
+		}
+	}
+	server.StartTLS()
 	defer server.Close()
 	path := filepath.Join(t.TempDir(), "license.token")
 	client, err := New(server.URL+"/v1/status", base64.RawURLEncoding.EncodeToString(public), path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	client.http.Transport = server.Client().Transport
+	client.http.Transport.(*http.Transport).TLSClientConfig = server.Client().Transport.(*http.Transport).TLSClientConfig.Clone()
 	ctx := context.Background()
 	token := "vl_" + strings.Repeat("a", 43)
 	if _, err := client.Activate(ctx, token); err != nil || !client.Allowed() {
@@ -71,12 +80,22 @@ func TestLicenseActivationAndRevocation(t *testing.T) {
 		t.Fatal("stale nonce accepted")
 	}
 	state = "blocked"
+	other := "vl_" + strings.Repeat("b", 43)
+	if status, err := client.Activate(ctx, other); err != nil || status.State != "blocked" || !client.Allowed() {
+		t.Fatalf("rejected replacement changed the active key: %v", err)
+	}
+	if status, err := client.Activate(ctx, token); err != nil || status.State != "blocked" || client.Allowed() {
+		t.Fatalf("resubmitting the stored key failed to apply a verified block: %v", err)
+	}
 	if err := client.Refresh(ctx); err != nil || client.Allowed() {
 		t.Fatalf("block not applied: %v", err)
 	}
 	state = "valid"
 	if err := client.Refresh(ctx); err != nil || !client.Allowed() {
 		t.Fatalf("unblock did not recover: %v", err)
+	}
+	if opened.Load() != 7 {
+		t.Fatalf("expected one new connection per verification attempt, got %d", opened.Load())
 	}
 	client.current.ValidUntil = time.Now().Add(-time.Second).UnixMilli()
 	if client.Allowed() {

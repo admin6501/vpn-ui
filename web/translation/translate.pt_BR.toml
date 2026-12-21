@@ -2709,6 +2709,7 @@ active = "Velocidade reduzida ativa"
 inactive = "Limite ainda não atingido"
 
 [panelLicense]
+verificationFailed = "Não foi possível acessar o serviço de licenças ou verificar a resposta."
 activationMode = "Modo de ativação"
 offline = "Offline"
 installationID = "ID da instalação"

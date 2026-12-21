@@ -2709,6 +2709,7 @@ active = "已啟用降速"
 inactive = "尚未達到門檻"
 
 [panelLicense]
+verificationFailed = "無法連線至授權服務或驗證其回應。"
 activationMode = "啟用模式"
 offline = "離線"
 installationID = "安裝識別碼"

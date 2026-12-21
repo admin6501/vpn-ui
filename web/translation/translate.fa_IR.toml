@@ -2722,6 +2722,7 @@ active = "سرعت کاهش‌یافته فعال است"
 inactive = "مصرف هنوز به آستانه نرسیده است"
 
 [panelLicense]
+verificationFailed = "ارتباط با سرویس لایسنس برقرار نشد یا پاسخ آن قابل تأیید نبود."
 activationMode = "روش فعال‌سازی"
 offline = "آفلاین"
 installationID = "شناسهٔ نصب"

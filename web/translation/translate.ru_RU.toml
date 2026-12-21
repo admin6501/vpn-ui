@@ -2710,6 +2710,7 @@ active = "Скорость снижена"
 inactive = "Порог ещё не достигнут"
 
 [panelLicense]
+verificationFailed = "Не удалось связаться с сервером лицензий или проверить его ответ."
 activationMode = "Режим активации"
 offline = "Автономный"
 installationID = "Идентификатор установки"

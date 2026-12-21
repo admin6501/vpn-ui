@@ -2710,6 +2710,7 @@ active = "السرعة المخفّضة مفعلة"
 inactive = "لم يُبلَغ حد الاستهلاك"
 
 [panelLicense]
+verificationFailed = "تعذّر الوصول إلى خدمة التحقق من الترخيص."
 activationMode = "طريقة التفعيل"
 offline = "دون اتصال"
 installationID = "معرّف التثبيت"

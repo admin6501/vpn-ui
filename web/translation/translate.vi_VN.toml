@@ -2710,6 +2710,7 @@ active = "Đang giảm tốc độ"
 inactive = "Chưa đạt ngưỡng"
 
 [panelLicense]
+verificationFailed = "Không thể kết nối dịch vụ giấy phép hoặc xác minh phản hồi."
 activationMode = "Chế độ kích hoạt"
 offline = "Ngoại tuyến"
 installationID = "ID cài đặt"

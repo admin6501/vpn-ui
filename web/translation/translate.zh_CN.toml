@@ -2710,6 +2710,7 @@ active = "已启用降速"
 inactive = "尚未达到阈值"
 
 [panelLicense]
+verificationFailed = "无法连接许可证服务或验证其响应。"
 activationMode = "激活模式"
 offline = "离线"
 installationID = "安装标识"
