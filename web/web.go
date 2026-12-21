@@ -593,7 +593,7 @@ func (s *Server) Start() (err error) {
 	}
 	if client, _ := licensing.Current(); client != nil {
 		refreshLicense := func() { _ = client.Refresh(s.ctx) }
-		s.cron.AddFunc("@every 1m", refreshLicense)
+		s.cron.AddFunc("@every 20m", refreshLicense)
 		go refreshLicense()
 	}
 
