@@ -13,7 +13,7 @@ import (
 
 const offlinePrefix = "vlo1."
 const offlineSigningContext = "vpnui-offline-v1\n"
-const offlineLifetime = 30 * 24 * time.Hour
+const offlineLifetime = 365 * 24 * time.Hour
 
 type offlineGrant struct {
 	Installation string `json:"installation"`

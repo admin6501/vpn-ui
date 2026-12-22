@@ -39,6 +39,14 @@ func TestOfflineLicenseWithoutWorker(t *testing.T) {
 		sig := ed25519.Sign(private, []byte(offlineSigningContext+body))
 		return offlinePrefix + body + "." + base64.RawURLEncoding.EncodeToString(sig)
 	}
+	previousExpiry := now.Add(30 * 24 * time.Hour)
+	if status, err := client.Activate(context.Background(), code(offlineGrant{id, now.UnixMilli(), previousExpiry.UnixMilli()})); err != nil || status.ValidUntil != previousExpiry.UnixMilli() {
+		t.Fatalf("previous 30-day code: %v %+v", err, status)
+	}
+	customExpiry := now.Add(45 * 24 * time.Hour)
+	if status, err := client.Activate(context.Background(), code(offlineGrant{id, now.UnixMilli(), customExpiry.UnixMilli()})); err != nil || status.ExpiresAt == nil || *status.ExpiresAt != customExpiry.UnixMilli() {
+		t.Fatalf("custom 45-day code: %v %+v", err, status)
+	}
 	good := code(offlineGrant{id, now.UnixMilli(), now.Add(offlineLifetime).UnixMilli()})
 	status, err := client.Activate(context.Background(), good)
 	if err != nil || status.Mode != "offline" || !client.Allowed() {
