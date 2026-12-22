@@ -30,6 +30,9 @@ func TestLicenseReadOnlyRoutes(t *testing.T) {
 			{http.MethodPost, "/panel/api/inbounds/add", 403},
 			{http.MethodPost, "/panel/api/inbounds/renewClient/alice", 403},
 			{http.MethodPost, "/panel/api/backuptotgbot", 204},
+			{http.MethodPost, "/panel/api/activity/notices/dismiss", 204},
+			{http.MethodPost, "/panel/xray/testOutbound", 204},
+			{http.MethodPost, "/panel/xray/update", 403},
 			{http.MethodPost, "/node-agent/sync", 204},
 			{http.MethodGet, "/panel/clients", 204},
 		}

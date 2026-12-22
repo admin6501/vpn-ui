@@ -84,6 +84,7 @@ func licenseRecoveryOrRead(path string) bool {
 	switch path {
 	case "panel/license", "panel/api/backuptotgbot", "panel/setting/twoFactor",
 		"panel/setting/all", "panel/setting/defaultSettings", "panel/xray/",
+		"panel/api/activity/notices/dismiss", "panel/xray/testOutbound",
 		"panel/api/inbounds/clientIps/:email", "panel/server/logs/:count", "panel/server/xraylogs/:count":
 		return true
 	default:
