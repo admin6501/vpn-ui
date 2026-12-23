@@ -108,7 +108,23 @@ jobs:
           sudo bash test_unit/node_uninstall_systemd_test.sh "$PWD/dist/vpn-ui-node-${{ matrix.arch }}"
       - name: Verify fresh installation and update without installer network access
         run: |
-          sudo unshare --net bash install-offline.sh --lang en "$PWD/dist/vpn-ui-${{ matrix.arch }}" > /tmp/offline-install.log 2>&1
+          fixture=$(mktemp -d)
+          trap 'rm -rf -- "$fixture"' EXIT
+          openssl genpkey -algorithm ED25519 -out "$fixture/private.pem"
+          openssl pkey -in "$fixture/private.pem" -pubout -out "$fixture/public.pem"
+          python3 - "$fixture" <<'PY'
+          from pathlib import Path
+          import re, sys
+          fixture = Path(sys.argv[1])
+          installer = Path("install-offline.sh").read_text()
+          pattern = r"-----BEGIN PUBLIC KEY-----\n[^\n]+\n-----END PUBLIC KEY-----"
+          installer, count = re.subn(pattern, (fixture / "public.pem").read_text().strip(), installer)
+          assert count == 1
+          (fixture / "install-offline.sh").write_text(installer)
+          PY
+          openssl pkeyutl -sign -inkey "$fixture/private.pem" -rawin -in dist/SHA256SUMS -out dist/SHA256SUMS.sig
+          trap 'rm -rf -- "$fixture"; rm -f -- dist/SHA256SUMS.sig' EXIT
+          sudo unshare --net bash "$fixture/install-offline.sh" --lang en "$PWD/dist/vpn-ui-${{ matrix.arch }}" > /tmp/offline-install.log 2>&1
           sudo systemctl is-active --quiet vpn-ui
           USER_BEFORE=$(sudo env VPNUI_OFFLINE=1 /opt/vpn-ui/vpn-ui-amd64 info --get username)
           PORT_BEFORE=$(sudo env VPNUI_OFFLINE=1 /opt/vpn-ui/vpn-ui-amd64 info --get port)
@@ -118,22 +134,24 @@ jobs:
             sleep 1
           done
           curl -fsS "http://127.0.0.1:$PORT_BEFORE$WEB_PATH" -o /dev/null
-          sudo unshare --net bash install-offline.sh --lang en "$PWD/dist/vpn-ui-${{ matrix.arch }}" > /tmp/offline-update.log 2>&1
+          sudo unshare --net bash "$fixture/install-offline.sh" --lang en "$PWD/dist/vpn-ui-${{ matrix.arch }}" > /tmp/offline-update.log 2>&1
           test "$USER_BEFORE" = "$(sudo env VPNUI_OFFLINE=1 /opt/vpn-ui/vpn-ui-amd64 info --get username)"
           test "$PORT_BEFORE" = "$(sudo env VPNUI_OFFLINE=1 /opt/vpn-ui/vpn-ui-amd64 info --get port)"
           sudo systemctl is-active --quiet vpn-ui
           mkdir -p /tmp/offline-rollback-test
-          printf '#!/usr/bin/env bash\nif [[ ${1:-} == -v ]]; then echo 1.0.0; exit 0; fi\nexit 19\n' > /tmp/offline-rollback-test/vpn-ui-amd64
-          chmod +x /tmp/offline-rollback-test/vpn-ui-amd64
+          printf '#!/usr/bin/env bash\nif [[ ${1:-} == -v ]]; then echo 1.0.0; exit 0; fi\nexit 19\n' > /tmp/offline-rollback-test/vpn-ui-${{ matrix.arch }}
+          chmod +x /tmp/offline-rollback-test/vpn-ui-${{ matrix.arch }}
+          (cd /tmp/offline-rollback-test && sha256sum vpn-ui-${{ matrix.arch }} > SHA256SUMS)
+          openssl pkeyutl -sign -inkey "$fixture/private.pem" -rawin -in /tmp/offline-rollback-test/SHA256SUMS -out /tmp/offline-rollback-test/SHA256SUMS.sig
           BINARY_BEFORE=$(sudo sha256sum /opt/vpn-ui/vpn-ui-amd64 | cut -d ' ' -f 1)
-          if sudo unshare --net bash install-offline.sh --lang en /tmp/offline-rollback-test/vpn-ui-amd64 > /tmp/offline-rollback.log 2>&1; then
+          if sudo unshare --net bash "$fixture/install-offline.sh" --lang en /tmp/offline-rollback-test/vpn-ui-${{ matrix.arch }} > /tmp/offline-rollback.log 2>&1; then
             echo "Fault injection unexpectedly succeeded"; exit 1
           fi
           test "$BINARY_BEFORE" = "$(sudo sha256sum /opt/vpn-ui/vpn-ui-amd64 | cut -d ' ' -f 1)"
           test "$USER_BEFORE" = "$(sudo env VPNUI_OFFLINE=1 /opt/vpn-ui/vpn-ui-amd64 info --get username)"
           test "$PORT_BEFORE" = "$(sudo env VPNUI_OFFLINE=1 /opt/vpn-ui/vpn-ui-amd64 info --get port)"
           sudo systemctl is-active --quiet vpn-ui
-          sudo unshare --net bash install-offline.sh --lang en "$PWD/dist/vpn-ui-licensed-${{ matrix.arch }}" > /tmp/offline-licensed.log 2>&1
+          sudo unshare --net bash "$fixture/install-offline.sh" --lang en "$PWD/dist/vpn-ui-licensed-${{ matrix.arch }}" > /tmp/offline-licensed.log 2>&1
           sudo systemctl is-active --quiet vpn-ui
           test "$USER_BEFORE" = "$(sudo env VPNUI_OFFLINE=1 /opt/vpn-ui/vpn-ui-amd64 info --get username)"
           test "$PORT_BEFORE" = "$(sudo env VPNUI_OFFLINE=1 /opt/vpn-ui/vpn-ui-amd64 info --get port)"
