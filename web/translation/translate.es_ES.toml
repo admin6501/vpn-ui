@@ -248,6 +248,7 @@ rebooting = "Reiniciando el servidor…"
 "successLogin" = "Has iniciado sesión en tu cuenta correctamente."
 
 [pages.index]
+signedUpdateFiles = "Selecciona juntos el binario del panel, SHA256SUMS y SHA256SUMS.sig."
 "restore" = "Restaurar"
 "systemStatus" = "Estado del sistema"
 "title" = "Estado del Sistema"

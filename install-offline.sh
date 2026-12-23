@@ -97,6 +97,7 @@ expected=$(awk -v asset="$asset" '$2 == asset {print $1}' "$stage/SHA256SUMS")
 [[ $expected =~ ^[a-fA-F0-9]{64}$ ]] || die 'Missing or ambiguous binary checksum.'
 actual=$(sha256sum "$stage/vpn-ui-amd64"); actual=${actual%% *}
 [[ ${expected,,} == "$actual" ]] || die 'Binary checksum mismatch.'
+say 'Release signature and binary checksum verified.'
 export VPNUI_OFFLINE=1
 version=$(timeout 30 "$stage/vpn-ui-amd64" -v)
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die 'Invalid panel binary version.'

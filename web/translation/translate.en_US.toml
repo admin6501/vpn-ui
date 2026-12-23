@@ -248,6 +248,7 @@ kernelRuntime = "OS kernel"
 "successLogin" = " You have successfully logged into your account."
 
 [pages.index]
+signedUpdateFiles = "Select the panel binary, SHA256SUMS, and SHA256SUMS.sig together."
 "establishedTcp" = "Established TCP"
 "udpSockets" = "UDP sockets"
 "restore" = "Restore"

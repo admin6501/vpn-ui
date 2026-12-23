@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path"
 	"strings"
@@ -20,10 +21,20 @@ import (
 //go:embed release-signing-public.pem
 var panelReleasePublicKey []byte
 
-func verifyPanelDownload(ctx context.Context, client *http.Client, filename, assetURL string) error {
-	directory := assetURL[:strings.LastIndex(assetURL, "/")+1]
+const (
+	MaxReleaseManifestSize = 16 * 1024
+	ReleaseSignatureSize   = ed25519.SignatureSize
+)
+
+func fetchReleaseProof(ctx context.Context, client *http.Client, assetURL string) ([]byte, []byte, error) {
+	base, err := url.Parse(assetURL)
+	if err != nil {
+		return nil, nil, err
+	}
+	base.RawQuery, base.Fragment, base.RawPath = "", "", ""
+	base.Path = base.Path[:strings.LastIndex(base.Path, "/")+1]
 	fetch := func(name string, max int64) ([]byte, error) {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, directory+name, nil)
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, base.ResolveReference(&url.URL{Path: name}).String(), nil)
 		if err != nil {
 			return nil, err
 		}
@@ -42,14 +53,27 @@ func verifyPanelDownload(ctx context.Context, client *http.Client, filename, ass
 		}
 		return data, err
 	}
-	manifest, err := fetch("SHA256SUMS", 16*1024)
+	manifest, err := fetch("SHA256SUMS", MaxReleaseManifestSize)
+	if err != nil {
+		return nil, nil, err
+	}
+	signature, err := fetch("SHA256SUMS.sig", ReleaseSignatureSize)
+	return manifest, signature, err
+}
+
+func verifyPanelDownload(ctx context.Context, client *http.Client, filename, assetURL string) error {
+	manifest, signature, err := fetchReleaseProof(ctx, client, assetURL)
 	if err != nil {
 		return err
 	}
-	signature, err := fetch("SHA256SUMS.sig", ed25519.SignatureSize)
+	u, err := url.Parse(assetURL)
 	if err != nil {
 		return err
 	}
+	return verifyReleaseFile(filename, path.Base(u.Path), manifest, signature)
+}
+
+func verifyReleaseFile(filename, assetName string, manifest, signature []byte) error {
 	block, _ := pem.Decode(panelReleasePublicKey)
 	if block == nil {
 		return errors.New("invalid release public key")
@@ -67,7 +91,7 @@ func verifyPanelDownload(ctx context.Context, client *http.Client, filename, ass
 		return err
 	}
 	defer f.Close()
-	return verifySignedReleaseAsset(f, path.Base(assetURL), manifest, signature, public)
+	return verifySignedReleaseAsset(f, assetName, manifest, signature, public)
 }
 
 func verifySignedReleaseAsset(asset io.Reader, name string, manifest, signature []byte, public ed25519.PublicKey) error {

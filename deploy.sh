@@ -337,6 +337,7 @@ expected=$(awk -v asset="$ASSET" '$2 == asset {print $1}' "$verify_dir/SHA256SUM
 [[ $expected =~ ^[a-fA-F0-9]{64}$ ]] || die 'Missing or ambiguous binary checksum.'
 actual=$(sha256sum "$tmp"); actual=${actual%% *}
 [[ ${expected,,} == "$actual" ]] || die 'Binary checksum mismatch.'
+ok 'Release signature and binary checksum verified.'
 rm -rf -- "$verify_dir"
 
 # Sanity: non-empty and a real Linux ELF binary (not an HTML 404 page).

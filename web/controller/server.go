@@ -381,38 +381,56 @@ func (a *ServerController) updatePanel(c *gin.Context) {
 // memory. Nothing may touch c.PostForm, c.FormFile or ParseForm before it, or the
 // body is already consumed.
 func (a *ServerController) uploadPanelBinary(c *gin.Context) {
-	// The hard cap, and the only one that survives a client that lies about its length
-	// or sends no length at all.
-	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, service.MaxPanelUploadSize)
-
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, service.MaxPanelUploadSize+64*1024)
+	reject := func(err error) {
+		jsonMsg(c, I18nWeb(c, "pages.index.panelUpdate"), err)
+	}
 	mr, err := c.Request.MultipartReader()
 	if err != nil {
-		jsonMsg(c, I18nWeb(c, "pages.index.panelUpdate"), err)
+		reject(err)
 		return
 	}
+	var manifest, signature []byte
 	for {
 		part, err := mr.NextPart()
 		if err == io.EOF {
 			break
 		}
 		if err != nil {
-			jsonMsg(c, I18nWeb(c, "pages.index.panelUpdate"), err)
+			reject(err)
 			return
 		}
-		if part.FormName() != "binary" {
-			_ = part.Close()
-			continue
-		}
-		info, err := service.StagePanelBinary(part, c.Request.ContentLength)
-		_ = part.Close()
-		if err != nil {
-			jsonMsg(c, I18nWeb(c, "pages.index.panelUpdate"), err)
+		switch part.FormName() {
+		case "manifest", "signature":
+			limit := int64(service.MaxReleaseManifestSize)
+			if part.FormName() == "signature" {
+				limit = service.ReleaseSignatureSize
+			}
+			data, err := io.ReadAll(io.LimitReader(part, limit+1))
+			if err != nil || len(data) == 0 || int64(len(data)) > limit {
+				reject(errors.New("invalid release manifest or signature file"))
+				return
+			}
+			if part.FormName() == "manifest" {
+				manifest = data
+			} else {
+				signature = data
+			}
+		case "binary":
+			if len(manifest) == 0 || len(signature) != service.ReleaseSignatureSize {
+				reject(errors.New("SHA256SUMS and SHA256SUMS.sig are required before the binary"))
+				return
+			}
+			info, err := service.StagePanelBinary(part, -1, manifest, signature)
+			if err != nil {
+				reject(err)
+				return
+			}
+			jsonObj(c, info, nil)
 			return
 		}
-		jsonObj(c, info, nil)
-		return
 	}
-	jsonMsg(c, I18nWeb(c, "pages.index.panelUpdate"), errors.New("no binary was uploaded"))
+	reject(errors.New("no binary was uploaded"))
 }
 
 // fetchPanelBinary downloads a binary from an operator-supplied URL and stages it, so

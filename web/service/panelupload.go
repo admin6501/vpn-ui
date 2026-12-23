@@ -85,6 +85,7 @@ type StagedPanelInfo struct {
 // steps would be installed under the first one's version report, which is precisely
 // the confirmation this flow exists to make trustworthy.
 var (
+	panelUploadMu   sync.Mutex
 	stagedPanelMu   sync.Mutex
 	stagedPanelPath string
 	stagedPanelInfo StagedPanelInfo
@@ -103,7 +104,9 @@ var panelVersionPattern = regexp.MustCompile(`^v?\d+(\.\d+)*$`)
 // The staging path is a sibling of the running binary so the eventual install is a
 // rename within one filesystem, which is what makes the swap atomic. /tmp would not be:
 // it is frequently a different mount, and os.Rename across mounts fails.
-func StagePanelBinary(src io.Reader, declaredSize int64) (StagedPanelInfo, error) {
+func StagePanelBinary(src io.Reader, declaredSize int64, manifest, signature []byte) (StagedPanelInfo, error) {
+	panelUploadMu.Lock()
+	defer panelUploadMu.Unlock()
 	var info StagedPanelInfo
 
 	// Advisory only: a chunked upload declares nothing, and a client can lie. The real
@@ -126,7 +129,7 @@ func StagePanelBinary(src io.Reader, declaredSize int64) (StagedPanelInfo, error
 
 	// Discard anything a previous attempt left behind before writing: a half-uploaded
 	// file from a dropped connection must never be what a later apply installs.
-	DiscardStagedPanelBinary()
+	discardStagedPanelBinary()
 
 	out, err := os.OpenFile(staged, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o755)
 	if err != nil {
@@ -166,6 +169,11 @@ func StagePanelBinary(src io.Reader, declaredSize int64) (StagedPanelInfo, error
 		return info, errors.New("that file is not a Go binary, so it is not a vpn-ui panel")
 	}
 
+	if err := verifyReleaseFile(staged, PanelAsset, manifest, signature); err != nil {
+		_ = os.Remove(staged)
+		return info, err
+	}
+
 	version, err := panelBinaryVersion(staged)
 	if err != nil {
 		_ = os.Remove(staged)
@@ -194,6 +202,8 @@ func StagePanelBinary(src io.Reader, declaredSize int64) (StagedPanelInfo, error
 // by the token that inspection returned, and restarts the panel. Returns once the
 // restart has been handed off, exactly as UpdatePanel does.
 func ApplyStagedPanelBinary(token string) error {
+	panelUploadMu.Lock()
+	defer panelUploadMu.Unlock()
 	stagedPanelMu.Lock()
 	staged, info, at := stagedPanelPath, stagedPanelInfo, stagedPanelAt
 	// Cleared up front, whatever happens next: a staged file must be installable
@@ -288,7 +298,8 @@ func StagePanelBinaryFromURL(rawURL string) (StagedPanelInfo, error) {
 	}
 	req.Header.Set("User-Agent", "vpn-ui")
 
-	resp, err := panelFetchClient().Do(req)
+	client := panelFetchClient()
+	resp, err := client.Do(req)
 	if err != nil {
 		return info, fmt.Errorf("downloading from that URL failed: %w", err)
 	}
@@ -313,9 +324,14 @@ func StagePanelBinaryFromURL(rawURL string) (StagedPanelInfo, error) {
 	resetUpdateCounters()
 	setUpdateProgress(updatePhaseDownloading, 0)
 
+	manifest, signature, err := fetchReleaseProof(ctx, client, target)
+	if err != nil {
+		setUpdateProgress(updatePhaseError, 0)
+		return info, err
+	}
 	info, err = StagePanelBinary(
 		&phaseFlipReader{r: newProgressReader(resp.Body, resp.ContentLength)},
-		resp.ContentLength,
+		resp.ContentLength, manifest, signature,
 	)
 	if err != nil {
 		setUpdateProgress(updatePhaseError, 0)
@@ -332,7 +348,7 @@ func StagePanelBinaryFromURL(rawURL string) (StagedPanelInfo, error) {
 // info parse, and a -v probe that execs it), and reporting a download through all of
 // that shows a bar frozen at 99% with the speed decaying to zero.
 type phaseFlipReader struct {
-	r      io.Reader
+	r       io.Reader
 	flipped bool
 }
 
@@ -395,6 +411,12 @@ func StagedPanelBinaryInfo() (StagedPanelInfo, bool) {
 // DiscardStagedPanelBinary drops a staged upload and its file. Called when the
 // operator backs out of the confirmation, and before staging a new one.
 func DiscardStagedPanelBinary() {
+	panelUploadMu.Lock()
+	defer panelUploadMu.Unlock()
+	discardStagedPanelBinary()
+}
+
+func discardStagedPanelBinary() {
 	stagedPanelMu.Lock()
 	staged := stagedPanelPath
 	stagedPanelPath, stagedPanelInfo, stagedPanelAt = "", StagedPanelInfo{}, time.Time{}

@@ -248,6 +248,7 @@ rebooting = "إعادة تشغيل الخادم..."
 "successLogin" = "لقد تم تسجيل الدخول إلى حسابك بنجاح."
 
 [pages.index]
+signedUpdateFiles = "حدد ملف اللوحة وSHA256SUMS وSHA256SUMS.sig معًا."
 "restore" = "استعادة"
 "systemStatus" = "حالة النظام"
 "title" = "نظرة عامة"

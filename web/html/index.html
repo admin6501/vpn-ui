@@ -519,7 +519,7 @@
             <svg class="bo-icon bo-icon-14" aria-hidden="true"><use href="#bo-i-download"></use></svg>
             {{ i18n "pages.index.manualUpdate" }}
           </button>
-          <input type="file" ref="panelBinaryInput" :style="{ display: 'none' }"
+          <input type="file" multiple ref="panelBinaryInput" :style="{ display: 'none' }"
             @change="onPanelBinaryPicked">
           {{ end }}
         </div>
@@ -594,7 +594,7 @@
         <span>
           <span :style="{ display: 'block' }">{{ i18n "pages.index.updateFromFile" }}</span>
           <span :style="{ display: 'block', marginTop: '3px', fontWeight: 'normal', color: 'var(--text-3)', whiteSpace: 'normal' }">
-            {{ i18n "pages.index.updateFromFileDesc" }}
+            {{ i18n "pages.index.signedUpdateFiles" }}
           </span>
         </span>
       </button>
@@ -2724,13 +2724,20 @@
         el.click();
       },
       async onPanelBinaryPicked(e) {
-        const file = e && e.target && e.target.files && e.target.files[0];
-        if (!file) return;
-        await this.uploadPanelBinary(file);
+        const files = Array.from(e?.target?.files || []);
+        if (!files.length) return;
+        const manifest = files.find(file => file.name === 'SHA256SUMS');
+        const signature = files.find(file => file.name === 'SHA256SUMS.sig');
+        const binary = files.find(file => file !== manifest && file !== signature);
+        if (files.length !== 3 || !manifest || !signature || !binary) {
+          this.$message.error('{{ i18n "pages.index.signedUpdateFiles" }}');
+          return;
+        }
+        await this.uploadPanelBinary(binary, manifest, signature);
       },
       // Upload and INSPECT. Nothing is installed here: the answer is the pair of
       // versions the confirmation is built on.
-      async uploadPanelBinary(file) {
+      async uploadPanelBinary(file, manifest, signature) {
         // Set every time, not just left at its initial value: the URL flow moves it
         // to 'url' and never moves it back, so a file picked after a URL attempt in
         // the same page would open a confirmation titled "Update from URL".
@@ -2747,6 +2754,8 @@
         const body = new FormData();
         // Field name must match what the handler streams: it walks the parts and takes
         // the one called "binary".
+        body.append('manifest', manifest);
+        body.append('signature', signature);
         body.append('binary', file);
         // Speed is measured here rather than server-side: the browser is the end that
         // knows how many bytes it has actually put on the wire. Smoothed the way the

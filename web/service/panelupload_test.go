@@ -104,20 +104,20 @@ func TestPanelBinaryVersionRejectsNonPanelOutput(t *testing.T) {
 func TestStagePanelBinaryRejectsNonElf(t *testing.T) {
 	t.Cleanup(DiscardStagedPanelBinary)
 
-	if _, err := StagePanelBinary(strings.NewReader("#!/bin/sh\necho hi\n"), 18); err == nil {
+	if _, err := StagePanelBinary(strings.NewReader("#!/bin/sh\necho hi\n"), 18, nil, nil); err == nil {
 		t.Fatal("a shell script was accepted as a panel binary")
 	}
 	if _, ok := StagedPanelBinaryInfo(); ok {
 		t.Error("a rejected upload was left staged")
 	}
 
-	if _, err := StagePanelBinary(strings.NewReader(""), 0); err == nil {
+	if _, err := StagePanelBinary(strings.NewReader(""), 0, nil, nil); err == nil {
 		t.Error("an empty upload was accepted")
 	}
 
 	// The declared size is checked before a single byte is read, so an oversized
 	// upload cannot fill the filesystem the panel's DB lives on first.
-	if _, err := StagePanelBinary(strings.NewReader("x"), MaxPanelUploadSize+1); err == nil {
+	if _, err := StagePanelBinary(strings.NewReader("x"), MaxPanelUploadSize+1, nil, nil); err == nil {
 		t.Error("an oversized upload was accepted")
 	}
 }
@@ -281,5 +281,28 @@ func TestStagePanelBinaryFromURLReportsHTTPStatus(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "404") {
 		t.Errorf("error %q does not carry the status code", err)
+	}
+}
+
+func TestStagePanelBinaryRequiresSignatureBeforeVersionProbe(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open(exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = StagePanelBinary(f, info.Size(), nil, nil)
+	if err == nil || !strings.Contains(err.Error(), "invalid release manifest signature") {
+		t.Fatalf("want unsigned binary rejection before probing its version, got %v", err)
+	}
+	if _, found := StagedPanelBinaryInfo(); found {
+		t.Fatal("an unsigned binary was staged for installation")
 	}
 }
