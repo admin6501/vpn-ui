@@ -67,7 +67,7 @@ case $(uname -m) in
     *) die 'Supported architectures: amd64 and arm64.' ;;
 esac
 [[ -d /run/systemd/system ]] || die 'A running systemd system is required.'
-for command in systemctl install cp mv mktemp timeout sha256sum awk readlink; do
+for command in systemctl install cp mv mktemp timeout sha256sum awk readlink openssl; do
     command -v "$command" >/dev/null || die "Missing prerequisite: $command"
 done
 source_binary=${1:-"$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/$asset"}
@@ -82,15 +82,21 @@ mkdir -p "$base"
 stage=$(mktemp -d "$base/.offline-install.XXXXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
 install -m 700 -- "$source_binary" "$stage/vpn-ui-amd64"
-checksums="$(dirname -- "$source_binary")/SHA256SUMS"
-if [[ -f $checksums ]]; then
-    expected=$(awk -v asset="$asset" '$2 == asset {print $1}' "$checksums")
-    [[ $expected =~ ^[a-fA-F0-9]{64}$ ]] || die 'Missing or ambiguous binary checksum.'
-    actual=$(sha256sum "$stage/vpn-ui-amd64"); actual=${actual%% *}
-    [[ ${expected,,} == "$actual" ]] || die 'Binary checksum mismatch.'
-else
-    say 'SHA256SUMS absent; use a binary from a trusted source.'
-fi
+release_dir="$(dirname -- "$source_binary")"
+for metadata in SHA256SUMS SHA256SUMS.sig; do
+    install -m 600 -- "$release_dir/$metadata" "$stage/$metadata" || die "$metadata is required."
+done
+cat >"$stage/release-public.pem" <<'PEM'
+-----BEGIN PUBLIC KEY-----
+MCowBQYDK2VwAyEAu4HNbK699kNsQYYy7t9PXASOJVHXob8i5630X3giiBI=
+-----END PUBLIC KEY-----
+PEM
+openssl pkeyutl -verify -pubin -inkey "$stage/release-public.pem" -rawin \
+  -in "$stage/SHA256SUMS" -sigfile "$stage/SHA256SUMS.sig" >/dev/null || die 'Invalid release manifest signature.'
+expected=$(awk -v asset="$asset" '$2 == asset {print $1}' "$stage/SHA256SUMS")
+[[ $expected =~ ^[a-fA-F0-9]{64}$ ]] || die 'Missing or ambiguous binary checksum.'
+actual=$(sha256sum "$stage/vpn-ui-amd64"); actual=${actual%% *}
+[[ ${expected,,} == "$actual" ]] || die 'Binary checksum mismatch.'
 export VPNUI_OFFLINE=1
 version=$(timeout 30 "$stage/vpn-ui-amd64" -v)
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die 'Invalid panel binary version.'

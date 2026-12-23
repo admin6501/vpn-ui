@@ -351,7 +351,7 @@ jobs:
             gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id" |
               jq -e --arg repo "$GITHUB_REPOSITORY" '
                 .path == ".github/workflows/release.yml" and .head_branch == "main" and
-                .head_repository.full_name == $repo and .status == "completed" and .conclusion == "success"
+                .head_repository.full_name == $repo and .head_sha == $sha and .status == "completed" and .conclusion == "success"
               ' >/dev/null
           fi
           echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
@@ -362,12 +362,21 @@ jobs:
           pattern: release-*
           path: dist
           merge-multiple: true
-      - name: Publish both architectures with combined checksums
+      - name: Sign and publish both architectures
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
         run: |
+          test -n "$RELEASE_SIGNING_KEY"
+          umask 077
+          signing_key=$(mktemp)
+          trap 'rm -f -- "$signing_key"' EXIT
+          printf '%s\n' "$RELEASE_SIGNING_KEY" >"$signing_key"
+          unset RELEASE_SIGNING_KEY
           cd dist
           sha256sum vpn-ui-amd64 vpn-ui-arm64 vpn-ui-licensed-amd64 vpn-ui-licensed-arm64 vpn-ui-node-amd64 vpn-ui-node-arm64 install-offline.sh install-node.sh > SHA256SUMS
           gh release download v1.0.0 --pattern vpn-ui-auto-migration.zip --dir "$RUNNER_TEMP/previous-release" --repo "$GITHUB_REPOSITORY"
           (cd "$RUNNER_TEMP/previous-release" && sha256sum vpn-ui-auto-migration.zip) >> SHA256SUMS
-          gh release upload v1.0.0 vpn-ui-amd64 vpn-ui-arm64 vpn-ui-licensed-amd64 vpn-ui-licensed-arm64 vpn-ui-node-amd64 vpn-ui-node-arm64 install-offline.sh install-node.sh SHA256SUMS --clobber --repo "$GITHUB_REPOSITORY"
+          openssl pkeyutl -sign -inkey "$signing_key" -rawin -in SHA256SUMS -out SHA256SUMS.sig
+          openssl pkeyutl -verify -pubin -inkey ../web/service/release-signing-public.pem -rawin -in SHA256SUMS -sigfile SHA256SUMS.sig
+          gh release upload v1.0.0 vpn-ui-amd64 vpn-ui-arm64 vpn-ui-licensed-amd64 vpn-ui-licensed-arm64 vpn-ui-node-amd64 vpn-ui-node-arm64 install-offline.sh install-node.sh SHA256SUMS SHA256SUMS.sig --clobber --repo "$GITHUB_REPOSITORY"

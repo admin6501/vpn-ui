@@ -316,6 +316,29 @@ fetch_asset "$DL_URL" "$tmp" \
 # point owns a background job, so the download's signal handling ends here.
 trap - INT TERM
 
+command -v openssl >/dev/null || die 'OpenSSL is required to verify the release.'
+verify_dir=$(mktemp -d)
+trap 'rm -f -- "$tmp"; rm -rf -- "$verify_dir"' EXIT
+for metadata in SHA256SUMS SHA256SUMS.sig; do
+    if [[ "$DL" == curl ]]; then
+        curl -fsSL --max-time 30 -o "$verify_dir/$metadata" "${DL_URL%/*}/$metadata" || die "Could not download $metadata."
+    else
+        wget --timeout=30 --tries=2 -nv -O "$verify_dir/$metadata" "${DL_URL%/*}/$metadata" || die "Could not download $metadata."
+    fi
+done
+cat >"$verify_dir/release-public.pem" <<'PEM'
+-----BEGIN PUBLIC KEY-----
+MCowBQYDK2VwAyEAu4HNbK699kNsQYYy7t9PXASOJVHXob8i5630X3giiBI=
+-----END PUBLIC KEY-----
+PEM
+openssl pkeyutl -verify -pubin -inkey "$verify_dir/release-public.pem" -rawin \
+  -in "$verify_dir/SHA256SUMS" -sigfile "$verify_dir/SHA256SUMS.sig" >/dev/null || die 'Invalid release manifest signature.'
+expected=$(awk -v asset="$ASSET" '$2 == asset {print $1}' "$verify_dir/SHA256SUMS")
+[[ $expected =~ ^[a-fA-F0-9]{64}$ ]] || die 'Missing or ambiguous binary checksum.'
+actual=$(sha256sum "$tmp"); actual=${actual%% *}
+[[ ${expected,,} == "$actual" ]] || die 'Binary checksum mismatch.'
+rm -rf -- "$verify_dir"
+
 # Sanity: non-empty and a real Linux ELF binary (not an HTML 404 page).
 [[ -s "$tmp" ]] || die "downloaded file is empty."
 if command -v file >/dev/null 2>&1; then

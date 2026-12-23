@@ -484,13 +484,11 @@ func DownloadPanelBinary(ctx context.Context, dst, url string) error {
 	if err != nil {
 		return err
 	}
-	defer f.Close()
-	// Feed the overview's % bar and speed readout. Attached even when the length is
-	// unknown: bytes and speed are still meaningful, only the percent isn't.
-	if _, err := io.Copy(f, newProgressReader(resp.Body, resp.ContentLength)); err != nil {
+	_, copyErr := io.Copy(f, newProgressReader(resp.Body, resp.ContentLength))
+	if err := errors.Join(copyErr, f.Close()); err != nil {
 		return err
 	}
-	return nil
+	return verifyPanelDownload(ctx, client, dst, url)
 }
 
 // elfMachineFor maps a GOARCH to its ELF e_machine value (little-endian targets
